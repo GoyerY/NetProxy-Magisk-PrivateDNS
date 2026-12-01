@@ -51,7 +51,7 @@ var configSections = []string{
 }
 
 func configSection(target string) string {
-	if section, found := strings.CutPrefix(target, "module/"); found && (section == "wifi" || section == "auto_start") {
+	if section, found := strings.CutPrefix(target, "module/"); found && (section == "wifi" || section == "auto_start" || section == "subscription_dns") {
 		return section
 	}
 	if section, found := strings.CutPrefix(target, "inbound/"); found && (section == "backend" || section == "root_policy" || section == "app" || section == "ebpf" || section == "tun") {
@@ -344,12 +344,14 @@ func applyConfigLocked(ctx context.Context, options Options, target, destination
 	}
 	applyRuntime := true
 	switchBackend := false
+	subDNSChanged := false
 	transactionOptions := options
 	var repairedBackend string
 	if moduleTarget {
 		previous, previousErr := moduleconfig.LoadModule(destination)
 		if previousErr == nil {
-			applyRuntime = !previous.WiFi.Equal(moduleConfig.WiFi)
+			subDNSChanged = !previous.SubscriptionDNS.Equal(moduleConfig.SubscriptionDNS)
+			applyRuntime = !previous.WiFi.Equal(moduleConfig.WiFi) || subDNSChanged
 		}
 	}
 	if inboundTarget {
@@ -452,7 +454,7 @@ func applyConfigLocked(ctx context.Context, options Options, target, destination
 		return apply(applyContext, applyOptions)
 	}
 	var applyErr error
-	if moduleTarget {
+	if moduleTarget && !subDNSChanged {
 		previousMode, modeErr := service.ReadRuntimeMode(ctx, networkControlOptions(options))
 		if modeErr != nil {
 			return "", rollbackConfigApply(options, transaction, modeErr)
@@ -721,7 +723,7 @@ func copyDirectory(source, destination string) error {
 // ResolveConfig 将客户端配置 ID 安全解析为模块内文件。
 func ResolveConfig(options Options, target string) (string, error) {
 	switch target {
-	case "module", "module/wifi", "module/auto_start":
+	case "module", "module/wifi", "module/auto_start", "module/subscription_dns":
 		return options.ModuleConfig, nil
 	case "inbound", "inbound/backend", "inbound/root_policy", "inbound/app", "inbound/ebpf", "inbound/tun":
 		return options.InboundConfig, nil

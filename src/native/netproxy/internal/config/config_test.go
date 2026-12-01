@@ -35,12 +35,28 @@ func TestModuleJSONDefaultsAndStrictValidation(t *testing.T) {
 		`{"wifi":{"blacklist":["escaped\nname"]}}`,
 		`{"wifi":{"blacklist":["escaped\u007fname"]}}`,
 		`{"wifi":{"blacklist":["same"],"blacklist":[]}}`,
+		`{"subscription_dns":null}`, `{"subscription_dns":[]}`,
+		`{"subscription_dns":{"enabled":"true"}}`, `{"subscription_dns":{"override_default_resolver":1}}`,
+		`{"subscription_dns":{"unknown":true}}`,
 		"AUTO_START=0\n",
 		string([]byte{'{', '"', 'x', '"', ':', '"', 0xff, '"', '}'}),
 	} {
 		if _, err := ParseModule([]byte(content)); err == nil {
 			t.Fatalf("无效配置被接受: %q", content)
 		}
+	}
+}
+
+func TestSubscriptionDNSPolicyRoundTrip(t *testing.T) {
+	module := DefaultModule()
+	module.SubscriptionDNS = SubscriptionDNSPolicy{Enabled: false, OverrideDefaultResolver: false}
+	content, err := json.Marshal(module, json.Deterministic(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseModule(content)
+	if err != nil || !reflect.DeepEqual(got, module) {
+		t.Fatalf("subscription_dns 未原样保留: %+v %v", got, err)
 	}
 }
 

@@ -409,8 +409,11 @@ func Update(ctx context.Context, options UpdateOptions) (Result, error) {
 	}
 	oldHasNodes := len(oldDocument.Outbounds)+len(oldDocument.Endpoints) > 0
 	newNodeCount := len(filtered.Outbounds) + len(filtered.Endpoints)
+	newPrivateDNS := convert.ExtractPrivateDNS(string(response.Body), filtered)
+	dnsChanged := !provider.SameSubscriptionDNS(initialSnapshot.PrivateDNS, newPrivateDNS)
 
 	metadata.NodeCount = newNodeCount
+	metadata.PrivateDNS = newPrivateDNS
 	metadata.ETag, metadata.LastModified = response.Metadata.ETag, response.Metadata.LastModified
 	metadata.Revision++
 	metadata.LastAttemptAt = formatTime(options.Now)
@@ -491,7 +494,7 @@ func Update(ctx context.Context, options UpdateOptions) (Result, error) {
 	}); err != nil {
 		clearProgress(options.ProgressDir, options.GroupID)
 		return Result{GroupID: options.GroupID, NodeCount: metadata.NodeCount, Revision: metadata.Revision,
-				StructureChanged: oldHasNodes != (metadata.NodeCount > 0), UsedProxy: usedProxy,
+				StructureChanged: oldHasNodes != (metadata.NodeCount > 0) || dnsChanged, UsedProxy: usedProxy,
 				Persisted: true, RuntimeSyncState: RuntimeSyncNotRunning, RuntimeSyncPending: metadata.RuntimeSyncPending},
 			&Error{Code: "subscription.history_write_failed", Message: "订阅历史写入失败", Data: map[string]any{
 				"persisted": true, "cause": err.Error(),
@@ -500,7 +503,7 @@ func Update(ctx context.Context, options UpdateOptions) (Result, error) {
 	clearProgress(options.ProgressDir, options.GroupID)
 	return Result{
 		GroupID: options.GroupID, NodeCount: metadata.NodeCount, Revision: metadata.Revision,
-		StructureChanged: oldHasNodes != (metadata.NodeCount > 0), UsedProxy: usedProxy,
+		StructureChanged: oldHasNodes != (metadata.NodeCount > 0) || dnsChanged, UsedProxy: usedProxy,
 		Persisted: true, RuntimeSyncState: RuntimeSyncNotRunning, RuntimeSyncPending: metadata.RuntimeSyncPending,
 	}, nil
 }

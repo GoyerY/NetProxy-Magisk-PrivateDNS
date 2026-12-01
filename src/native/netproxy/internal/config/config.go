@@ -18,8 +18,19 @@ import (
 )
 
 type ModuleConfig struct {
-	AutoStart bool       `json:"auto_start"`
-	WiFi      WiFiPolicy `json:"wifi"`
+	AutoStart       bool                  `json:"auto_start"`
+	SubscriptionDNS SubscriptionDNSPolicy `json:"subscription_dns"`
+	WiFi            WiFiPolicy            `json:"wifi"`
+}
+
+type SubscriptionDNSPolicy struct {
+	Enabled                 bool `json:"enabled"`
+	OverrideDefaultResolver bool `json:"override_default_resolver"`
+}
+
+func (policy SubscriptionDNSPolicy) Equal(other SubscriptionDNSPolicy) bool {
+	return policy.Enabled == other.Enabled &&
+		policy.OverrideDefaultResolver == other.OverrideDefaultResolver
 }
 
 type WiFiPolicy struct {
@@ -39,7 +50,8 @@ func (policy WiFiPolicy) Equal(other WiFiPolicy) bool {
 // DefaultModule 返回全新配置使用的唯一默认值集合。
 func DefaultModule() ModuleConfig {
 	return ModuleConfig{
-		WiFi: WiFiPolicy{Mode: "blacklist", Blacklist: []string{}, Whitelist: []string{}, ProxyOnNonWiFi: true},
+		SubscriptionDNS: SubscriptionDNSPolicy{Enabled: true, OverrideDefaultResolver: true},
+		WiFi:            WiFiPolicy{Mode: "blacklist", Blacklist: []string{}, Whitelist: []string{}, ProxyOnNonWiFi: true},
 	}
 }
 

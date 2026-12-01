@@ -1,0 +1,73 @@
+name: Fork Build & Verify (Private DNS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-module:
+    name: Verify & Build NetProxy Module
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: src/native/netproxy/go.mod
+          cache: true
+          cache-dependency-path: src/native/netproxy/go.sum
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: src/webui/package-lock.json
+
+      - name: Verify and build netproxyctl
+        env:
+          NETPROXY_CI_BUILD_DIR: ${{ runner.temp }}/netproxy-build
+          NETPROXY_TELEMETRY_REQUIRED: '0'
+        run: |
+          set -euo pipefail
+          sh tests/ci_verify.sh
+          install -m 0755 "$NETPROXY_CI_BUILD_DIR/netproxyctl-android" src/module/bin/netproxyctl
+
+      - name: Build WebUI
+        working-directory: src/webui
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Compute metadata
+        id: meta
+        run: sh .github/scripts/build-metadata.sh >> "$GITHUB_OUTPUT"
+
+      - name: Package Magisk module zip
+        env:
+          MODULE_NAME: ${{ steps.meta.outputs.module_name }}
+          COMMIT_COUNT: ${{ steps.meta.outputs.commit_count }}
+        run: |
+          sed -i "s/^versionCode=.*/versionCode=$COMMIT_COUNT/" src/module/module.prop
+          sh .github/scripts/package-module.sh src/module "$GITHUB_WORKSPACE" "$MODULE_NAME"
+
+      - name: Upload module artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: NetProxy-PrivateDNS-module
+          path: NetProxy_*.zip
+          if-no-files-found: error
+          retention-days: 14

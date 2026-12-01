@@ -1,5 +1,9 @@
 {
   "auto_start": false,
+  "subscription_dns": {
+    "enabled": true,
+    "override_default_resolver": true
+  },
   "wifi": {
     "enabled": false,
     "mode": "blacklist",

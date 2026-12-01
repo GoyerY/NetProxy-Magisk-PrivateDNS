@@ -1049,3 +1049,70 @@ func TestUpdateAcceptedContentClearsAbsentValidators(t *testing.T) {
 		t.Fatalf("新 Provider 沿用了过期验证器: %+v %v", after, err)
 	}
 }
+
+func TestUpdateDetectsPrivateDNSChanges(t *testing.T) {
+	phase := 1
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		path := "/api-query/token-v1"
+		if phase >= 2 {
+			path = "/api-query/token-v2"
+		}
+		_, _ = fmt.Fprintf(w, `{
+  "dns": {
+    "servers": [
+      {"type": "udp", "tag": "cn", "server": "223.5.5.5"},
+      {"type": "https", "tag": "eix", "server": "radar.rlose.com", "path": %q}
+    ]
+  },
+  "outbounds": [
+    {"type": "trojan", "tag": "HK 01", "server": "hk-live.dirvt.com", "server_port": 9443, "password": "secret"}
+  ]
+}`, path)
+	}))
+	defer server.Close()
+
+	root := t.TempDir()
+	groupDir := filepath.Join(root, "fixture")
+	metadata := catalog.NewMetadata("fixture", "Fixture", "subscription", server.URL, time.Now())
+	metadata.UpdateViaProxy = "never"
+	if err := catalog.SaveMetadataAtomic(t.Context(), filepath.Join(groupDir, "meta.json"), metadata); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.WriteAtomic(filepath.Join(groupDir, "provider.json"), []byte(`{"outbounds":[]}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := UpdateOptions{Root: root, GroupID: "fixture", ProgressDir: filepath.Join(root, "progress")}
+	first, err := Update(t.Context(), opts)
+	if err != nil {
+		t.Fatalf("first update failed: %v", err)
+	}
+	if !first.StructureChanged {
+		t.Fatalf("expected StructureChanged=true on initial node+dns load: %+v", first)
+	}
+	loaded, err := catalog.LoadMetadata(t.Context(), filepath.Join(groupDir, "meta.json"), "fixture")
+	if err != nil || loaded.PrivateDNS == nil || len(loaded.PrivateDNS.Servers) != 1 || loaded.PrivateDNS.Servers[0].Path != "/api-query/token-v1" {
+		t.Fatalf("unexpected persisted PrivateDNS: %+v, err=%v", loaded.PrivateDNS, err)
+	}
+
+	phase = 2
+	second, err := Update(t.Context(), opts)
+	if err != nil {
+		t.Fatalf("second update failed: %v", err)
+	}
+	if !second.StructureChanged {
+		t.Fatalf("expected StructureChanged=true when private DNS token changed: %+v", second)
+	}
+	loaded, err = catalog.LoadMetadata(t.Context(), filepath.Join(groupDir, "meta.json"), "fixture")
+	if err != nil || loaded.PrivateDNS == nil || loaded.PrivateDNS.Servers[0].Path != "/api-query/token-v2" {
+		t.Fatalf("expected updated PrivateDNS path, got %+v, err=%v", loaded.PrivateDNS, err)
+	}
+
+	third, err := Update(t.Context(), opts)
+	if err != nil {
+		t.Fatalf("third update failed: %v", err)
+	}
+	if third.StructureChanged {
+		t.Fatalf("expected StructureChanged=false when nodes and private DNS unchanged: %+v", third)
+	}
+}

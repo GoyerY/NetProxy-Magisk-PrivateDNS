@@ -51,15 +51,16 @@ type Metadata struct {
 	FileName           string                `json:"file_name"`
 	LastStatusCode     int                   `json:"last_status_code"`
 	LastDiagnostics    []provider.Diagnostic `json:"last_diagnostics"`
-	LastAttemptAt      string                `json:"last_attempt_at"`
-	LastSuccessAt      string                `json:"last_success_at"`
-	NextUpdateAt       string                `json:"next_update_at"`
-	NextUpdateEpoch    int64                 `json:"next_update_epoch"`
-	LastError          string                `json:"last_error"`
-	RuntimeSyncPending bool                  `json:"runtime_sync_pending"`
-	RuntimeSyncState   string                `json:"runtime_sync_state"`
-	CreatedAt          string                `json:"created_at"`
-	UpdatedAt          string                `json:"updated_at"`
+	LastAttemptAt      string                   `json:"last_attempt_at"`
+	LastSuccessAt      string                   `json:"last_success_at"`
+	NextUpdateAt       string                   `json:"next_update_at"`
+	NextUpdateEpoch    int64                    `json:"next_update_epoch"`
+	LastError          string                   `json:"last_error"`
+	PrivateDNS         *provider.SubscriptionDNS `json:"private_dns,omitempty"`
+	RuntimeSyncPending bool                     `json:"runtime_sync_pending"`
+	RuntimeSyncState   string                   `json:"runtime_sync_state"`
+	CreatedAt          string                   `json:"created_at"`
+	UpdatedAt          string                   `json:"updated_at"`
 }
 
 // LoadMetadata 读取并补齐旧字段缺省值。
