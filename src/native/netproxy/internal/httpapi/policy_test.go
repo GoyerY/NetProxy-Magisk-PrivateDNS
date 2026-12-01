@@ -220,7 +220,7 @@ func TestPolicyDelayRouteDispatchesPerNodeRealtime(t *testing.T) {
 	proxyGroup = protowire.AppendBytes(protowire.AppendTag(proxyGroup, 6, protowire.BytesType), appendItem("E-IX/slow", "trojan"))
 
 	groupsPayload := protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), autoGroup)
-	groupsPayload = protowire.AppendBytes(groupsPayload, 1, proxyGroup)
+	groupsPayload = protowire.AppendBytes(protowire.AppendTag(groupsPayload, 1, protowire.BytesType), proxyGroup)
 
 	serviceServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload []byte
