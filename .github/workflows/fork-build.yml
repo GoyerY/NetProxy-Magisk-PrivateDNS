@@ -73,9 +73,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/upstream"
           7z x -y -o"$RUNNER_TEMP/upstream" "$RUNNER_TEMP/upstream.zip" NetProxy.apk bin/android-platform.dex
           sh .github/scripts/complete-module.sh "$MODULE_NAME" "$RUNNER_TEMP/upstream/NetProxy.apk" "$RUNNER_TEMP/upstream/bin/android-platform.dex"
-          listing="$(7z l -slt "$MODULE_NAME")"
+          7z l -slt "$MODULE_NAME" > "$RUNNER_TEMP/listing.txt"
           for required in "Path = module.prop" "Path = customize.sh" "Path = NetProxy.apk" "Path = bin/netproxyctl" "Path = bin/sing-box" "Path = bin/android-platform.dex" "Path = META-INF/com/google/android/update-binary"; do
-            printf '%s\n' "$listing" | grep -Fqx "$required" || {
+            grep -Fqx "$required" "$RUNNER_TEMP/listing.txt" || {
               printf 'Missing required archive entry: %s\n' "$required" >&2
               exit 1
             }
