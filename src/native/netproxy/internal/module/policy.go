@@ -153,6 +153,16 @@ func RequestPolicyDelay(ctx context.Context, options Options, target service.Pol
 	return service.RequestPolicyDelay(ctx, networkControlOptions(options), target)
 }
 
+// PreparePolicyDelay 持有生命周期锁校验运行中的策略组，并返回用于异步并发测速的计划。
+func PreparePolicyDelay(ctx context.Context, options Options, target service.PolicyTarget) (service.PolicyDelayPlan, error) {
+	release, err := lockPolicyOperation(ctx, options)
+	if err != nil {
+		return service.PolicyDelayPlan{}, err
+	}
+	defer release()
+	return service.PreparePolicyDelay(ctx, networkControlOptions(options), target)
+}
+
 func lockPolicyOperation(ctx context.Context, options Options) (func(), error) {
 	lock, err := waitLifecycleLock(ctx, options.StateFile)
 	if err != nil {

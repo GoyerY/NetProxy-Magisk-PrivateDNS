@@ -1,16 +1,23 @@
 package httpapi
 
 import (
+	"encoding/binary"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/catalog"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/paths"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/service"
+	"google.golang.org/protobuf/encoding/protowire"
 )
 
 func TestPolicyRoutesWhileCoreStopped(t *testing.T) {
@@ -140,5 +147,144 @@ func TestConfiguredPolicyExpandsOnlyReferencedCatalogProviders(t *testing.T) {
 	after, err := os.ReadFile(path)
 	if err != nil || string(after) != config {
 		t.Fatalf("offline read changed native config: %v", err)
+	}
+}
+
+func TestPolicyDelayRouteDispatchesPerNodeRealtime(t *testing.T) {
+	const identity int64 = 1700000000789
+	cmd := exec.Command("sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_, _ = cmd.Process.Wait()
+		}
+	}()
+
+	fastDone := make(chan struct{}, 4)
+	slowEntered := make(chan struct{}, 4)
+	slowCanceled := make(chan struct{}, 4)
+	var slowCalls atomic.Int32
+
+	clashServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.EscapedPath() {
+		case "/proxies/E-IX%2Ffast/delay":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"delay":35}`))
+			select {
+			case fastDone <- struct{}{}:
+			default:
+			}
+		case "/proxies/E-IX%2Fslow/delay":
+			call := slowCalls.Add(1)
+			select {
+			case slowEntered <- struct{}{}:
+			default:
+			}
+			if call == 1 {
+				<-r.Context().Done()
+				select {
+				case slowCanceled <- struct{}{}:
+				default:
+				}
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"delay":120}`))
+		default:
+			t.Errorf("unexpected Clash API path: %s", r.URL.EscapedPath())
+			http.NotFound(w, r)
+		}
+	}))
+	defer clashServer.Close()
+
+	appendString := func(data []byte, field protowire.Number, value string) []byte {
+		return protowire.AppendString(protowire.AppendTag(data, field, protowire.BytesType), value)
+	}
+	appendItem := func(tag, kind string) []byte {
+		b := appendString(nil, 1, tag)
+		return appendString(b, 2, kind)
+	}
+	autoGroup := appendString(nil, 1, "Auto")
+	autoGroup = appendString(autoGroup, 2, "urltest")
+	autoGroup = protowire.AppendBytes(protowire.AppendTag(autoGroup, 6, protowire.BytesType), appendItem("E-IX/fast", "trojan"))
+
+	proxyGroup := appendString(nil, 1, "Proxy")
+	proxyGroup = appendString(proxyGroup, 2, "selector")
+	proxyGroup = protowire.AppendVarint(protowire.AppendTag(proxyGroup, 3, protowire.VarintType), 1)
+	proxyGroup = protowire.AppendBytes(protowire.AppendTag(proxyGroup, 6, protowire.BytesType), appendItem("Auto", "urltest"))
+	proxyGroup = protowire.AppendBytes(protowire.AppendTag(proxyGroup, 6, protowire.BytesType), appendItem("block", "block"))
+	proxyGroup = protowire.AppendBytes(protowire.AppendTag(proxyGroup, 6, protowire.BytesType), appendItem("E-IX/fast", "trojan"))
+	proxyGroup = protowire.AppendBytes(protowire.AppendTag(proxyGroup, 6, protowire.BytesType), appendItem("E-IX/slow", "trojan"))
+
+	groupsPayload := protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), autoGroup)
+	groupsPayload = protowire.AppendBytes(groupsPayload, 1, proxyGroup)
+
+	serviceServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload []byte
+		switch r.URL.Path {
+		case "/daemon.StartedService/GetStartedAt":
+			payload = protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), uint64(identity))
+		case "/daemon.StartedService/SubscribeGroups":
+			payload = groupsPayload
+		case "/daemon.StartedService/URLTest":
+			t.Errorf("unexpected whole-group Service API URLTest while Clash API is healthy")
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		header := make([]byte, 5)
+		binary.BigEndian.PutUint32(header[1:], uint32(len(payload)))
+		_, _ = w.Write(header)
+		_, _ = w.Write(payload)
+	}))
+	defer serviceServer.Close()
+
+	server := resourceFixture(t)
+	defer func() {
+		server.stopEvents()
+		server.delayWG.Wait()
+	}()
+	server.options.SingBoxPath = ""
+	server.options.ServiceAddress = serviceServer.URL
+	server.options.RequestTimeout = time.Second
+
+	resourceWriteFile(t, server.options.StateFile, fmt.Sprintf(`{"state":"ready","pid":%d,"core_started_at_millis":%d}`, cmd.Process.Pid, identity))
+	resourceWriteFile(t, paths.SingBoxConfig(server.options.SingBoxDir), resourceJSON(t, map[string]any{
+		"experimental": map[string]any{
+			"clash_api": map[string]any{
+				"external_controller": strings.TrimPrefix(clashServer.URL, "http://"),
+			},
+		},
+		"outbounds": []map[string]any{
+			{"type": "selector", "tag": "Proxy", "outbounds": []string{"Auto", "block", "E-IX/fast", "E-IX/slow"}},
+			{"type": "urltest", "tag": "Auto", "outbounds": []string{"E-IX/fast"}},
+			{"type": "block", "tag": "block"},
+		},
+	}))
+
+	body := fmt.Sprintf(`{"group_tag":"Proxy","core_started_at_millis":%d}`, identity)
+	var ack service.PolicyTarget
+	resourceAssertSuccess(t, server, http.MethodPost, "/api/v1/policy-groups/delay", body, "policy.delay_requested", &ack)
+
+	select {
+	case <-fastDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("fast outbound did not complete in real time while slow outbound was blocked")
+	}
+	select {
+	case <-slowEntered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("slow outbound probe did not start")
+	}
+
+	// Re-triggering delay for the same group should cancel the previous in-flight test.
+	resourceAssertSuccess(t, server, http.MethodPost, "/api/v1/policy-groups/delay", body, "policy.delay_requested", &ack)
+	select {
+	case <-slowCanceled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("re-triggering delay did not cancel prior slow probe")
 	}
 }
