@@ -6,7 +6,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: fork-build-${{ github.ref }}
@@ -63,6 +63,40 @@ jobs:
         run: |
           sed -i "s/^versionCode=.*/versionCode=$COMMIT_COUNT/" src/module/module.prop
           sh .github/scripts/package-module.sh src/module "$GITHUB_WORKSPACE" "$MODULE_NAME"
+
+      - name: Complete module with official v8.7.4 APK and platform dex
+        env:
+          MODULE_NAME: ${{ steps.meta.outputs.module_name }}
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/Fanju6/NetProxy-Magisk/releases/download/v8.7.4/NetProxy_v8.7.4_1134.zip" -o "$RUNNER_TEMP/upstream.zip"
+          mkdir -p "$RUNNER_TEMP/upstream"
+          7z x -y -o"$RUNNER_TEMP/upstream" "$RUNNER_TEMP/upstream.zip" NetProxy.apk bin/android-platform.dex
+          sh .github/scripts/complete-module.sh "$MODULE_NAME" "$RUNNER_TEMP/upstream/NetProxy.apk" "$RUNNER_TEMP/upstream/bin/android-platform.dex"
+          listing="$(7z l -slt "$MODULE_NAME")"
+          for required in "Path = module.prop" "Path = customize.sh" "Path = NetProxy.apk" "Path = bin/netproxyctl" "Path = bin/sing-box" "Path = bin/android-platform.dex" "Path = META-INF/com/google/android/update-binary"; do
+            printf '%s\n' "$listing" | grep -Fqx "$required" || {
+              printf 'Missing required archive entry: %s\n' "$required" >&2
+              exit 1
+            }
+          done
+
+      - name: Publish direct module zip to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODULE_NAME: ${{ steps.meta.outputs.module_name }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          COMMIT_COUNT: ${{ steps.meta.outputs.commit_count }}
+        run: |
+          set -euo pipefail
+          gh release delete fork-latest --cleanup-tag -y || true
+          sleep 2
+          gh release create fork-latest \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "NetProxy PrivateDNS (${VERSION} build ${COMMIT_COUNT})" \
+            --notes "Auto-built complete flashable module zip with subscription private DNS auto-detection & sync." \
+            "$MODULE_NAME"
 
       - name: Upload module artifact
         uses: actions/upload-artifact@v7
