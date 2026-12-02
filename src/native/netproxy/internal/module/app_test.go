@@ -441,3 +441,42 @@ func TestEditSubscriptionHistoryFailureKeepsProviderAndMetadata(t *testing.T) {
 		t.Fatalf("历史错误消息不明确: %v", subscriptionErr)
 	}
 }
+
+func TestAddSubscriptionLocalFileDefaultName(t *testing.T) {
+	sourceDir := t.TempDir()
+	localFile := filepath.Join(sourceDir, "profile.yaml")
+	payload := `proxies:
+  - { name: '🇯🇵 Japan 06', type: anytls, server: wo-522.eixcloud.com, port: 53206, password: secret, sni: d1.eixcloud.com }
+`
+	if err := os.WriteFile(localFile, []byte(payload), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	root := t.TempDir()
+	options := newTestOptions(root)
+	writeCatalogNativeConfig(t, options)
+	if err := os.MkdirAll(filepath.Dir(options.ModuleConfig), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(options.ModuleConfig, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := AddSubscription(context.Background(), SubscriptionOptions{
+		Options: options, URL: localFile,
+		AutoUpdate: true, UpdateInterval: 900, UpdateViaProxy: "auto", Timeout: 60,
+	})
+	if err != nil {
+		t.Fatalf("AddSubscription with local path failed: %v", err)
+	}
+	if !result.Persisted || result.NodeCount != 1 || result.UsedProxy {
+		t.Fatalf("unexpected AddSubscription result: %+v", result)
+	}
+	metadata, err := catalog.LoadMetadata(context.Background(), filepath.Join(options.CatalogRoot, result.GroupID, "meta.json"), result.GroupID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metadata.Name != "profile" || metadata.URL != localFile {
+		t.Fatalf("unexpected metadata: %+v", metadata)
+	}
+}

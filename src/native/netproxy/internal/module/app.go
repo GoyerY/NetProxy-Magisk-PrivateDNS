@@ -15,6 +15,7 @@ import (
 
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/catalog"
 	moduleconfig "github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/config"
+	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/fetch"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/inbound"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/paths"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/provider"
@@ -776,6 +777,9 @@ func RecordActivity(ctx context.Context, options Options, startWorker bool) {
 }
 
 func hostName(rawURL string) string {
+	if localPath, isLocal, err := fetch.ResolveLocalPath(rawURL); isLocal && err == nil {
+		return fetch.LocalFileName(localPath)
+	}
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
 		return ""

@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -497,5 +499,132 @@ func TestSubscriptionRejectsRedirectLoop(t *testing.T) {
 	_, err := fetch.Subscription(t.Context(), fetch.Request{URL: server.URL})
 	if _, ok := errors.AsType[*fetch.RedirectError](err); !ok || len(requests) != 10 {
 		t.Fatalf("重定向循环未按安全策略终止: requests=%d err=%v", len(requests), err)
+	}
+}
+
+func TestSubscriptionLocalFileAndFileURL(t *testing.T) {
+	dir := t.TempDir()
+	localFile := filepath.Join(dir, "eix profile.yaml")
+	payload := "proxies:\n  - { name: 'JP 06', type: anytls, server: wo-522.eixcloud.com, port: 53206, password: secret }\n"
+	if err := os.WriteFile(localFile, []byte(payload), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	slashPath := filepath.ToSlash(localFile)
+	escapedFileURL := "file://" + strings.ReplaceAll(slashPath, " ", "%20")
+	localhostURL := "file://localhost" + slashPath
+
+	for _, target := range []string{localFile, escapedFileURL, localhostURL} {
+		resp, err := fetch.Subscription(t.Context(), fetch.Request{
+			URL:      target,
+			ProxyURL: "http://127.0.0.1:1",
+		})
+		if err != nil {
+			t.Fatalf("fetch local subscription (%s) failed: %v", target, err)
+		}
+		if resp.Metadata.StatusCode != http.StatusOK || resp.Metadata.NotModified {
+			t.Fatalf("unexpected metadata for %s: %+v", target, resp.Metadata)
+		}
+		if resp.Metadata.FileName != "eix profile" {
+			t.Fatalf("FileName = %q, want %q", resp.Metadata.FileName, "eix profile")
+		}
+		if !strings.HasPrefix(resp.Metadata.ETag, `"sha256-`) {
+			t.Fatalf("expected sha256 ETag, got %q", resp.Metadata.ETag)
+		}
+		if string(resp.Body) != payload {
+			t.Fatalf("body mismatch for %s", target)
+		}
+	}
+}
+
+func TestSubscriptionLocalFileNotModifiedAndChange(t *testing.T) {
+	dir := t.TempDir()
+	localFile := filepath.Join(dir, "profile.yaml")
+	v1 := []byte("socks://127.0.0.1:1080#v1\n")
+	v2 := []byte("socks://127.0.0.1:1080#v2\n")
+	if err := os.WriteFile(localFile, v1, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := fetch.Subscription(t.Context(), fetch.Request{URL: "file://" + filepath.ToSlash(localFile)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := fetch.Subscription(t.Context(), fetch.Request{
+		URL:  "file://" + filepath.ToSlash(localFile),
+		ETag: first.Metadata.ETag,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !second.Metadata.NotModified || second.Metadata.StatusCode != http.StatusNotModified || len(second.Body) != 0 {
+		t.Fatalf("expected NotModified when content unchanged: %+v", second)
+	}
+
+	if err := os.WriteFile(localFile, v2, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	third, err := fetch.Subscription(t.Context(), fetch.Request{
+		URL:  "file://" + filepath.ToSlash(localFile),
+		ETag: first.Metadata.ETag,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third.Metadata.NotModified || third.Metadata.StatusCode != http.StatusOK || string(third.Body) != string(v2) {
+		t.Fatalf("expected updated content on change: %+v", third)
+	}
+	if third.Metadata.ETag == first.Metadata.ETag {
+		t.Fatalf("expected new ETag after modification")
+	}
+}
+
+func TestSubscriptionLocalFileValidationErrors(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := fetch.Subscription(t.Context(), fetch.Request{URL: "file://" + filepath.ToSlash(dir)}); err == nil {
+		t.Fatal("directory path should fail")
+	}
+	if _, err := fetch.Subscription(t.Context(), fetch.Request{URL: filepath.Join(dir, "missing.yaml")}); err == nil {
+		t.Fatal("missing local file should fail")
+	}
+	if _, err := fetch.Subscription(t.Context(), fetch.Request{URL: "file://remote.example/etc/passwd"}); err == nil {
+		t.Fatal("remote host in file URL should fail")
+	}
+	if _, err := fetch.Subscription(t.Context(), fetch.Request{URL: "file:relative.yaml"}); err == nil {
+		t.Fatal("relative file URL should fail")
+	}
+
+	largePath := filepath.Join(dir, "too-large.yaml")
+	largeFile, err := os.Create(largePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := largeFile.Truncate((20 << 20) + 1); err != nil {
+		_ = largeFile.Close()
+		t.Fatal(err)
+	}
+	_ = largeFile.Close()
+	if _, err := fetch.Subscription(t.Context(), fetch.Request{URL: largePath}); err == nil {
+		t.Fatal("oversized local file should fail")
+	}
+
+	cancelledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	smallPath := filepath.Join(dir, "small.yaml")
+	if err := os.WriteFile(smallPath, []byte("socks://127.0.0.1:1080#a"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fetch.Subscription(cancelledCtx, fetch.Request{URL: smallPath}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "file:///etc/passwd", http.StatusFound)
+	}))
+	defer server.Close()
+	if _, err := fetch.Subscription(t.Context(), fetch.Request{URL: server.URL}); err == nil {
+		t.Fatal("HTTP redirect to file:// must be rejected")
+	} else if _, ok := errors.AsType[*fetch.RedirectError](err); !ok {
+		t.Fatalf("expected RedirectError on HTTP->file redirect, got %v", err)
 	}
 }

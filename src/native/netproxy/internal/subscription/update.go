@@ -302,7 +302,8 @@ func Update(ctx context.Context, options UpdateOptions) (Result, error) {
 	if err := ValidateSettings(metadata.UpdateInterval, metadata.UpdateViaProxy, metadata.Timeout); err != nil {
 		return Result{}, err
 	}
-	if options.UseConfiguredProxy && options.ProxyURL == "" {
+	isLocal := fetch.IsLocalSubscription(metadata.URL)
+	if !isLocal && options.UseConfiguredProxy && options.ProxyURL == "" {
 		switch metadata.UpdateViaProxy {
 		case "always", "auto":
 			options.ProxyURL = "http://127.0.0.1:7080"
@@ -352,7 +353,11 @@ func Update(ctx context.Context, options UpdateOptions) (Result, error) {
 	}
 
 	started := options.Now
-	if err := writeProgress(options.ProgressDir, options.GroupID, "download", "正在下载订阅"); err != nil {
+	progressMessage := "正在下载订阅"
+	if isLocal {
+		progressMessage = "正在读取本地订阅"
+	}
+	if err := writeProgress(options.ProgressDir, options.GroupID, "download", progressMessage); err != nil {
 		return updateFailure(ctx, options, metadata, groupDir, started, fetch.Response{}, "subscription.progress_write_failed", "订阅状态写入失败", err)
 	}
 	response, usedProxy, fetchErr := fetchSubscription(ctx, metadata, options)
@@ -589,13 +594,21 @@ func fetchSubscription(ctx context.Context, metadata catalog.Metadata, options U
 		}
 		ctx = downloadContext
 	}
+	isLocal := fetch.IsLocalSubscription(metadata.URL)
+	proxyURL := options.ProxyURL
+	if isLocal {
+		proxyURL = ""
+	}
 	request := fetch.Request{
 		URL: metadata.URL, UserAgent: metadata.UserAgent, HWID: metadata.HWID,
 		Headers: metadata.CustomHeaders, ETag: metadata.ETag, LastModified: metadata.LastModified,
-		ProxyURL: options.ProxyURL, AllowInsecure: metadata.AllowInsecure,
+		ProxyURL: proxyURL, AllowInsecure: metadata.AllowInsecure,
 		Timeout: time.Duration(metadata.Timeout) * time.Second,
 	}
 	response, err := fetch.Subscription(ctx, request)
+	if isLocal {
+		return response, false, err
+	}
 	if err == nil || !options.FallbackDirect || options.ProxyURL == "" || cancelled(ctx, options.ProgressDir, options.GroupID) {
 		return response, options.ProxyURL != "", err
 	}

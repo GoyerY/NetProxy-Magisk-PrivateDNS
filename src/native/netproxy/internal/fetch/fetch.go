@@ -2,6 +2,7 @@ package fetch
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
@@ -11,7 +12,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -90,9 +93,53 @@ type Response struct {
 	Metadata Metadata
 }
 
+// ResolveLocalPath parses rawURL when it references a local subscription file
+// via either an absolute path or a file:// URL.
+func ResolveLocalPath(rawURL string) (string, bool, error) {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" {
+		return "", false, nil
+	}
+	if strings.HasPrefix(trimmed, "/") {
+		return filepath.Clean(trimmed), true, nil
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || !strings.EqualFold(parsed.Scheme, "file") {
+		return "", false, nil
+	}
+	if parsed.Host != "" && !strings.EqualFold(parsed.Host, "localhost") {
+		return "", true, errors.New("local subscription file URL cannot specify a remote host")
+	}
+	if strings.TrimSpace(parsed.Path) == "" || !strings.HasPrefix(parsed.Path, "/") {
+		return "", true, errors.New("local subscription file path must be absolute")
+	}
+	return filepath.Clean(parsed.Path), true, nil
+}
+
+// IsLocalSubscription reports whether rawURL refers to a local file source.
+func IsLocalSubscription(rawURL string) bool {
+	_, isLocal, _ := ResolveLocalPath(rawURL)
+	return isLocal
+}
+
+// LocalFileName derives a display-friendly subscription name from a local file path.
+func LocalFileName(localPath string) string {
+	trimmed := strings.TrimSpace(localPath)
+	if trimmed == "" {
+		return ""
+	}
+	return stripSubscriptionFileName(filepath.Base(trimmed))
+}
+
 func Subscription(ctx context.Context, request Request) (Response, error) {
 	if strings.TrimSpace(request.URL) == "" {
 		return Response{}, errors.New("subscription URL is required")
+	}
+	if localPath, isLocal, err := ResolveLocalPath(request.URL); isLocal {
+		if err != nil {
+			return Response{}, err
+		}
+		return fetchLocalSubscription(ctx, localPath, request)
 	}
 	if request.Timeout <= 0 {
 		request.Timeout = 60 * time.Second
@@ -170,6 +217,51 @@ func Subscription(ctx context.Context, request Request) (Response, error) {
 	}
 	if len(body) > maxSubscriptionSize {
 		return Response{Metadata: metadata}, fmt.Errorf("subscription content exceeds %d bytes", maxSubscriptionSize)
+	}
+	return Response{Body: body, Metadata: metadata}, nil
+}
+
+func fetchLocalSubscription(ctx context.Context, localPath string, request Request) (Response, error) {
+	if err := ctx.Err(); err != nil {
+		return Response{}, err
+	}
+	info, err := os.Stat(localPath)
+	if err != nil {
+		return Response{}, fmt.Errorf("local subscription file read failed: %w", err)
+	}
+	if info.IsDir() {
+		return Response{}, errors.New("local subscription path is a directory")
+	}
+	if info.Size() > maxSubscriptionSize {
+		return Response{}, fmt.Errorf("subscription content exceeds %d bytes", maxSubscriptionSize)
+	}
+	file, err := os.Open(localPath)
+	if err != nil {
+		return Response{}, fmt.Errorf("local subscription file read failed: %w", err)
+	}
+	defer file.Close()
+	body, err := io.ReadAll(io.LimitReader(file, maxSubscriptionSize+1))
+	if err != nil {
+		return Response{}, fmt.Errorf("local subscription file read failed: %w", err)
+	}
+	if len(body) > maxSubscriptionSize {
+		return Response{}, fmt.Errorf("subscription content exceeds %d bytes", maxSubscriptionSize)
+	}
+	if err := ctx.Err(); err != nil {
+		return Response{}, err
+	}
+	sum := sha256.Sum256(body)
+	etag := fmt.Sprintf("\"sha256-%x\"", sum)
+	metadata := Metadata{
+		StatusCode:   http.StatusOK,
+		ETag:         etag,
+		LastModified: info.ModTime().UTC().Format(http.TimeFormat),
+		FileName:     LocalFileName(localPath),
+	}
+	if request.ETag != "" && request.ETag == etag {
+		metadata.StatusCode = http.StatusNotModified
+		metadata.NotModified = true
+		return Response{Metadata: metadata}, nil
 	}
 	return Response{Body: body, Metadata: metadata}, nil
 }
@@ -439,10 +531,14 @@ func decodeDispositionFileName(disposition string) string {
 			name = strings.TrimSpace(decoded)
 		}
 	}
+	return stripSubscriptionFileName(name)
+}
+
+func stripSubscriptionFileName(name string) string {
 	// 防路径注入：文件名可能被用于展示与命名，不允许携带路径分隔符
 	name = path.Base(strings.ReplaceAll(name, "\\", "/"))
 	switch name {
-	case ".", "..", "/":
+	case "", ".", "..", "/":
 		return ""
 	}
 	lower := strings.ToLower(name)

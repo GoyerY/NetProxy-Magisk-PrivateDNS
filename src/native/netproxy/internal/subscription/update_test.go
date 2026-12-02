@@ -1116,3 +1116,70 @@ func TestUpdateDetectsPrivateDNSChanges(t *testing.T) {
 		t.Fatalf("expected StructureChanged=false when nodes and private DNS unchanged: %+v", third)
 	}
 }
+
+func TestUpdateLocalFileSubscriptionOverwriteAndNotModified(t *testing.T) {
+	sourceDir := t.TempDir()
+	localFile := filepath.Join(sourceDir, "profile.yaml")
+	v1 := `proxies:
+  - { name: '🇯🇵 Japan 06', type: anytls, server: wo-522.eixcloud.com, port: 53206, password: secret, client-fingerprint: chrome, udp: true, alpn: [h2, http/1.1], sni: d1.eixcloud.com, skip-cert-verify: false }
+`
+	if err := os.WriteFile(localFile, []byte(v1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	root := t.TempDir()
+	groupDir := filepath.Join(root, "local-eix")
+	metadata := catalog.NewMetadata("local-eix", "E-IX 本地", "subscription", "file://"+filepath.ToSlash(localFile), time.Now())
+	metadata.UpdateViaProxy = "always"
+	if err := catalog.SaveMetadataAtomic(t.Context(), filepath.Join(groupDir, "meta.json"), metadata); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := UpdateOptions{
+		Root:               root,
+		GroupID:            "local-eix",
+		ProgressDir:        filepath.Join(root, "progress"),
+		ProxyURL:           "http://127.0.0.1:1",
+		UseConfiguredProxy: true,
+		FallbackDirect:     true,
+	}
+
+	first, err := Update(t.Context(), opts)
+	if err != nil {
+		t.Fatalf("first local update failed: %v", err)
+	}
+	if first.UsedProxy || first.NotModified || first.NodeCount != 1 || first.Revision != 1 {
+		t.Fatalf("unexpected first local update result: %+v", first)
+	}
+	doc, err := provider.Load(t.Context(), filepath.Join(groupDir, "provider.json"))
+	if err != nil || len(doc.Outbounds) != 1 || doc.Outbounds[0].Type != "anytls" {
+		t.Fatalf("expected 1 anytls outbound in provider.json, got %+v err=%v", doc.Outbounds, err)
+	}
+
+	second, err := Update(t.Context(), opts)
+	if err != nil {
+		t.Fatalf("second local update failed: %v", err)
+	}
+	if !second.NotModified || second.UsedProxy || second.Revision != 1 {
+		t.Fatalf("expected NotModified on unchanged local file: %+v", second)
+	}
+
+	v2 := `proxies:
+  - { name: '🇭🇰 Hong Kong 01', type: anytls, server: wo-511.eixcloud.com, port: 53101, password: secret, client-fingerprint: chrome, udp: true, alpn: [h2, http/1.1], sni: rds.dirvt.com, skip-cert-verify: false }
+  - { name: '🇯🇵 Japan 06', type: anytls, server: wo-522.eixcloud.com, port: 53206, password: secret, client-fingerprint: chrome, udp: true, alpn: [h2, http/1.1], sni: d1.eixcloud.com, skip-cert-verify: false }
+`
+	if err := os.WriteFile(localFile, []byte(v2), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	third, err := Update(t.Context(), opts)
+	if err != nil {
+		t.Fatalf("third local update failed: %v", err)
+	}
+	if third.NotModified || third.UsedProxy || third.NodeCount != 2 || third.Revision != 2 {
+		t.Fatalf("unexpected third local update result: %+v", third)
+	}
+	doc, err = provider.Load(t.Context(), filepath.Join(groupDir, "provider.json"))
+	if err != nil || len(doc.Outbounds) != 2 {
+		t.Fatalf("expected overwritten 2 nodes in provider.json, got %+v err=%v", doc.Outbounds, err)
+	}
+}
