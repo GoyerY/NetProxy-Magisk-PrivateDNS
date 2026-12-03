@@ -175,3 +175,135 @@ func TestEffectiveConfigInjectsSubscriptionPrivateDNS(t *testing.T) {
 		t.Fatalf("expected disabled policy not to inject subscription dns: %s", raw3)
 	}
 }
+
+func TestEffectiveConfigSynthesizesMissingProviderDomainResolvers(t *testing.T) {
+	dir := t.TempDir()
+	source := paths.SingBoxConfig(dir)
+	original := []byte(`{
+  "dns": {
+    "servers": [
+      {"tag": "dns-direct", "type": "group", "servers": ["ali", "tencent"]},
+      {"tag": "ali", "type": "https", "server": "dns.alidns.com"},
+      {"tag": "tencent", "type": "https", "server": "doh.pub"}
+    ]
+  },
+  "outbounds": [
+    {"type": "direct", "tag": "direct"},
+    {"type": "selector", "tag": "Proxy", "use_all_providers": true}
+  ],
+  "route": {
+    "default_domain_resolver": "dns-direct",
+    "rules": [{"clash_mode": "Direct", "action": "route", "outbound": "direct"}],
+    "final": "Proxy"
+  }
+}`)
+	if err := os.WriteFile(source, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	providerPath := filepath.Join(dir, "provider.json")
+	providerDoc := []byte(`{
+  "outbounds": [
+    {"type": "anytls", "tag": "HK 01", "server": "wo-511.example.com", "server_port": 443, "password": "pw", "domain_resolver": "local"},
+    {"type": "socks", "tag": "JP 01", "server": "jp.example.com", "server_port": 1080, "domain_resolver": {"server": "custom-local"}},
+    {"type": "socks", "tag": "US 01", "server": "us.example.com", "server_port": 1080, "domain_resolver": "ali"}
+  ]
+}`)
+	if err := os.WriteFile(providerPath, providerDoc, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	dest := filepath.Join(dir, "runtime", "config.json")
+	rawProvider, err := json.Marshal(map[string]any{"type": "local", "tag": "E-IX", "path": providerPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	providers := []jsontext.Value{rawProvider}
+
+	// 1. Without subscription DNS: missing "local" and "custom-local" flatten dns-direct leaf servers; existing "ali" is not duplicated.
+	if err := writeEffectiveConfigWithOptions(t.Context(), dir, dest, nil, providers, nil, moduleconfig.SubscriptionDNSPolicy{}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed struct {
+		DNS struct {
+			Servers []struct {
+				Tag     string   `json:"tag"`
+				Type    string   `json:"type"`
+				Servers []string `json:"servers"`
+			} `json:"servers"`
+		} `json:"dns"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	byTag := make(map[string]struct {
+		typ     string
+		servers []string
+	}, len(parsed.DNS.Servers))
+	aliCount := 0
+	for _, srv := range parsed.DNS.Servers {
+		if srv.Tag == "ali" {
+			aliCount++
+		}
+		byTag[srv.Tag] = struct {
+			typ     string
+			servers []string
+		}{typ: srv.Type, servers: srv.Servers}
+	}
+	if aliCount != 1 {
+		t.Fatalf("expected existing dns server ali once, got %d", aliCount)
+	}
+	for _, missing := range []string{"local", "custom-local"} {
+		got, ok := byTag[missing]
+		if !ok {
+			t.Fatalf("missing synthesized dns server %q in %+v", missing, parsed.DNS.Servers)
+		}
+		if got.typ != "group" || !reflect.DeepEqual(got.servers, []string{"ali", "tencent"}) {
+			t.Fatalf("unexpected synthesized %q server: %+v", missing, got)
+		}
+	}
+	if current, err := os.ReadFile(source); err != nil || !bytes.Equal(current, original) {
+		t.Fatalf("source config modified unexpectedly: %v", err)
+	}
+
+	// 2. With subscription DNS overriding default resolver: aliases target netproxy-sub-dns leaf members.
+	subDNS := []provider.SubscriptionDNS{{
+		Servers:      []provider.SubscriptionDNSServer{{Type: "https", Server: "radar.rlose.com"}},
+		NodeSuffixes: []string{"example.com"},
+	}}
+	policy := moduleconfig.SubscriptionDNSPolicy{Enabled: true, OverrideDefaultResolver: true}
+	if err := writeEffectiveConfigWithOptions(t.Context(), dir, dest, nil, providers, subDNS, policy); err != nil {
+		t.Fatal(err)
+	}
+	raw2, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed2 struct {
+		DNS struct {
+			Servers []struct {
+				Tag     string   `json:"tag"`
+				Type    string   `json:"type"`
+				Servers []string `json:"servers"`
+			} `json:"servers"`
+		} `json:"dns"`
+	}
+	if err := json.Unmarshal(raw2, &parsed2); err != nil {
+		t.Fatal(err)
+	}
+	foundLocal := false
+	for _, srv := range parsed2.DNS.Servers {
+		if srv.Tag == "local" {
+			foundLocal = true
+			if srv.Type != "group" || !reflect.DeepEqual(srv.Servers, []string{"netproxy-sub-dns-1"}) {
+				t.Fatalf("expected local alias to target netproxy-sub-dns-1, got %+v", srv)
+			}
+		}
+	}
+	if !foundLocal {
+		t.Fatalf("missing local alias in %+v", parsed2.DNS.Servers)
+	}
+}

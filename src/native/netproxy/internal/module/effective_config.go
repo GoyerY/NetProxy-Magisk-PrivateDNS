@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -49,6 +50,9 @@ func writeEffectiveConfigWithOptions(
 		if err := appendConfigEntries(document, key, entries); err != nil {
 			return err
 		}
+	}
+	if err := ensureProviderDNSResolvers(document, singBoxDir); err != nil {
+		return err
 	}
 	content, err = json.Marshal(document, json.Deterministic(true), jsontext.WithIndent("  "))
 	if err != nil {
@@ -409,4 +413,243 @@ func routeDirectInsertIndex(rules []jsontext.Value) int {
 		return i
 	}
 	return len(rules)
+}
+
+func ensureProviderDNSResolvers(document map[string]jsontext.Value, singBoxDir string) error {
+	referencedTags, err := collectProviderDomainResolvers(document, singBoxDir)
+	if err != nil || len(referencedTags) == 0 {
+		return err
+	}
+
+	dnsObj := make(map[string]jsontext.Value)
+	if raw, ok := document["dns"]; ok && len(raw) > 0 {
+		dnsObj, err = configObject(raw)
+		if err != nil {
+			return fmt.Errorf("invalid dns: %w", err)
+		}
+	}
+
+	var dnsServers []jsontext.Value
+	if raw, ok := dnsObj["servers"]; ok && len(raw) > 0 {
+		if err := json.Unmarshal(raw, &dnsServers); err != nil {
+			return fmt.Errorf("invalid dns.servers: %w", err)
+		}
+	}
+
+	usedTags, bootstrapTag, err := inspectDNSServers(dnsServers)
+	if err != nil {
+		return err
+	}
+
+	var missingTags []string
+	for _, tag := range referencedTags {
+		if !usedTags[tag] {
+			missingTags = append(missingTags, tag)
+		}
+	}
+	if len(missingTags) == 0 {
+		return nil
+	}
+
+	targetEntry := resolveFallbackDNSServerEntry(document, dnsServers, bootstrapTag)
+	for _, missingTag := range missingTags {
+		rawAlias, err := buildDNSServerAlias(missingTag, targetEntry)
+		if err != nil {
+			return err
+		}
+		dnsServers = append(dnsServers, rawAlias)
+		usedTags[missingTag] = true
+	}
+
+	rawServers, err := json.Marshal(dnsServers)
+	if err != nil {
+		return err
+	}
+	dnsObj["servers"] = rawServers
+	rawDNS, err := json.Marshal(dnsObj)
+	if err != nil {
+		return err
+	}
+	document["dns"] = rawDNS
+	return nil
+}
+
+func collectProviderDomainResolvers(document map[string]jsontext.Value, singBoxDir string) ([]string, error) {
+	rawProviders, ok := document["providers"]
+	if !ok || len(rawProviders) == 0 {
+		return nil, nil
+	}
+	var providerEntries []jsontext.Value
+	if err := json.Unmarshal(rawProviders, &providerEntries); err != nil {
+		return nil, fmt.Errorf("invalid providers: %w", err)
+	}
+	if len(providerEntries) == 0 {
+		return nil, nil
+	}
+
+	tagSet := make(map[string]struct{})
+	for _, rawEntry := range providerEntries {
+		var entry struct {
+			Path      string           `json:"path"`
+			Outbounds []jsontext.Value `json:"outbounds"`
+			Endpoints []jsontext.Value `json:"endpoints"`
+		}
+		if err := json.Unmarshal(rawEntry, &entry); err != nil {
+			return nil, fmt.Errorf("invalid providers entry: %w", err)
+		}
+		collectNodeResolverTags(entry.Outbounds, tagSet)
+		collectNodeResolverTags(entry.Endpoints, tagSet)
+
+		providerPath := strings.TrimSpace(entry.Path)
+		if providerPath == "" {
+			continue
+		}
+		rawDoc, ok := readProviderDocumentBytes(singBoxDir, providerPath)
+		if !ok {
+			continue
+		}
+		var doc struct {
+			Outbounds []jsontext.Value `json:"outbounds"`
+			Endpoints []jsontext.Value `json:"endpoints"`
+		}
+		if err := json.Unmarshal(rawDoc, &doc); err != nil {
+			continue
+		}
+		collectNodeResolverTags(doc.Outbounds, tagSet)
+		collectNodeResolverTags(doc.Endpoints, tagSet)
+	}
+	if len(tagSet) == 0 {
+		return nil, nil
+	}
+	tags := make([]string, 0, len(tagSet))
+	for tag := range tagSet {
+		tags = append(tags, tag)
+	}
+	slices.Sort(tags)
+	return tags, nil
+}
+
+func readProviderDocumentBytes(singBoxDir, providerPath string) ([]byte, bool) {
+	var candidates []string
+	if filepath.IsAbs(providerPath) {
+		candidates = []string{providerPath}
+	} else {
+		candidates = []string{
+			providerPath,
+			filepath.Join(singBoxDir, providerPath),
+			filepath.Join(filepath.Dir(singBoxDir), providerPath),
+			filepath.Join(filepath.Dir(filepath.Dir(singBoxDir)), providerPath),
+		}
+	}
+	for _, candidate := range candidates {
+		info, err := os.Stat(candidate)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		if content, err := os.ReadFile(candidate); err == nil {
+			return content, true
+		}
+	}
+	return nil, false
+}
+
+func collectNodeResolverTags(nodes []jsontext.Value, tags map[string]struct{}) {
+	for _, rawNode := range nodes {
+		var node struct {
+			DomainResolver      jsontext.Value `json:"domain_resolver"`
+			InnerDomainResolver jsontext.Value `json:"inner_domain_resolver"`
+		}
+		if err := json.Unmarshal(rawNode, &node); err != nil {
+			continue
+		}
+		if server := parseDomainResolverServer(node.DomainResolver); server != "" {
+			tags[server] = struct{}{}
+		}
+		if server := parseDomainResolverServer(node.InnerDomainResolver); server != "" {
+			tags[server] = struct{}{}
+		}
+	}
+}
+
+func parseDomainResolverServer(raw jsontext.Value) string {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return ""
+	}
+	var stringTag string
+	if err := json.Unmarshal(raw, &stringTag); err == nil {
+		return strings.TrimSpace(stringTag)
+	}
+	var objectTag struct {
+		Server string `json:"server"`
+	}
+	if err := json.Unmarshal(raw, &objectTag); err == nil {
+		return strings.TrimSpace(objectTag.Server)
+	}
+	return ""
+}
+
+func resolveFallbackDNSServerEntry(document map[string]jsontext.Value, dnsServers []jsontext.Value, bootstrapTag string) map[string]any {
+	byTag := make(map[string]map[string]any, len(dnsServers))
+	var firstUsable map[string]any
+	for _, raw := range dnsServers {
+		var obj map[string]any
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			continue
+		}
+		tag, _ := obj["tag"].(string)
+		typ, _ := obj["type"].(string)
+		if tag != "" {
+			byTag[tag] = obj
+		}
+		if firstUsable == nil && tag != "" && typ != "fakeip" && typ != "hosts" {
+			firstUsable = obj
+		}
+	}
+	if rawRoute, ok := document["route"]; ok && len(rawRoute) > 0 {
+		if routeObj, err := configObject(rawRoute); err == nil {
+			if defaultTag := parseDomainResolverServer(routeObj["default_domain_resolver"]); defaultTag != "" {
+				if obj, exists := byTag[defaultTag]; exists {
+					if typ, _ := obj["type"].(string); typ != "fakeip" {
+						return obj
+					}
+				}
+			}
+		}
+	}
+	if bootstrapTag != "" {
+		if obj, exists := byTag[bootstrapTag]; exists {
+			if typ, _ := obj["type"].(string); typ != "fakeip" {
+				return obj
+			}
+		}
+	}
+	return firstUsable
+}
+
+func buildDNSServerAlias(tag string, target map[string]any) (jsontext.Value, error) {
+	if target != nil {
+		typ, _ := target["type"].(string)
+		if typ == "group" {
+			if members, ok := target["servers"].([]any); ok && len(members) > 0 {
+				return json.Marshal(map[string]any{
+					"tag":     tag,
+					"type":    "group",
+					"servers": members,
+				})
+			}
+		} else if typ != "" && typ != "fakeip" {
+			cloned := make(map[string]any, len(target))
+			for k, v := range target {
+				cloned[k] = v
+			}
+			cloned["tag"] = tag
+			return json.Marshal(cloned)
+		}
+	}
+	return json.Marshal(map[string]any{
+		"tag":    tag,
+		"type":   "udp",
+		"server": "223.5.5.5",
+	})
 }

@@ -84,3 +84,41 @@ func TestAllowInsecureIsExplicit(t *testing.T) {
 		t.Fatal("allow-insecure did not update TLS options")
 	}
 }
+
+func TestBoxSubscriptionClearsExternalDomainResolver(t *testing.T) {
+	content := `{
+  "outbounds": [
+    {
+      "type": "anytls",
+      "tag": "HK 01",
+      "server": "wo-511.example.com",
+      "server_port": 53101,
+      "password": "secret",
+      "domain_resolver": "local"
+    },
+    {
+      "type": "socks",
+      "tag": "Socks 02",
+      "server": "node2.example.com",
+      "server_port": 1080,
+      "domain_resolver": {"server": "custom-local", "strategy": "ipv4_only"}
+    }
+  ]
+}`
+	result, err := convert.Content(context.Background(), content, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Document.Outbounds) != 2 {
+		t.Fatalf("expected 2 outbounds, got %d", len(result.Document.Outbounds))
+	}
+	for _, ob := range result.Document.Outbounds {
+		wrapper, ok := ob.Options.(option.DialerOptionsWrapper)
+		if !ok {
+			t.Fatalf("outbound %q does not implement DialerOptionsWrapper", ob.Tag)
+		}
+		if resolver := wrapper.TakeDialerOptions().DomainResolver; resolver != nil {
+			t.Fatalf("outbound %q still has domain_resolver=%+v", ob.Tag, resolver)
+		}
+	}
+}

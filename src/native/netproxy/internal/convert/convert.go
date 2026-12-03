@@ -140,6 +140,7 @@ func parseRaw(ctx context.Context, content string, allowInsecure bool) (provider
 
 func finish(document provider.Document, diagnostics []provider.Diagnostic, allowInsecure bool) (provider.ParseResult, error) {
 	provider.NormalizeTags(&document)
+	clearExternalDomainResolvers(&document)
 	if allowInsecure {
 		applyAllowInsecure(&document)
 	}
@@ -360,4 +361,29 @@ func applyAllowInsecure(document *provider.Document) {
 			wrapper.ReplaceOutboundTLSOptions(tlsOptions)
 		}
 	}
+}
+
+func clearExternalDomainResolvers(document *provider.Document) {
+	for index := range document.Outbounds {
+		clearDialerDomainResolver(document.Outbounds[index].Options)
+	}
+	for index := range document.Endpoints {
+		clearDialerDomainResolver(document.Endpoints[index].Options)
+		if wg, ok := document.Endpoints[index].Options.(*option.WireGuardEndpointOptions); ok && wg != nil && wg.InnerDomainResolver != nil {
+			wg.InnerDomainResolver = nil
+		}
+	}
+}
+
+func clearDialerDomainResolver(rawOptions any) {
+	wrapper, loaded := rawOptions.(option.DialerOptionsWrapper)
+	if !loaded {
+		return
+	}
+	dialer := wrapper.TakeDialerOptions()
+	if dialer.DomainResolver == nil {
+		return
+	}
+	dialer.DomainResolver = nil
+	wrapper.ReplaceDialerOptions(dialer)
 }
