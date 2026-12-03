@@ -31,7 +31,7 @@ let runtimePrepared = false
 const MODULE_CONFIG = {
   auto_start: false,
   subscription_dns: { enabled: true, override_default_resolver: true },
-  subscription_policy_groups: { enabled: true },
+  subscription_policy_groups: { enabled: true, include_auto: false },
   wifi: { enabled: false, mode: 'blacklist', blacklist: [] as string[], whitelist: [] as string[], proxy_on_non_wifi: true },
 }
 

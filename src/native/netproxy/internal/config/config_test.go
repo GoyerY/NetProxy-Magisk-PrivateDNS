@@ -39,7 +39,7 @@ func TestModuleJSONDefaultsAndStrictValidation(t *testing.T) {
 		`{"subscription_dns":{"enabled":"true"}}`, `{"subscription_dns":{"override_default_resolver":1}}`,
 		`{"subscription_dns":{"unknown":true}}`,
 		`{"subscription_policy_groups":null}`, `{"subscription_policy_groups":[]}`,
-		`{"subscription_policy_groups":{"enabled":"true"}}`, `{"subscription_policy_groups":{"unknown":true}}`,
+		`{"subscription_policy_groups":{"enabled":"true"}}`, `{"subscription_policy_groups":{"include_auto":1}}`, `{"subscription_policy_groups":{"unknown":true}}`,
 		"AUTO_START=0\n",
 		string([]byte{'{', '"', 'x', '"', ':', '"', 0xff, '"', '}'}),
 	} {
@@ -64,7 +64,7 @@ func TestSubscriptionDNSPolicyRoundTrip(t *testing.T) {
 
 func TestSubscriptionPolicyGroupsPolicyRoundTrip(t *testing.T) {
 	module := DefaultModule()
-	module.SubscriptionPolicyGroups = SubscriptionPolicyGroupsPolicy{Enabled: false}
+	module.SubscriptionPolicyGroups = SubscriptionPolicyGroupsPolicy{Enabled: false, IncludeAuto: true}
 	content, err := json.Marshal(module, json.Deterministic(true))
 	if err != nil {
 		t.Fatal(err)

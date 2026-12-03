@@ -24,18 +24,23 @@ const (
 	defaultAutoInterval = "3m"
 )
 
-func loadSubscriptionPolicyGroupsEnabled(options Options) (bool, error) {
+func loadSubscriptionPolicyGroupsPolicy(options Options) (moduleconfig.SubscriptionPolicyGroupsPolicy, error) {
 	if strings.TrimSpace(options.ModuleConfig) == "" {
-		return moduleconfig.DefaultModule().SubscriptionPolicyGroups.Enabled, nil
+		return moduleconfig.DefaultModule().SubscriptionPolicyGroups, nil
 	}
 	cfg, err := moduleconfig.LoadModule(options.ModuleConfig)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return moduleconfig.DefaultModule().SubscriptionPolicyGroups.Enabled, nil
+			return moduleconfig.DefaultModule().SubscriptionPolicyGroups, nil
 		}
-		return false, err
+		return moduleconfig.SubscriptionPolicyGroupsPolicy{}, err
 	}
-	return cfg.SubscriptionPolicyGroups.Enabled, nil
+	return cfg.SubscriptionPolicyGroups, nil
+}
+
+func loadSubscriptionPolicyGroupsEnabled(options Options) (bool, error) {
+	policy, err := loadSubscriptionPolicyGroupsPolicy(options)
+	return policy.Enabled, err
 }
 
 func subscriptionPolicyGroupsManaged(options Options, config map[string]jsontext.Value) (bool, error) {
@@ -211,8 +216,8 @@ func syncSubscriptionPolicyGroupsLocked(ctx context.Context, options Options, re
 }
 
 func planSubscriptionPolicyGroupsSync(ctx context.Context, options Options, renameFrom, renameTo string) ([]byte, bool, error) {
-	enabled, err := loadSubscriptionPolicyGroupsEnabled(options)
-	if err != nil || !enabled {
+	policyCfg, err := loadSubscriptionPolicyGroupsPolicy(options)
+	if err != nil || !policyCfg.Enabled {
 		return nil, false, err
 	}
 	if strings.TrimSpace(options.SingBoxDir) == "" || strings.TrimSpace(options.CatalogRoot) == "" {
@@ -312,17 +317,18 @@ func planSubscriptionPolicyGroupsSync(ctx context.Context, options Options, rena
 		customOuts = append(customOuts, raw)
 	}
 
-	if len(oldGlobalA) > 0 {
-		skipped := map[string]bool{"Proxy": true, "Auto": true}
-		for _, raw := range rawOutbounds {
-			var summary policyReferences
-			if json.Unmarshal(raw, &summary) == nil {
-				if _, ok := isManagedPerGroupOutbound(summary); ok {
-					skipped[summary.Tag] = true
-				}
+	skippedNonManaged := map[string]bool{"Proxy": true, "Auto": true}
+	for _, raw := range rawOutbounds {
+		var summary policyReferences
+		if json.Unmarshal(raw, &summary) == nil {
+			if _, ok := isManagedPerGroupOutbound(summary); ok {
+				skippedNonManaged[summary.Tag] = true
 			}
 		}
-		referenced, err := configReferencesAnyTag(document, skipped, []string{"Auto"})
+	}
+
+	if len(oldGlobalA) > 0 {
+		referenced, err := configReferencesAnyTag(document, skippedNonManaged, []string{"Auto"})
 		if err != nil {
 			return nil, false, err
 		}
@@ -340,29 +346,45 @@ func planSubscriptionPolicyGroupsSync(ctx context.Context, options Options, rena
 		}
 		autoTag := managedAutoPrefix + tag
 		selectTag := managedSelectPrefix + tag
-		proxyMembers = append(proxyMembers, autoTag, selectTag)
 
-		autoObj := cloneOrInitGroup(oldByTag[autoTag], oldByTag[renameTag(managedAutoPrefix, tag, renameFrom, renameTo)])
-		autoObj["type"] = jsontext.Value(`"urltest"`)
-		autoObj["tag"] = mustMarshalJSON(autoTag)
-		autoObj["providers"] = mustMarshalJSON([]string{tag})
-		delete(autoObj, "outbounds")
-		delete(autoObj, "use_all_providers")
-		if _, ok := autoObj["url"]; !ok {
-			autoObj["url"] = mustMarshalJSON(defaultAutoTestURL)
+		includeGroupAuto := policyCfg.IncludeAuto
+		if !includeGroupAuto {
+			if referenced, refErr := configReferencesAnyTag(document, skippedNonManaged, []string{autoTag}); refErr != nil {
+				return nil, false, refErr
+			} else if referenced {
+				includeGroupAuto = true
+			}
 		}
-		if _, ok := autoObj["interval"]; !ok {
-			autoObj["interval"] = mustMarshalJSON(defaultAutoInterval)
-		}
-		if _, ok := autoObj["tolerance"]; !ok {
-			autoObj["tolerance"] = jsontext.Value("50")
-		}
-		if _, ok := autoObj["interrupt_exist_connections"]; !ok {
-			autoObj["interrupt_exist_connections"] = jsontext.Value("true")
-		}
-		encodedAuto, err := json.Marshal(autoObj, json.Deterministic(true))
-		if err != nil {
-			return nil, false, err
+
+		if includeGroupAuto {
+			autoObj := cloneOrInitGroup(oldByTag[autoTag], oldByTag[renameTag(managedAutoPrefix, tag, renameFrom, renameTo)])
+			autoObj["type"] = jsontext.Value(`"urltest"`)
+			autoObj["tag"] = mustMarshalJSON(autoTag)
+			autoObj["providers"] = mustMarshalJSON([]string{tag})
+			delete(autoObj, "outbounds")
+			delete(autoObj, "use_all_providers")
+			if _, ok := autoObj["url"]; !ok {
+				autoObj["url"] = mustMarshalJSON(defaultAutoTestURL)
+			}
+			if _, ok := autoObj["interval"]; !ok {
+				autoObj["interval"] = mustMarshalJSON(defaultAutoInterval)
+			}
+			if _, ok := autoObj["tolerance"]; !ok {
+				autoObj["tolerance"] = jsontext.Value("50")
+			}
+			if _, ok := autoObj["interrupt_exist_connections"]; !ok {
+				autoObj["interrupt_exist_connections"] = jsontext.Value("true")
+			}
+			encodedAuto, err := json.Marshal(autoObj, json.Deterministic(true))
+			if err != nil {
+				return nil, false, err
+			}
+			if policyCfg.IncludeAuto {
+				proxyMembers = append(proxyMembers, autoTag)
+				perGroupEntries = append(perGroupEntries, encodedAuto)
+			} else {
+				customOuts = append(customOuts, encodedAuto)
+			}
 		}
 
 		selectObj := cloneOrInitGroup(oldByTag[selectTag], oldByTag[renameTag(managedSelectPrefix, tag, renameFrom, renameTo)])
@@ -395,7 +417,8 @@ func planSubscriptionPolicyGroupsSync(ctx context.Context, options Options, rena
 		if err != nil {
 			return nil, false, err
 		}
-		perGroupEntries = append(perGroupEntries, encodedAuto, encodedSelect)
+		proxyMembers = append(proxyMembers, selectTag)
+		perGroupEntries = append(perGroupEntries, encodedSelect)
 	}
 
 	proxyMembers = append(proxyMembers, "block", "direct")
@@ -420,11 +443,20 @@ func planSubscriptionPolicyGroupsSync(ctx context.Context, options Options, rena
 			prevProxyDefault = managedSelectPrefix + renameTo
 		}
 	}
+	if !policyCfg.IncludeAuto {
+		if groupTag, ok := strings.CutPrefix(prevProxyDefault, managedAutoPrefix); ok {
+			prevProxyDefault = managedSelectPrefix + groupTag
+		}
+	}
 	nextProxyDefault := "block"
 	if slices.Contains(proxyMembers, prevProxyDefault) {
 		nextProxyDefault = prevProxyDefault
 	} else if len(nonEmpty) > 0 {
-		nextProxyDefault = managedAutoPrefix + nonEmpty[0].Group.RuntimeTag
+		if policyCfg.IncludeAuto {
+			nextProxyDefault = managedAutoPrefix + nonEmpty[0].Group.RuntimeTag
+		} else {
+			nextProxyDefault = managedSelectPrefix + nonEmpty[0].Group.RuntimeTag
+		}
 	}
 	proxyObj["default"] = mustMarshalJSON(nextProxyDefault)
 	encodedProxy, err := json.Marshal(proxyObj, json.Deterministic(true))

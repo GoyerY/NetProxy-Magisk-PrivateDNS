@@ -35,11 +35,12 @@ func (policy SubscriptionDNSPolicy) Equal(other SubscriptionDNSPolicy) bool {
 }
 
 type SubscriptionPolicyGroupsPolicy struct {
-	Enabled bool `json:"enabled"`
+	Enabled     bool `json:"enabled"`
+	IncludeAuto bool `json:"include_auto"`
 }
 
 func (policy SubscriptionPolicyGroupsPolicy) Equal(other SubscriptionPolicyGroupsPolicy) bool {
-	return policy.Enabled == other.Enabled
+	return policy.Enabled == other.Enabled && policy.IncludeAuto == other.IncludeAuto
 }
 
 type WiFiPolicy struct {
@@ -60,7 +61,7 @@ func (policy WiFiPolicy) Equal(other WiFiPolicy) bool {
 func DefaultModule() ModuleConfig {
 	return ModuleConfig{
 		SubscriptionDNS:          SubscriptionDNSPolicy{Enabled: true, OverrideDefaultResolver: true},
-		SubscriptionPolicyGroups: SubscriptionPolicyGroupsPolicy{Enabled: true},
+		SubscriptionPolicyGroups: SubscriptionPolicyGroupsPolicy{Enabled: true, IncludeAuto: false},
 		WiFi:                     WiFiPolicy{Mode: "blacklist", Blacklist: []string{}, Whitelist: []string{}, ProxyOnNonWiFi: true},
 	}
 }

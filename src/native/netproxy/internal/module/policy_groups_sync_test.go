@@ -99,8 +99,8 @@ func TestSubscriptionPolicyGroupsSyncPreservesSelectionAndCustomGroups(t *testin
 	if !ok {
 		t.Fatal("missing Proxy outbound")
 	}
-	wantMembers := []string{"Auto/Backup", "Select/Backup", "Auto/E-IX", "Select/E-IX", "Auto/本地配置", "Select/本地配置", "block", "direct"}
-	if proxy.UseAll || len(proxy.Providers) != 0 || !slices.Equal(proxy.Outbounds, wantMembers) || proxy.Default != "Auto/Backup" {
+	wantMembers := []string{"Select/Backup", "Select/E-IX", "Select/本地配置", "block", "direct"}
+	if proxy.UseAll || len(proxy.Providers) != 0 || !slices.Equal(proxy.Outbounds, wantMembers) || proxy.Default != "Select/Backup" {
 		t.Fatalf("unexpected Proxy outbound: %+v", proxy)
 	}
 	if _, exists := findTestOutbound(t, outbounds, "Auto"); exists {
@@ -112,8 +112,8 @@ func TestSubscriptionPolicyGroupsSyncPreservesSelectionAndCustomGroups(t *testin
 	if sel, ok := findTestOutbound(t, outbounds, "Select/E-IX"); !ok || !slices.Equal(sel.Providers, []string{"E-IX"}) {
 		t.Fatalf("unexpected Select/E-IX: %+v ok=%v", sel, ok)
 	}
-	if autoG, ok := findTestOutbound(t, outbounds, "Auto/E-IX"); !ok || autoG.Type != "urltest" || !slices.Equal(autoG.Providers, []string{"E-IX"}) {
-		t.Fatalf("unexpected Auto/E-IX: %+v ok=%v", autoG, ok)
+	if _, exists := findTestOutbound(t, outbounds, "Auto/E-IX"); exists {
+		t.Fatal("Auto/E-IX should not be created when include_auto is false")
 	}
 
 	// Preserve user selection on Proxy and Select/E-IX across re-syncs.
@@ -279,5 +279,79 @@ func TestSubscriptionPolicyGroupsRenameRemoveAndRespectOptOut(t *testing.T) {
 	}
 	if string(targetCoreRead(t, paths.SingBoxConfig(options.SingBoxDir))) != string(before) {
 		t.Fatal("opt-out modified singbox/config.json")
+	}
+}
+
+func TestSubscriptionPolicyGroupsIncludeAutoToggleAndMigration(t *testing.T) {
+	options := newTestOptions(t.TempDir())
+	if err := os.MkdirAll(filepath.Dir(options.ModuleConfig), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(options.ModuleConfig, []byte(`{"subscription_policy_groups":{"enabled":true,"include_auto":true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(options.SingBoxDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	targetCoreWrite(t, paths.SingBoxConfig(options.SingBoxDir), []byte(`{
+  "outbounds": [
+    {"type": "selector", "tag": "Proxy", "outbounds": ["Auto", "block", "direct"], "use_all_providers": true, "default": "Auto"},
+    {"type": "urltest", "tag": "Auto", "outbounds": ["block"], "use_all_providers": true},
+    {"type": "direct", "tag": "direct"},
+    {"type": "block", "tag": "block"}
+  ]
+}`))
+
+	for _, g := range []struct{ id, name, input string }{
+		{"sub-1", "E-IX", "socks://127.0.0.1:1080#JP6"},
+		{"sub-2", "Backup", "socks://127.0.0.1:1081#HK1"},
+	} {
+		if err := catalog.InitializeGroup(t.Context(), catalog.GroupOptions{
+			Root: options.CatalogRoot, GroupID: g.id, Name: g.name, Type: "subscription", URL: "https://example.invalid/sub",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := catalog.AppendNode(t.Context(), catalog.MutationOptions{
+			GroupDir: filepath.Join(options.CatalogRoot, g.id), GroupID: g.id, Type: "subscription", Input: g.input,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if changed, err := syncSubscriptionPolicyGroupsLocked(t.Context(), options, "", ""); err != nil || !changed {
+		t.Fatalf("expected include_auto sync change, got changed=%v err=%v", changed, err)
+	}
+	outbounds := readTestOutbounds(t, options)
+	if _, ok := findTestOutbound(t, outbounds, "Auto/E-IX"); !ok {
+		t.Fatal("expected Auto/E-IX when include_auto is true")
+	}
+
+	// Point Proxy.default to Auto/E-IX, then disable include_auto -> Auto/* removed, Proxy.default remaps to Select/E-IX.
+	root, err := configObject(targetCoreRead(t, paths.SingBoxConfig(options.SingBoxDir)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := updateSelectorDefault(root, "Proxy", "Auto/E-IX")
+	if err != nil {
+		t.Fatal(err)
+	}
+	targetCoreWrite(t, paths.SingBoxConfig(options.SingBoxDir), updated)
+
+	if err := os.WriteFile(options.ModuleConfig, []byte(`{"subscription_policy_groups":{"enabled":true,"include_auto":false}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := syncSubscriptionPolicyGroupsLocked(t.Context(), options, "", ""); err != nil || !changed {
+		t.Fatalf("expected Auto removal sync change, got changed=%v err=%v", changed, err)
+	}
+	outbounds = readTestOutbounds(t, options)
+	proxy, _ := findTestOutbound(t, outbounds, "Proxy")
+	if !slices.Equal(proxy.Outbounds, []string{"Select/Backup", "Select/E-IX", "block", "direct"}) || proxy.Default != "Select/E-IX" {
+		t.Fatalf("unexpected Proxy after removing Auto groups: %+v", proxy)
+	}
+	if _, ok := findTestOutbound(t, outbounds, "Auto/E-IX"); ok {
+		t.Fatal("Auto/E-IX should be removed when include_auto is false")
+	}
+	if _, ok := findTestOutbound(t, outbounds, "Auto/Backup"); ok {
+		t.Fatal("Auto/Backup should be removed when include_auto is false")
 	}
 }

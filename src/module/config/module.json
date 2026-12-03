@@ -5,7 +5,8 @@
     "override_default_resolver": true
   },
   "subscription_policy_groups": {
-    "enabled": true
+    "enabled": true,
+    "include_auto": false
   },
   "wifi": {
     "enabled": false,
