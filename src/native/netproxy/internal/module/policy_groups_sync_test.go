@@ -209,7 +209,9 @@ func TestSubscriptionPolicyGroupsRenameRemoveAndRespectOptOut(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		targetCoreWrite(t, paths.SingBoxConfig(options.SingBoxDir), updated)
+		if updated != nil {
+			targetCoreWrite(t, paths.SingBoxConfig(options.SingBoxDir), updated)
+		}
 	}
 
 	newName := "Alpha Renamed"
