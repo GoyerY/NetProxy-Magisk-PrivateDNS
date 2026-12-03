@@ -84,7 +84,7 @@ func lockConfigFiles(ctx context.Context, options Options, paths ...string) (Opt
 	return options, release, nil
 }
 
-func beginConfigApply(options Options, destination string) (*configApplyTransaction, error) {
+func beginConfigApply(options Options, destination string, extraStatic ...string) (*configApplyTransaction, error) {
 	if err := os.MkdirAll(options.RuntimeDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -127,7 +127,7 @@ func beginConfigApply(options Options, destination string) (*configApplyTransact
 	if transaction.journal.WasRunning && state.ActiveBackend != "" {
 		transaction.journal.Backend = state.ActiveBackend
 	}
-	staticPaths := uniqueConfigPaths(destination, options.ModuleConfig)
+	staticPaths := uniqueConfigPaths(append([]string{destination, options.ModuleConfig}, extraStatic...)...)
 	for index, path := range staticPaths {
 		snapshot, err := createConfigSnapshot(directory, fmt.Sprintf("static-%d", index), path)
 		if err != nil {

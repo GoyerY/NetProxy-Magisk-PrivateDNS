@@ -221,7 +221,13 @@ func validateResourceCandidate(options Options, id string, document provider.Doc
 	if err != nil {
 		return err
 	}
-	if len(members) == 0 && !hasNativeProviders(config) && slices.ContainsFunc(outbounds, policyReferences.needsAnyProvider) {
+	managed, err := subscriptionPolicyGroupsManaged(options, config)
+	if err != nil {
+		return err
+	}
+	if len(members) == 0 && !hasNativeProviders(config) && slices.ContainsFunc(outbounds, func(group policyReferences) bool {
+		return group.needsAnyProvider() && !(managed && (isManagedProxyPlaceholder(group) || isManagedDefaultGlobalAuto(group)))
+	}) {
 		other, err := catalog.HasOtherProviderLocked(options.CatalogRoot, id)
 		if err != nil {
 			return err
@@ -230,7 +236,7 @@ func validateResourceCandidate(options Options, id string, document provider.Doc
 			return providerInUse(metadata.Name)
 		}
 	}
-	return validateProviderReferences(config, outbounds, metadata.Name, members)
+	return validateManagedProviderReferences(options, config, outbounds, metadata.Name, members)
 }
 
 func providerInUse(tag string) error {
@@ -289,6 +295,8 @@ func validateProviderReferences(config map[string]jsontext.Value, outbounds []po
 type resourceChange struct {
 	options     Options
 	id          string
+	renameFrom  string
+	renameTo    string
 	transaction *configApplyTransaction
 }
 
@@ -306,7 +314,7 @@ func (c *resourceChange) begin() error {
 	if !configProcessRunning(c.options.SingBoxPath) {
 		return nil
 	}
-	transaction, err := beginConfigApply(c.options, "")
+	transaction, err := beginConfigApply(c.options, paths.SingBoxConfig(c.options.SingBoxDir))
 	if err != nil {
 		return err
 	}
@@ -326,10 +334,27 @@ func (c *resourceChange) begin() error {
 }
 
 func (c *resourceChange) finish(ctx context.Context, component string, result catalog.MutationResult, mutationErr error) (catalog.MutationResult, error) {
-	if c.transaction == nil {
-		return result, mutationErr
-	}
 	err := mutationErr
+	if err == nil {
+		needsSync, syncCheckErr := subscriptionPolicyGroupsNeedSync(ctx, c.options)
+		if syncCheckErr != nil {
+			err = syncCheckErr
+		} else if needsSync || (c.renameFrom != "" && c.renameTo != "" && c.renameFrom != c.renameTo) {
+			if c.transaction == nil {
+				if beginErr := c.begin(); beginErr != nil {
+					err = beginErr
+				}
+			}
+			if err == nil {
+				if _, syncErr := syncSubscriptionPolicyGroupsLocked(ctx, c.options, c.renameFrom, c.renameTo); syncErr != nil {
+					err = syncErr
+				}
+			}
+		}
+	}
+	if c.transaction == nil {
+		return result, err
+	}
 	if err == nil {
 		err = applyCatalogReload(ctx, c.options, c.transaction)
 	} else {

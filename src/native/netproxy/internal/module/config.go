@@ -51,7 +51,7 @@ var configSections = []string{
 }
 
 func configSection(target string) string {
-	if section, found := strings.CutPrefix(target, "module/"); found && (section == "wifi" || section == "auto_start" || section == "subscription_dns") {
+	if section, found := strings.CutPrefix(target, "module/"); found && (section == "wifi" || section == "auto_start" || section == "subscription_dns" || section == "subscription_policy_groups") {
 		return section
 	}
 	if section, found := strings.CutPrefix(target, "inbound/"); found && (section == "backend" || section == "root_policy" || section == "app" || section == "ebpf" || section == "tun") {
@@ -345,13 +345,15 @@ func applyConfigLocked(ctx context.Context, options Options, target, destination
 	applyRuntime := true
 	switchBackend := false
 	subDNSChanged := false
+	policyGroupsChanged := false
 	transactionOptions := options
 	var repairedBackend string
 	if moduleTarget {
 		previous, previousErr := moduleconfig.LoadModule(destination)
 		if previousErr == nil {
 			subDNSChanged = !previous.SubscriptionDNS.Equal(moduleConfig.SubscriptionDNS)
-			applyRuntime = !previous.WiFi.Equal(moduleConfig.WiFi) || subDNSChanged
+			policyGroupsChanged = !previous.SubscriptionPolicyGroups.Equal(moduleConfig.SubscriptionPolicyGroups)
+			applyRuntime = !previous.WiFi.Equal(moduleConfig.WiFi) || subDNSChanged || policyGroupsChanged
 		}
 	}
 	if inboundTarget {
@@ -396,7 +398,11 @@ func applyConfigLocked(ctx context.Context, options Options, target, destination
 			}
 		}
 	}
-	transaction, err := beginConfigApply(transactionOptions, destination)
+	var extraStatic []string
+	if policyGroupsChanged {
+		extraStatic = append(extraStatic, paths.SingBoxConfig(options.SingBoxDir))
+	}
+	transaction, err := beginConfigApply(transactionOptions, destination, extraStatic...)
 	if err != nil {
 		return "", err
 	}
@@ -428,6 +434,11 @@ func applyConfigLocked(ctx context.Context, options Options, target, destination
 	if err := transaction.setPhase("static_replaced"); err != nil {
 		return "", rollbackConfigApply(options, transaction, fmt.Errorf("记录配置应用阶段失败: %w", err))
 	}
+	if policyGroupsChanged && moduleConfig.SubscriptionPolicyGroups.Enabled {
+		if _, syncErr := syncSubscriptionPolicyGroupsLocked(ctx, options, "", ""); syncErr != nil {
+			return "", rollbackConfigApply(options, transaction, syncErr)
+		}
+	}
 	if !transaction.journal.WasRunning || !applyRuntime {
 		if err := transaction.commit(); err != nil {
 			return "", errors.Join(fmt.Errorf("提交配置事务失败: %w", err), transaction.rollback())
@@ -454,7 +465,7 @@ func applyConfigLocked(ctx context.Context, options Options, target, destination
 		return apply(applyContext, applyOptions)
 	}
 	var applyErr error
-	if moduleTarget && !subDNSChanged {
+	if moduleTarget && !subDNSChanged && !policyGroupsChanged {
 		previousMode, modeErr := service.ReadRuntimeMode(ctx, networkControlOptions(options))
 		if modeErr != nil {
 			return "", rollbackConfigApply(options, transaction, modeErr)

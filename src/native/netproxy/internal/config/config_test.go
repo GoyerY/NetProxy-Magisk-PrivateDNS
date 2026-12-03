@@ -38,6 +38,8 @@ func TestModuleJSONDefaultsAndStrictValidation(t *testing.T) {
 		`{"subscription_dns":null}`, `{"subscription_dns":[]}`,
 		`{"subscription_dns":{"enabled":"true"}}`, `{"subscription_dns":{"override_default_resolver":1}}`,
 		`{"subscription_dns":{"unknown":true}}`,
+		`{"subscription_policy_groups":null}`, `{"subscription_policy_groups":[]}`,
+		`{"subscription_policy_groups":{"enabled":"true"}}`, `{"subscription_policy_groups":{"unknown":true}}`,
 		"AUTO_START=0\n",
 		string([]byte{'{', '"', 'x', '"', ':', '"', 0xff, '"', '}'}),
 	} {
@@ -57,6 +59,19 @@ func TestSubscriptionDNSPolicyRoundTrip(t *testing.T) {
 	got, err := ParseModule(content)
 	if err != nil || !reflect.DeepEqual(got, module) {
 		t.Fatalf("subscription_dns 未原样保留: %+v %v", got, err)
+	}
+}
+
+func TestSubscriptionPolicyGroupsPolicyRoundTrip(t *testing.T) {
+	module := DefaultModule()
+	module.SubscriptionPolicyGroups = SubscriptionPolicyGroupsPolicy{Enabled: false}
+	content, err := json.Marshal(module, json.Deterministic(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseModule(content)
+	if err != nil || !reflect.DeepEqual(got, module) {
+		t.Fatalf("subscription_policy_groups 未原样保留: %+v %v", got, err)
 	}
 }
 

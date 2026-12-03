@@ -4,6 +4,9 @@
     "enabled": true,
     "override_default_resolver": true
   },
+  "subscription_policy_groups": {
+    "enabled": true
+  },
   "wifi": {
     "enabled": false,
     "mode": "blacklist",

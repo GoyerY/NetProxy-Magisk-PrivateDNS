@@ -427,15 +427,29 @@ func SyncCatalog(ctx context.Context, options Options, groupID string, structure
 		return "", false, err
 	}
 	defer release()
+	needsPolicySync, err := subscriptionPolicyGroupsNeedSync(local, options)
+	if err != nil {
+		return "", false, err
+	}
 	if !service.ProcessRunning(options.SingBoxPath) {
+		if needsPolicySync {
+			if _, syncErr := syncSubscriptionPolicyGroupsLocked(local, options, "", ""); syncErr != nil {
+				return "", false, syncErr
+			}
+		}
 		return subscription.RuntimeSyncNotRunning, false, nil
 	}
-	if !structureChanged && runtimeHasProvider(local, options, groupID) {
+	if !structureChanged && !needsPolicySync && runtimeHasProvider(local, options, groupID) {
 		return subscription.RuntimeSyncApplied, true, nil
 	}
-	transaction, err := beginConfigApply(options, "")
+	transaction, err := beginConfigApply(options, paths.SingBoxConfig(options.SingBoxDir))
 	if err != nil {
 		return "", true, err
+	}
+	if needsPolicySync {
+		if _, syncErr := syncSubscriptionPolicyGroupsLocked(local, options, "", ""); syncErr != nil {
+			return "", true, errors.Join(syncErr, transaction.rollback())
+		}
 	}
 	if err := applyCatalogReload(ctx, options, transaction); err != nil {
 		return "", true, err
@@ -544,6 +558,9 @@ func initializeSubscription(ctx context.Context, options SubscriptionOptions) (s
 	names, err := nativeResourceTags(config)
 	if err != nil {
 		return "", err
+	}
+	if enabled, err := loadSubscriptionPolicyGroupsEnabled(base); err == nil && enabled {
+		names = append(names, "Auto", "Select")
 	}
 	groupID, err := catalog.NewSubscriptionGroupID(ctx, base.CatalogRoot)
 	if err != nil {
@@ -663,21 +680,30 @@ func editSubscriptionSettings(ctx context.Context, options Options, edit subscri
 	if err != nil {
 		return subscription.EditResult{}, err
 	}
+	if enabled, err := loadSubscriptionPolicyGroupsEnabled(options); err == nil && enabled {
+		edit.ReservedNames = append(edit.ReservedNames, "Auto", "Select")
+	}
 	groups, err := readPolicyReferences(config)
 	if err != nil {
 		return subscription.EditResult{}, err
 	}
 	change := resourceChange{options: options, id: edit.GroupID}
 	edit.BeforeRename = func(old catalog.Metadata) error {
-		if err := validateProviderReferences(config, groups, old.Name, nil); err != nil {
+		if err := validateManagedProviderReferences(options, config, groups, old.Name, nil); err != nil {
 			return err
 		}
+		change.renameFrom = old.Name
 		if old.NodeCount == 0 {
 			return nil
 		}
 		return change.begin()
 	}
 	result, editErr := subscription.Edit(ctx, edit)
+	if editErr == nil && result.NameChanged {
+		if newName, tagErr := catalog.RuntimeTag(ctx, options.CatalogRoot, edit.GroupID); tagErr == nil {
+			change.renameTo = newName
+		}
+	}
 	_, err = change.finish(ctx, "subscription", catalog.MutationResult{}, editErr)
 	if change.transaction != nil {
 		if err != nil && change.transaction.journal.Phase == "rolled_back" {

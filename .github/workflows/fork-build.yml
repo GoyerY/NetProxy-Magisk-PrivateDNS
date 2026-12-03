@@ -106,6 +106,7 @@ jobs:
             echo "- 默认采用纯 IPv4 策略（\`dns.strategy: ipv4_only\` 及关闭入站 IPv6），减少无 IPv6 节点的回退等待"
             echo "- 策略组测速改为后台并发逐节点测速（优先通过 Clash API，不可用时回退 Service API），单节点完成即实时写入历史并推送 SSE 刷新延迟，无需等待全组超时"
             echo "- 支持本地文件订阅源（\`file://\` 或本地绝对路径），支持独立分组原地覆盖更新、内容 SHA-256 变更检测与定时热重载"
+            echo "- 自动按订阅与本地配置生成 \`Auto/<分组>\` 与 \`Select/<分组>\` 策略组并汇入 \`Proxy\`（兼容官方 \`v8.7.4\` 管理器，支持订阅增删改自动同步与记住选中节点）"
             echo "- 内置官方 \`v8.7.4\` 管理器 APK 与 \`android-platform.dex\`，下载本页 \`.zip\` 即可直接在 KernelSU / Magisk 刷入"
             echo
             echo "### 最近提交记录"

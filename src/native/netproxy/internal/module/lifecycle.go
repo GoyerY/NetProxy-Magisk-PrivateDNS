@@ -175,6 +175,9 @@ func StartService(ctx context.Context, options Options) (err error) {
 	if err := writeServiceState(options.StateFile, "preparing", 0, 0, 0, ""); err != nil {
 		return err
 	}
+	if _, err := syncSubscriptionPolicyGroupsLocked(ctx, options, "", ""); err != nil {
+		return failServiceStart(options, 0, 0, "service.prepare_failed", "同步订阅策略组失败", err)
+	}
 	prepared, err := Prepare(ctx, options)
 	if err != nil {
 		return failServiceStart(options, 0, 0, "service.prepare_failed", "运行时配置生成失败", err)
@@ -312,6 +315,9 @@ func ReloadService(ctx context.Context, options Options) (err error) {
 		return &inbound.ValidationError{Diagnostics: []inbound.Diagnostic{{Level: "error", Code: "inbound.restart_required", Message: "运行后端与配置不同，请通过入站设置切换或重启服务"}}}
 	}
 	logService(options, "INFO", "service.reload", "started", "重新加载 sing-box 配置")
+	if _, err := syncSubscriptionPolicyGroupsLocked(ctx, options, "", ""); err != nil {
+		return fmt.Errorf("同步订阅策略组失败: %w", err)
+	}
 	prepared, err := Prepare(ctx, options)
 	if err != nil {
 		return fmt.Errorf("重新加载配置生成失败: %w", err)
