@@ -72,10 +72,9 @@ type ScanOptions struct {
 }
 
 type RuntimeResult struct {
-	GroupCount int                        `json:"group_count"`
-	NodeCount  int                        `json:"node_count"`
-	Providers  []jsontext.Value           `json:"-"`
-	PrivateDNS []provider.SubscriptionDNS `json:"-"`
+	GroupCount int              `json:"group_count"`
+	NodeCount  int              `json:"node_count"`
+	Providers  []jsontext.Value `json:"-"`
 }
 
 type ScheduleResult struct {
@@ -246,9 +245,6 @@ func BuildRuntime(ctx context.Context, root string) (RuntimeResult, error) {
 		}
 		names[name] = true
 		result.NodeCount += group.Metadata.NodeCount
-		if group.Metadata.PrivateDNS != nil && len(group.Metadata.PrivateDNS.Servers) > 0 {
-			result.PrivateDNS = append(result.PrivateDNS, *group.Metadata.PrivateDNS)
-		}
 	}
 	content, err := SJSON.MarshalContext(provider.RuntimeContext(ctx), runtimeProviders(groups))
 	if err != nil {

@@ -155,15 +155,7 @@ func Prepare(ctx context.Context, options Options) (PrepareResult, error) {
 		return PrepareResult{}, err
 	}
 	configPath := paths.RuntimeConfig(options.RuntimeDir)
-	moduleCfg := moduleconfig.DefaultModule()
-	if options.ModuleConfig != "" {
-		if loaded, loadErr := moduleconfig.LoadModule(options.ModuleConfig); loadErr == nil {
-			moduleCfg = loaded
-		} else if !os.IsNotExist(loadErr) {
-			return PrepareResult{}, loadErr
-		}
-	}
-	if err := writeEffectiveConfigWithOptions(ctx, options.SingBoxDir, configPath, built.Runtime.Inbounds, runtime.Providers, runtime.PrivateDNS, moduleCfg.SubscriptionDNS); err != nil {
+	if err := writeEffectiveConfig(ctx, options.SingBoxDir, configPath, built.Runtime.Inbounds, runtime.Providers); err != nil {
 		return PrepareResult{}, err
 	}
 	for _, ref := range built.MissingPackages {

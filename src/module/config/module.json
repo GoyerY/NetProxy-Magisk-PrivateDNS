@@ -1,9 +1,5 @@
 {
   "auto_start": false,
-  "subscription_dns": {
-    "enabled": true,
-    "override_default_resolver": true
-  },
   "subscription_policy_groups": {
     "enabled": true,
     "include_auto": false

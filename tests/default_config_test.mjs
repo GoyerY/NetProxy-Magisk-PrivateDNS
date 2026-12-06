@@ -19,7 +19,6 @@ test('模块设置只有 module.json 默认文件，字段使用 JSON 原生类�
   assert.equal(existsSync(new URL('src/module/config/module.conf', root)), false)
   assert.deepEqual(readJSON('src/module/config/module.json'), {
     auto_start: false,
-    subscription_dns: { enabled: true, override_default_resolver: true },
     subscription_policy_groups: { enabled: true, include_auto: false },
     wifi: { enabled: false, mode: 'blacklist', blacklist: [], whitelist: [], proxy_on_non_wifi: true },
   })

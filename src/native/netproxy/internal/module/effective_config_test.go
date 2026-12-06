@@ -10,9 +10,7 @@ import (
 	"reflect"
 	"testing"
 
-	moduleconfig "github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/config"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/paths"
-	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/provider"
 )
 
 func TestEffectiveConfigPreservesNativeFieldsAndOrdering(t *testing.T) {
@@ -55,124 +53,6 @@ func TestEffectiveConfigPreservesNativeFieldsAndOrdering(t *testing.T) {
 	}
 	if current, err := os.ReadFile(dest); err != nil || !bytes.Equal(current, raw) {
 		t.Fatalf("failed assembly replaced the previous configuration: %v", err)
-	}
-}
-
-func TestEffectiveConfigInjectsSubscriptionPrivateDNS(t *testing.T) {
-	dir := t.TempDir()
-	source := paths.SingBoxConfig(dir)
-	original := []byte(`{
-  "dns": {
-    "servers": [
-      {"tag": "dns-direct", "type": "https", "server": "dns.alidns.com"}
-    ],
-    "rules": [
-      {"clash_mode": "Proxy", "action": "route", "server": "dns-proxy"}
-    ]
-  },
-  "outbounds": [
-    {"type": "direct", "tag": "direct"},
-    {"type": "selector", "tag": "Proxy", "use_all_providers": true}
-  ],
-  "route": {
-    "default_domain_resolver": "dns-direct",
-    "rules": [
-      {"clash_mode": "Direct", "action": "route", "outbound": "direct"},
-      {"action": "sniff"},
-      {"protocol": "dns", "action": "hijack-dns"},
-      {"clash_mode": "Proxy", "action": "route", "outbound": "Proxy"}
-    ],
-    "final": "Proxy"
-  }
-}`)
-	if err := os.WriteFile(source, original, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	subDNS := []provider.SubscriptionDNS{{
-		Servers: []provider.SubscriptionDNSServer{
-			{Type: "https", Server: "radar.rlose.com", Path: "/api-query/tok123"},
-			{Type: "https", Server: "zone.rlose.com", Port: 39933, Path: "/api-query/tok123"},
-		},
-		NodeSuffixes: []string{"dirvt.com", "eixcloud.com"},
-	}}
-	dest := filepath.Join(dir, "runtime", "config.json")
-	inbounds := []jsontext.Value{jsontext.Value(`{"tag":"netproxy-in"}`)}
-	providers := []jsontext.Value{jsontext.Value(`{"tag":"managed-provider"}`)}
-
-	// 1. Enabled + OverrideDefaultResolver
-	policy := moduleconfig.SubscriptionDNSPolicy{Enabled: true, OverrideDefaultResolver: true}
-	if err := writeEffectiveConfigWithOptions(t.Context(), dir, dest, inbounds, providers, subDNS, policy); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(dest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var parsed struct {
-		DNS struct {
-			Servers []map[string]any `json:"servers"`
-			Rules   []map[string]any `json:"rules"`
-		} `json:"dns"`
-		Route struct {
-			DefaultDomainResolver string           `json:"default_domain_resolver"`
-			Rules                 []map[string]any `json:"rules"`
-		} `json:"route"`
-	}
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		t.Fatal(err)
-	}
-	if parsed.Route.DefaultDomainResolver != "netproxy-sub-dns" {
-		t.Fatalf("default_domain_resolver = %q, want netproxy-sub-dns", parsed.Route.DefaultDomainResolver)
-	}
-	if len(parsed.DNS.Servers) != 4 {
-		t.Fatalf("expected 4 dns servers, got %d: %+v", len(parsed.DNS.Servers), parsed.DNS.Servers)
-	}
-	if parsed.DNS.Servers[3]["tag"] != "netproxy-sub-dns" || parsed.DNS.Servers[3]["type"] != "group" {
-		t.Fatalf("expected netproxy-sub-dns group, got %+v", parsed.DNS.Servers[3])
-	}
-	if len(parsed.DNS.Rules) != 3 || parsed.DNS.Rules[0]["server"] != "dns-direct" || parsed.DNS.Rules[1]["server"] != "netproxy-sub-dns" {
-		t.Fatalf("unexpected dns rules: %+v", parsed.DNS.Rules)
-	}
-	if len(parsed.Route.Rules) != 5 || parsed.Route.Rules[3]["outbound"] != "direct" {
-		t.Fatalf("expected direct route rule before Proxy mode, got %+v", parsed.Route.Rules)
-	}
-	gotDomains, _ := parsed.Route.Rules[3]["domain"].([]any)
-	if !reflect.DeepEqual(gotDomains, []any{"radar.rlose.com", "zone.rlose.com"}) {
-		t.Fatalf("unexpected direct route domains: %+v", gotDomains)
-	}
-
-	// 2. Enabled + OverrideDefaultResolver=false
-	policy.OverrideDefaultResolver = false
-	if err := writeEffectiveConfigWithOptions(t.Context(), dir, dest, inbounds, providers, subDNS, policy); err != nil {
-		t.Fatal(err)
-	}
-	raw2, err := os.ReadFile(dest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var parsed2 struct {
-		Route struct {
-			DefaultDomainResolver string `json:"default_domain_resolver"`
-		} `json:"route"`
-	}
-	if err := json.Unmarshal(raw2, &parsed2); err != nil {
-		t.Fatal(err)
-	}
-	if parsed2.Route.DefaultDomainResolver != "dns-direct" {
-		t.Fatalf("expected default_domain_resolver preserved as dns-direct, got %q", parsed2.Route.DefaultDomainResolver)
-	}
-
-	// 3. Disabled leaves config untouched
-	policy.Enabled = false
-	if err := writeEffectiveConfigWithOptions(t.Context(), dir, dest, inbounds, providers, subDNS, policy); err != nil {
-		t.Fatal(err)
-	}
-	raw3, err := os.ReadFile(dest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(raw3, []byte("netproxy-sub-dns")) {
-		t.Fatalf("expected disabled policy not to inject subscription dns: %s", raw3)
 	}
 }
 
@@ -219,8 +99,8 @@ func TestEffectiveConfigSynthesizesMissingProviderDomainResolvers(t *testing.T) 
 	}
 	providers := []jsontext.Value{rawProvider}
 
-	// 1. Without subscription DNS: missing "local" and "custom-local" flatten dns-direct leaf servers; existing "ali" is not duplicated.
-	if err := writeEffectiveConfigWithOptions(t.Context(), dir, dest, nil, providers, nil, moduleconfig.SubscriptionDNSPolicy{}); err != nil {
+	// Missing "local" and "custom-local" flatten dns-direct leaf servers; existing "ali" is not duplicated.
+	if err := writeEffectiveConfig(t.Context(), dir, dest, nil, providers); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(dest)
@@ -267,43 +147,5 @@ func TestEffectiveConfigSynthesizesMissingProviderDomainResolvers(t *testing.T) 
 	}
 	if current, err := os.ReadFile(source); err != nil || !bytes.Equal(current, original) {
 		t.Fatalf("source config modified unexpectedly: %v", err)
-	}
-
-	// 2. With subscription DNS overriding default resolver: aliases target netproxy-sub-dns leaf members.
-	subDNS := []provider.SubscriptionDNS{{
-		Servers:      []provider.SubscriptionDNSServer{{Type: "https", Server: "radar.rlose.com"}},
-		NodeSuffixes: []string{"example.com"},
-	}}
-	policy := moduleconfig.SubscriptionDNSPolicy{Enabled: true, OverrideDefaultResolver: true}
-	if err := writeEffectiveConfigWithOptions(t.Context(), dir, dest, nil, providers, subDNS, policy); err != nil {
-		t.Fatal(err)
-	}
-	raw2, err := os.ReadFile(dest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var parsed2 struct {
-		DNS struct {
-			Servers []struct {
-				Tag     string   `json:"tag"`
-				Type    string   `json:"type"`
-				Servers []string `json:"servers"`
-			} `json:"servers"`
-		} `json:"dns"`
-	}
-	if err := json.Unmarshal(raw2, &parsed2); err != nil {
-		t.Fatal(err)
-	}
-	foundLocal := false
-	for _, srv := range parsed2.DNS.Servers {
-		if srv.Tag == "local" {
-			foundLocal = true
-			if srv.Type != "group" || !reflect.DeepEqual(srv.Servers, []string{"netproxy-sub-dns-1"}) {
-				t.Fatalf("expected local alias to target netproxy-sub-dns-1, got %+v", srv)
-			}
-		}
-	}
-	if !foundLocal {
-		t.Fatalf("missing local alias in %+v", parsed2.DNS.Servers)
 	}
 }
