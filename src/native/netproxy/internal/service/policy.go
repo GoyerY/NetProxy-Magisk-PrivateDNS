@@ -4,27 +4,13 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
-	"io"
-	"net"
-	"net/http"
-	"net/url"
 	"os"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
-	"time"
 
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/catalog"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/serviceapi"
-)
-
-const (
-	policyDelayConcurrency = 10
-	policyDelayNodeTimeout = 5 * time.Second
-	defaultPolicyDelayURL  = "https://www.gstatic.com/generate_204"
 )
 
 type PolicySnapshot struct {
@@ -37,14 +23,6 @@ type PolicySnapshot struct {
 type PolicyTarget struct {
 	CoreStartedAtMillis int64  `json:"core_started_at_millis"`
 	GroupTag            string `json:"group_tag"`
-}
-
-type PolicyDelayPlan struct {
-	Target          PolicyTarget
-	Outbounds       []string
-	TestURL         string
-	ClashController string
-	ClashSecret     string
 }
 
 func ReadPolicyGroups(ctx context.Context, options Options) (PolicySnapshot, error) {
@@ -246,311 +224,6 @@ func RequestPolicyDelay(ctx context.Context, options Options, target PolicyTarge
 	return err
 }
 
-// PreparePolicyDelay 校验核心状态并解析待逐节点测速的出站列表及 Clash API 配置。
-func PreparePolicyDelay(ctx context.Context, options Options, target PolicyTarget) (PolicyDelayPlan, error) {
-	if strings.TrimSpace(target.GroupTag) == "" || target.CoreStartedAtMillis <= 0 {
-		return PolicyDelayPlan{}, policyError("invalid", "必须提供策略组标签及核心实例标识")
-	}
-	options = normalizeOptions(options)
-	state, err := ReadRecordedState(options.StateFile)
-	if err != nil {
-		return PolicyDelayPlan{}, err
-	}
-	if state.State != "ready" || state.CoreStartedAtMillis != target.CoreStartedAtMillis {
-		return PolicyDelayPlan{}, policyError("core_changed", "核心尚未就绪或已变化，请刷新后再试")
-	}
-	return runWithPolicyCore(ctx, options, state, func(ctx context.Context, options Options, state RecordedState, client *serviceapi.Client) (PolicyDelayPlan, error) {
-		return preparePolicyDelayWithClient(ctx, options, state, client, target)
-	})
-}
-
-func preparePolicyDelayWithClient(ctx context.Context, options Options, state RecordedState, client *serviceapi.Client, target PolicyTarget) (PolicyDelayPlan, error) {
-	current, err := readLivePolicy(ctx, options, state, client)
-	if err != nil {
-		return PolicyDelayPlan{}, err
-	}
-	index := slices.IndexFunc(current.Groups, func(group serviceapi.Group) bool { return group.Tag == target.GroupTag })
-	if index < 0 {
-		return PolicyDelayPlan{}, policyError("group_not_found", "核心中没有这个策略组")
-	}
-	controller, secret, testURL := readPolicyDelayConfig(options.SingBoxConfig, target.GroupTag)
-	return PolicyDelayPlan{
-		Target:          target,
-		Outbounds:       resolvePolicyDelayOutbounds(current.Groups, target.GroupTag),
-		TestURL:         testURL,
-		ClashController: controller,
-		ClashSecret:     secret,
-	}, nil
-}
-
-// RunPolicyDelayPlan 并发逐节点测速，使每个测速完成的节点延迟都能实时写入核心历史并推送给客户端。
-func RunPolicyDelayPlan(ctx context.Context, options Options, plan PolicyDelayPlan) {
-	options = normalizeOptions(options)
-	coreStillActive := func() bool {
-		if plan.Target.CoreStartedAtMillis <= 0 {
-			return false
-		}
-		state, err := ReadRecordedState(options.StateFile)
-		return err == nil && state.State == "ready" && state.CoreStartedAtMillis == plan.Target.CoreStartedAtMillis
-	}
-
-	var (
-		serviceMu     sync.Mutex
-		serviceClient *serviceapi.Client
-	)
-	defer func() {
-		serviceMu.Lock()
-		client := serviceClient
-		serviceClient = nil
-		serviceMu.Unlock()
-		if client != nil {
-			_ = client.Close()
-		}
-	}()
-	callServiceURLTest := func(tag string) {
-		serviceMu.Lock()
-		client := serviceClient
-		if client == nil {
-			var err error
-			client, err = serviceapi.New(options.ServiceAddress, options.ServiceSecret)
-			if err == nil {
-				serviceClient = client
-			}
-		}
-		serviceMu.Unlock()
-		if client == nil {
-			return
-		}
-		reqCtx, cancel := context.WithTimeout(ctx, options.RequestTimeout)
-		defer cancel()
-		_ = client.URLTest(reqCtx, tag)
-	}
-
-	if len(plan.Outbounds) == 0 {
-		if ctx.Err() == nil && coreStillActive() {
-			callServiceURLTest(plan.Target.GroupTag)
-		}
-		return
-	}
-
-	testURL := plan.TestURL
-	if testURL == "" {
-		testURL = defaultPolicyDelayURL
-	}
-	httpClient := &http.Client{
-		Transport: &http.Transport{
-			MaxIdleConns:        16,
-			MaxIdleConnsPerHost: 16,
-			IdleConnTimeout:     10 * time.Second,
-		},
-	}
-	defer httpClient.CloseIdleConnections()
-
-	jobs := make(chan string, len(plan.Outbounds))
-	for _, tag := range plan.Outbounds {
-		jobs <- tag
-	}
-	close(jobs)
-
-	var clashDisabled atomic.Bool
-	if plan.ClashController == "" {
-		clashDisabled.Store(true)
-	}
-
-	workers := min(policyDelayConcurrency, len(plan.Outbounds))
-	var wg sync.WaitGroup
-	wg.Add(workers)
-	for range workers {
-		go func() {
-			defer wg.Done()
-			for tag := range jobs {
-				if ctx.Err() != nil || !coreStillActive() {
-					return
-				}
-				if !clashDisabled.Load() {
-					status := probeClashDelay(ctx, httpClient, plan.ClashController, plan.ClashSecret, tag, testURL, policyDelayNodeTimeout)
-					switch status {
-					case clashProbeHandled:
-						continue
-					case clashProbeUnavailable:
-						clashDisabled.Store(true)
-					}
-					if ctx.Err() != nil || !coreStillActive() {
-						return
-					}
-				}
-				callServiceURLTest(tag)
-				if len(plan.Outbounds) > policyDelayConcurrency {
-					select {
-					case <-ctx.Done():
-						return
-					case <-time.After(50 * time.Millisecond):
-					}
-				}
-			}
-		}()
-	}
-	wg.Wait()
-}
-
-type clashProbeStatus uint8
-
-const (
-	clashProbeHandled clashProbeStatus = iota
-	clashProbeNotFound
-	clashProbeUnavailable
-)
-
-func probeClashDelay(ctx context.Context, client *http.Client, controller, secret, tag, testURL string, timeout time.Duration) clashProbeStatus {
-	query := url.Values{}
-	query.Set("timeout", strconv.FormatInt(timeout.Milliseconds(), 10))
-	query.Set("url", testURL)
-	reqURL := &url.URL{
-		Scheme:   "http",
-		Host:     controller,
-		Path:     "/proxies/" + tag + "/delay",
-		RawPath:  "/proxies/" + url.PathEscape(tag) + "/delay",
-		RawQuery: query.Encode(),
-	}
-	reqCtx, cancel := context.WithTimeout(ctx, timeout+time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, reqURL.String(), nil)
-	if err != nil {
-		return clashProbeNotFound
-	}
-	if secret != "" {
-		req.Header.Set("Authorization", "Bearer "+secret)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return clashProbeHandled
-		}
-		return clashProbeUnavailable
-	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	_ = resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusOK, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-		return clashProbeHandled
-	case http.StatusUnauthorized, http.StatusForbidden:
-		return clashProbeUnavailable
-	case http.StatusNotFound:
-		return clashProbeNotFound
-	default:
-		if resp.StatusCode >= 500 {
-			return clashProbeUnavailable
-		}
-		return clashProbeNotFound
-	}
-}
-
-func resolvePolicyDelayOutbounds(groups []serviceapi.Group, groupTag string) []string {
-	groupByTag := make(map[string]serviceapi.Group, len(groups))
-	for _, group := range groups {
-		if group.Tag != "" {
-			groupByTag[group.Tag] = group
-		}
-	}
-	visitedGroups := make(map[string]bool)
-	seenOutbounds := make(map[string]bool)
-	var result []string
-	var walk func(string)
-	walk = func(tag string) {
-		if visitedGroups[tag] {
-			return
-		}
-		visitedGroups[tag] = true
-		group, ok := groupByTag[tag]
-		if !ok {
-			return
-		}
-		for _, item := range group.Items {
-			if item.Tag == "" {
-				continue
-			}
-			switch strings.ToLower(strings.TrimSpace(item.Type)) {
-			case "block", "reject":
-				continue
-			}
-			if _, isSubGroup := groupByTag[item.Tag]; isSubGroup {
-				walk(item.Tag)
-				continue
-			}
-			if !seenOutbounds[item.Tag] {
-				seenOutbounds[item.Tag] = true
-				result = append(result, item.Tag)
-			}
-		}
-	}
-	walk(groupTag)
-	return result
-}
-
-func readPolicyDelayConfig(configPath, groupTag string) (controller, secret, testURL string) {
-	if strings.TrimSpace(configPath) == "" {
-		return "", "", ""
-	}
-	content, err := os.ReadFile(configPath)
-	if err != nil {
-		return "", "", ""
-	}
-	var document struct {
-		Experimental struct {
-			ClashAPI struct {
-				ExternalController string `json:"external_controller"`
-				Secret             string `json:"secret"`
-			} `json:"clash_api"`
-		} `json:"experimental"`
-		Outbounds []struct {
-			Tag string `json:"tag"`
-			URL string `json:"url"`
-		} `json:"outbounds"`
-	}
-	if err := json.Unmarshal(content, &document); err != nil {
-		return "", "", ""
-	}
-	controller = normalizeClashController(document.Experimental.ClashAPI.ExternalController)
-	secret = document.Experimental.ClashAPI.Secret
-	for _, outbound := range document.Outbounds {
-		if outbound.Tag != groupTag {
-			continue
-		}
-		candidate := strings.TrimSpace(outbound.URL)
-		if strings.HasPrefix(candidate, "https://") || strings.HasPrefix(candidate, "http://") {
-			testURL = candidate
-		}
-		break
-	}
-	return controller, secret, testURL
-}
-
-func normalizeClashController(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return ""
-	}
-	lower := strings.ToLower(raw)
-	switch {
-	case strings.HasPrefix(lower, "http://"):
-		raw = raw[len("http://"):]
-	case strings.HasPrefix(lower, "https://"):
-		raw = raw[len("https://"):]
-	}
-	raw = strings.TrimRight(raw, "/")
-	host, port, err := net.SplitHostPort(raw)
-	if err != nil || strings.TrimSpace(port) == "" {
-		return ""
-	}
-	switch host {
-	case "", "0.0.0.0":
-		host = "127.0.0.1"
-	case "::":
-		host = "::1"
-	}
-	return net.JoinHostPort(host, port)
-}
-
 func operatePolicyGroup(ctx context.Context, options Options, target PolicyTarget, member string) (PolicySnapshot, error) {
 	if strings.TrimSpace(target.GroupTag) == "" || target.CoreStartedAtMillis <= 0 {
 		return PolicySnapshot{}, policyError("invalid", "必须提供策略组标签及核心实例标识")
@@ -573,17 +246,8 @@ func operatePolicyGroup(ctx context.Context, options Options, target PolicyTarge
 			return PolicySnapshot{}, policyError("group_not_found", "核心中没有这个策略组")
 		}
 		if member == "" {
-			outbounds := resolvePolicyDelayOutbounds(current.Groups, target.GroupTag)
-			if len(outbounds) == 0 {
-				if err := client.URLTest(ctx, target.GroupTag); err != nil {
-					return PolicySnapshot{}, policyError("outcome_unknown", "无法确认测速请求是否已接受，请刷新后核对")
-				}
-			} else {
-				for _, tag := range outbounds {
-					if err := client.URLTest(ctx, tag); err != nil {
-						return PolicySnapshot{}, policyError("outcome_unknown", "无法确认测速请求是否已接受，请刷新后核对")
-					}
-				}
+			if err := client.URLTest(ctx, target.GroupTag); err != nil {
+				return PolicySnapshot{}, policyError("outcome_unknown", "无法确认测速请求是否已接受，请刷新后核对")
 			}
 			if err := confirmPolicyCore(ctx, options, state, client); err != nil {
 				return PolicySnapshot{}, policyError("outcome_unknown", "核心已接受测速请求，但实例状态未能确认")
@@ -615,19 +279,14 @@ func operatePolicyGroup(ctx context.Context, options Options, target PolicyTarge
 }
 
 func withPolicyCore(ctx context.Context, options Options, state RecordedState, operation func(context.Context, Options, RecordedState, *serviceapi.Client) (PolicySnapshot, error)) (PolicySnapshot, error) {
-	return runWithPolicyCore(ctx, options, state, operation)
-}
-
-func runWithPolicyCore[T any](ctx context.Context, options Options, state RecordedState, operation func(context.Context, Options, RecordedState, *serviceapi.Client) (T, error)) (T, error) {
-	var zero T
 	client, ctx, cancel, err := newClient(ctx, options)
 	if err != nil {
-		return zero, policyError("api_failed", "核心策略组接口不可用")
+		return PolicySnapshot{}, policyError("api_failed", "核心策略组接口不可用")
 	}
 	defer cancel()
 	defer client.Close()
 	if err := confirmPolicyCore(ctx, options, state, client); err != nil {
-		return zero, err
+		return PolicySnapshot{}, err
 	}
 	return operation(ctx, options, state, client)
 }

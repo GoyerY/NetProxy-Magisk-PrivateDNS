@@ -9,8 +9,7 @@
   "experimental": {
     "cache_file": {
       "enabled": true,
-      "path": "/data/adb/modules/netproxy/config/singbox/cache.db",
-      "store_fakeip": true
+      "path": "/data/adb/modules/netproxy/config/singbox/cache.db"
     },
     "clash_api": {
       "default_mode": "Rule",
@@ -102,89 +101,64 @@
         "type": "https",
         "server": "doh.pub",
         "domain_resolver": "hosts"
-      },
-      {
-        "tag": "fakeip",
-        "type": "fakeip",
-        "inet4_range": "198.18.0.0/15"
       }
     ],
     "rules": [
-      { "clash_mode": "Direct", "action": "route", "server": "dns-direct" },
-      {
-        "type": "logical",
-        "mode": "and",
-        "rules": [
-          { "clash_mode": "RuleAllowAds", "invert": true },
-          { "rule_set": ["block", "Ads_AWAvenue", "geosite/category-ads-all"] }
-        ],
-        "action": "reject"
-      },
-      {
-        "type": "logical",
-        "mode": "and",
-        "rules": [
-          { "clash_mode": "Proxy" },
-          { "query_type": ["A", "AAAA"] }
-        ],
-        "action": "route",
-        "server": "fakeip"
-      },
       { "clash_mode": "Proxy", "action": "route", "server": "dns-proxy" },
+      { "clash_mode": "Direct", "action": "route", "server": "dns-direct" },
+      { "action": "evaluate", "server": "dns-proxy" },
       {
-        "domain_suffix": [
-          "lan",
-          "local",
-          "arpa",
-          "msftconnecttest.com",
-          "msftncsi.com",
-          "ntp.org.cn",
-          "pool.ntp.org"
+        "match_response": true,
+        "rule_set": [
+          "direct",
+          "geosite/apple-cn"
         ],
         "action": "route",
         "server": "dns-direct"
       },
       {
+        "match_response": true,
         "rule_set": [
-          "direct",
-          "geosite/bilibili",
-          "geosite/apple-cn",
+          "proxy"
+        ],
+        "action": "route",
+        "server": "dns-proxy"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          { "clash_mode": "RuleAllowAds", "invert": true },
+          { "match_response": true, "rule_set": ["block", "Ads_AWAvenue", "geosite/category-ads-all"] }
+        ],
+        "action": "reject"
+      },
+      {
+        "rule_set": [
+          "geosite/category-ai-!cn",
+          "geosite/google"
+        ],
+        "action": "route",
+        "server": "dns-proxy"
+      },
+      {
+        "rule_set": [
           "geosite/cn"
         ],
         "action": "route",
         "server": "dns-direct"
       },
       {
-        "type": "logical",
-        "mode": "and",
-        "rules": [
-          {
-            "rule_set": [
-              "proxy",
-              "geosite/category-ai-!cn",
-              "geosite/github",
-              "geosite/youtube",
-              "geosite/google",
-              "geosite/telegram",
-              "geosite/netflix",
-              "geosite/spotify",
-              "geosite/geolocation-!cn"
-            ]
-          },
-          { "query_type": ["A", "AAAA"] }
+        "rule_set": [
+          "geosite/geolocation-!cn"
         ],
         "action": "route",
-        "server": "fakeip"
-      },
-      {
-        "query_type": ["A", "AAAA"],
-        "action": "route",
-        "server": "fakeip"
+        "server": "dns-proxy"
       }
     ],
     "final": "dns-proxy",
     "optimistic": true,
-    "strategy": "ipv4_only"
+    "strategy": "prefer_ipv4"
   },
   "inbounds": [
     {
@@ -272,13 +246,6 @@
       {
         "action": "resolve",
         "match_only": true
-      },
-      {
-        "ip_cidr": [
-          "198.18.0.0/15"
-        ],
-        "action": "route",
-        "outbound": "Proxy"
       },
       {
         "rule_set": "geoip/cn",

@@ -29,7 +29,6 @@ test('默认配置只提供 Proxy 和 Auto 策略组，并保留模式与 DNS �
   const expected = structuredClone(upstream)
   expected.log.output = 'stderr'
   expected.experimental.cache_file.path = '/data/adb/modules/netproxy/config/singbox/cache.db'
-  expected.experimental.cache_file.store_fakeip = true
   expected.experimental.clash_api.external_controller = '127.0.0.1:9999'
   delete expected.experimental.clash_api.external_ui
   delete expected.experimental.clash_api.external_ui_download_url
@@ -55,61 +54,16 @@ test('默认配置只提供 Proxy 和 Auto 策略组，并保留模式与 DNS �
       if (rule.rules) renameModes(rule.rules)
     }
   }
+  renameModes(expected.dns.rules)
   renameModes(expected.route.rules)
-  expected.dns.servers.push({
-    tag: 'fakeip',
-    type: 'fakeip',
-    inet4_range: '198.18.0.0/15',
-  })
-  expected.dns.strategy = 'ipv4_only'
-  expected.dns.rules = [
-    { clash_mode: 'Direct', action: 'route', server: 'dns-direct' },
-    {
-      type: 'logical',
-      mode: 'and',
-      rules: [
-        { clash_mode: 'RuleAllowAds', invert: true },
-        { rule_set: ['block', 'Ads_AWAvenue', 'geosite/category-ads-all'] },
-      ],
-      action: 'reject',
-    },
-    {
-      type: 'logical',
-      mode: 'and',
-      rules: [
-        { clash_mode: 'Proxy' },
-        { query_type: ['A', 'AAAA'] },
-      ],
-      action: 'route',
-      server: 'fakeip',
-    },
-    { clash_mode: 'Proxy', action: 'route', server: 'dns-proxy' },
-    {
-      domain_suffix: ['lan', 'local', 'arpa', 'msftconnecttest.com', 'msftncsi.com', 'ntp.org.cn', 'pool.ntp.org'],
-      action: 'route',
-      server: 'dns-direct',
-    },
-    {
-      rule_set: ['direct', 'geosite/bilibili', 'geosite/apple-cn', 'geosite/cn'],
-      action: 'route',
-      server: 'dns-direct',
-    },
-    {
-      type: 'logical',
-      mode: 'and',
-      rules: [
-        { rule_set: ['proxy', ...proxyServices, 'geosite/geolocation-!cn'] },
-        { query_type: ['A', 'AAAA'] },
-      ],
-      action: 'route',
-      server: 'fakeip',
-    },
-    {
-      query_type: ['A', 'AAAA'],
-      action: 'route',
-      server: 'fakeip',
-    },
-  ]
+  const matchLocalResponses = rules => {
+    for (const rule of rules) {
+      if (list(rule.rule_set).some(tag => ['proxy', 'direct', 'block'].includes(tag))) rule.match_response = true
+      if (rule.rules) matchLocalResponses(rule.rules)
+    }
+  }
+  matchLocalResponses(expected.dns.rules)
+  expected.dns.rules.splice(2, 0, { action: 'evaluate', server: 'dns-proxy' })
   expected.route.rules.push({ clash_mode: 'Rule', action: 'route', outbound: expected.route.final })
   const directIndex = expected.route.rules.findIndex(rule => rule.clash_mode === 'Direct')
   expected.route.rules.unshift(...expected.route.rules.splice(directIndex, 1))
@@ -122,13 +76,6 @@ test('默认配置只提供 Proxy 和 Auto 策略组，并保留模式与 DNS �
     { rule_set: 'geosite/bilibili', action: 'route', outbound: 'direct' },
     { rule_set: proxyServices, action: 'route', outbound: 'Proxy' },
   )
-  const resolveIndex = expected.route.rules.findIndex(rule => rule.action === 'resolve')
-  assert.ok(resolveIndex >= 0)
-  expected.route.rules.splice(resolveIndex + 1, 0, {
-    ip_cidr: ['198.18.0.0/15'],
-    action: 'route',
-    outbound: 'Proxy',
-  })
   assert.deepEqual(config, expected)
 })
 
@@ -191,12 +138,12 @@ test('受管入站默认选择 TUN，保留备用 eBPF 参数及关闭共享偏�
   assert.deepEqual(managed.ebpf, {
     type: 'ebpf', tag: 'netproxy-in', network: ['tcp', 'udp'], udp_timeout: '5m', tc_priority: 1,
     local: {
-      enabled: true, data_plane: 'socket_assign', dns_mode: 'respect_policy', ipv6: false,
+      enabled: true, data_plane: 'socket_assign', dns_mode: 'respect_policy', ipv6: true,
       bypass_private_address: true, bypass_rule_set: ['geoip/cn'],
     },
     shared: {
       enabled: false, data_plane: 'socket_assign', dns_mode: 'hijack', interface: ['wlan2'],
-      ipv6: false, bypass_private_address: true, bypass_rule_set: ['geoip/cn'],
+      ipv6: true, bypass_private_address: true, bypass_rule_set: ['geoip/cn'],
     },
   })
 })
@@ -204,7 +151,7 @@ test('受管入站默认选择 TUN，保留备用 eBPF 参数及关闭共享偏�
 test('默认 TUN 只接管本机，不固定上游路由和性能参数', () => {
   assert.deepEqual(managed.tun, {
     type: 'tun', tag: 'netproxy-in', interface_name: 'netproxy',
-    address: ['172.19.0.1/30'],
+    address: ['172.19.0.1/30', 'fdfe:dcba:9876::1/126'],
     auto_route: true, auto_redirect: true, include_interface: ['lo'], dns_mode: 'hijack',
   })
   assert.equal(config.route.auto_detect_interface, true)

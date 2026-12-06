@@ -61,13 +61,13 @@ check_mksh_compatible_helpers() {
 }
 
 #######################################
-# 确认默认透明代理配置不再携带旧版 IPv6 FakeIP 或内部 bpftool
+# 确认默认透明代理配置不再携带 FakeIP 或内部 bpftool
 # 参数: 无
 # 返回: 0=通过，1=仍有旧生成物或默认字段。
 #######################################
 check_removed_legacy_ebpf_assets() {
   [ ! -e "$MODULE_DIR/bin/bpftool" ]
-  ! grep -Rqi 'fc00::/18' \
+  ! grep -Rqi 'fakeip\|fake-ip\|198\.18\.0\.0/15\|fc00::/18\|store_fakeip' \
     "$MODULE_DIR/config/singbox/config.json"
 }
 
