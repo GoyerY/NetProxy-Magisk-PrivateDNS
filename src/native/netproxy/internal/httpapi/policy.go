@@ -48,6 +48,44 @@ func (s *Server) requestPolicyDelay(ctx context.Context, r *http.Request) (contr
 	if err := resourceDecode(r, &target); err != nil {
 		return contract.Result{}, err
 	}
-	err := module.RequestPolicyDelay(ctx, s.options, target)
-	return contract.Success("policy.delay_requested", "核心已接受策略组测速请求", target), err
+	plan, err := module.PreparePolicyDelay(ctx, s.options, target)
+	if err != nil {
+		return contract.Result{}, err
+	}
+	s.startPolicyDelay(plan)
+	return contract.Success("policy.delay_requested", "核心已接受策略组测速请求", target), nil
+}
+
+func (s *Server) startPolicyDelay(plan service.PolicyDelayPlan) {
+	groupTag := plan.Target.GroupTag
+	s.delayMu.Lock()
+	if s.stopping.Load() || s.lifetime.Err() != nil {
+		s.delayMu.Unlock()
+		return
+	}
+	if prev := s.delayCancels[groupTag]; prev != nil {
+		prev()
+	}
+	s.delayNextID++
+	runID := s.delayNextID
+	runCtx, cancel := context.WithCancel(s.lifetime)
+	s.delayCancels[groupTag] = cancel
+	s.delayRunIDs[groupTag] = runID
+	s.delayWG.Add(1)
+	s.delayMu.Unlock()
+
+	controls := s.controlOptions()
+	go func() {
+		defer s.delayWG.Done()
+		defer cancel()
+		defer func() {
+			s.delayMu.Lock()
+			if s.delayRunIDs[groupTag] == runID {
+				delete(s.delayCancels, groupTag)
+				delete(s.delayRunIDs, groupTag)
+			}
+			s.delayMu.Unlock()
+		}()
+		service.RunPolicyDelayPlan(runCtx, controls, plan)
+	}()
 }

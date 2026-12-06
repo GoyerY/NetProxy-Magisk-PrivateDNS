@@ -103,7 +103,8 @@ jobs:
             echo "- 自动识别订阅中的私有 DoH/DNS（含动态路径 Token）与节点根域名后缀，订阅更新时自动同步并热重载内核"
             echo "- 支持本地文件订阅源（\`file://\` 或本地绝对路径），支持独立分组原地覆盖更新、内容 SHA-256 变更检测与定时热重载"
             echo "- 自动按订阅与本地配置生成 \`Select/<分组>\` 策略组并汇入 \`Proxy\`（仅保留 \`Proxy\` 与手动选节点分组，不生成冗余 \`Auto\` 分组，可在 \`module.json\` 开启 \`include_auto\`；兼容外部订阅 \`domain_resolver\` 标签并记住选中节点）"
-            echo "- 默认配置（DNS 与入站双栈参数）及策略组测速行为严格对齐原项目 \`Fanju6/NetProxy-Magisk\`"
+            echo "- 策略组测速改为后台并发逐节点测速（优先通过 Clash API，不可用时回退 Service API），单节点完成即实时写入历史并推送 SSE 刷新延迟，无需等待全组超时"
+            echo "- 默认配置（DNS 与入站双栈参数）对齐原项目 \`Fanju6/NetProxy-Magisk\`"
             echo "- 内置官方 \`v8.7.4\` 管理器 APK 与 \`android-platform.dex\`，下载本页 \`.zip\` 即可直接在 KernelSU / Magisk 刷入"
             echo
             echo "### 最近提交记录"

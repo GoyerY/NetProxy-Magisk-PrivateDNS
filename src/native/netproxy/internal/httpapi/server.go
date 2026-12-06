@@ -58,6 +58,11 @@ type Server struct {
 	provisionMu      sync.Mutex
 	provisionAfter   time.Time
 	provisionBackoff time.Duration
+	delayMu          sync.Mutex
+	delayCancels     map[string]context.CancelFunc
+	delayRunIDs      map[string]uint64
+	delayNextID      uint64
+	delayWG          sync.WaitGroup
 }
 
 func New(options moduleapp.Options, config apiconfig.Config) (*Server, error) {
@@ -70,7 +75,8 @@ func New(options moduleapp.Options, config apiconfig.Config) (*Server, error) {
 	}
 	s := &Server{options: options, config: config, mux: http.NewServeMux(),
 		instance: hex.EncodeToString(identity[:]), expensive: make(chan struct{}, 4), writeSlots: make(chan struct{}, 8),
-		platform: androidplatform.Client{DEX: paths.New(options.ModuleDir).AndroidPlatformDEX()}, appSlots: make(chan struct{}, 1)}
+		platform:     androidplatform.Client{DEX: paths.New(options.ModuleDir).AndroidPlatformDEX()}, appSlots: make(chan struct{}, 1),
+		delayCancels: make(map[string]context.CancelFunc), delayRunIDs: make(map[string]uint64)}
 	s.lifetime, s.stopEvents = context.WithCancel(context.Background())
 	s.options.TransferContext = s.lifetime
 	s.version, s.versionCode = readModuleVersion(paths.New(options.ModuleDir).ModuleProp())
@@ -141,6 +147,7 @@ func (s *Server) serveListener(ctx context.Context, listener net.Listener) error
 		serveErr = <-done
 	}
 	s.inFlight.Wait()
+	s.delayWG.Wait()
 	s.eventMu.Lock()
 	hub := s.events
 	s.eventMu.Unlock()
