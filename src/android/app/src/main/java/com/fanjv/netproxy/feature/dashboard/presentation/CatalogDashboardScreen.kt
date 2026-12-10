@@ -40,12 +40,14 @@ import com.fanjv.netproxy.core.ui.component.rememberAppSnackbarHostState
 import com.fanjv.netproxy.core.ui.component.rememberBlurBackdrop
 import com.fanjv.netproxy.core.ui.component.appBarOverscroll
 import com.fanjv.netproxy.core.ui.resolve
+import com.fanjv.netproxy.feature.proxy.presentation.PolicyState
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import com.fanjv.netproxy.core.ui.component.AppTopAppBar as TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import com.fanjv.netproxy.core.ui.component.AppDropdown as OverlayDropdownPreference
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -56,6 +58,8 @@ import com.fanjv.netproxy.core.ui.formatBytes
 internal fun CatalogDashboardScreen(
     bottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
     onReconnect: () -> Unit = {},
+    policyState: PolicyState? = null,
+    onOpenNodes: (() -> Unit)? = null,
     viewModel: CatalogDashboardViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -164,7 +168,22 @@ internal fun CatalogDashboardScreen(
 
                 item { Spacer(Modifier.height(12.dp)) }
                 item {
+                    val currentNode = remember(state.isReady, policyState) {
+                        resolveDashboardCurrentNode(state.isReady, policyState)
+                    }
+                    val currentNodeText = when {
+                        !state.isReady -> stringResource(R.string.dashboard_not_selected)
+                        state.outboundMode == "Direct" -> stringResource(R.string.dashboard_mode_direct)
+                        currentNode != null -> currentNode.summary
+                        else -> stringResource(R.string.dashboard_not_selected)
+                    }
                     AppContentCard(modifier = Modifier.fillMaxWidth()) {
+                        ArrowPreference(
+                            title = stringResource(R.string.dashboard_current_node),
+                            summary = currentNodeText,
+                            enabled = availability?.available == true && onOpenNodes != null,
+                            onClick = { onOpenNodes?.invoke() },
+                        )
                         val modeValues = state.availableOutboundModes
                         val modeLabels = modeValues.map { mode ->
                             when (mode) {

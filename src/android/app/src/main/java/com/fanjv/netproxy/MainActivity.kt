@@ -410,11 +410,19 @@ private fun MainPager(
                 userScrollEnabled = destinations.size > 1
             ) { pageIndex ->
                 when (destinations[pageIndex]) {
-                    AppDestination.Dashboard -> CatalogDashboardScreen(
-                        bottomPadding = bottomPadding,
-                        onReconnect = onReconnect,
-                        viewModel = dashboard,
-                    )
+                    AppDestination.Dashboard -> {
+                        val policyState = policyViewModel?.state?.collectAsStateWithLifecycle()?.value
+                        val nodesPageIndex = destinations.indexOf(AppDestination.Nodes)
+                        CatalogDashboardScreen(
+                            bottomPadding = bottomPadding,
+                            onReconnect = onReconnect,
+                            policyState = policyState,
+                            onOpenNodes = if (nodesPageIndex >= 0) {
+                                { mainPagerState.animateToPage(nodesPageIndex) }
+                            } else null,
+                            viewModel = dashboard,
+                        )
+                    }
 
                     AppDestination.Nodes -> PolicyScreen(
                         bottomPadding = bottomPadding,
