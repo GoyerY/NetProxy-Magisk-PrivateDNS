@@ -15,6 +15,7 @@ import com.fanjv.netproxy.feature.proxy.data.PolicyRepository
 import com.fanjv.netproxy.feature.proxy.data.PolicySnapshot
 import com.fanjv.netproxy.feature.proxy.data.withRuntime
 import com.fanjv.netproxy.feature.proxy.presentation.ManualPolicyTest
+import com.fanjv.netproxy.feature.proxy.presentation.PolicyData
 import com.fanjv.netproxy.feature.proxy.presentation.PolicyState
 import com.fanjv.netproxy.feature.proxy.presentation.PolicyViewModel
 import com.fanjv.netproxy.feature.proxy.presentation.displayMembers
@@ -38,6 +39,62 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PolicyViewModelTest {
+    @Test fun feedbackReusesMembersButNewCoreDropsOldSelectionAndLatency() {
+        val member = PolicyMember("node", "socks")
+        val group = PolicyGroup("Proxy", "selector", false, listOf(member))
+        val config = PolicySnapshot(listOf(group), false, 0)
+        val running = PolicySnapshot(listOf(group.copy(selectable = true, selected = "node")), true, 1)
+        val delays = PolicyDelays(1, mapOf("Proxy" to mapOf("node" to 42)))
+        val state = PolicyState(PolicyData(config, running, delays = delays))
+        val initial = state.snapshot!!
+        assertEquals(42, initial.groups.single().items.single().delay)
+        assertEquals("node", initial.groups.single().selected)
+        val busy = state.copy(noticeId = 1, operating = true)
+        assertTrue(initial === busy.snapshot)
+        assertFalse(busy.canSelect(initial.groups.single(), initial.groups.single().items.single()))
+
+        val restarted = running.copy(groups = listOf(group), coreIdentity = 2)
+        val updated = busy.copy(data = busy.data.copy(runtime = restarted)).snapshot!!.groups.single()
+        assertEquals("", updated.selected)
+        assertEquals(0, updated.items.single().delay)
+    }
+
+    @Test fun stoppedEventsReusePersistedMembersWithoutAnotherConfigRead() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext.job))
+        val events = Channel<ModuleEvent>(Channel.UNLIMITED)
+        val requests = CopyOnWriteArrayList<ApiTestRequest>()
+        val transport = object : TestApiTransport() {
+            override suspend fun respond(request: ApiTestRequest): ModuleHttpResponse {
+                requests += request
+                return apiSuccess(snapshot(live = false))
+            }
+
+            override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit) {
+                for (event in events) consume(event)
+            }
+        }
+        val vm = PolicyViewModel(PolicyRepository(ModuleApiClient(transport, scope)), scope)
+        try {
+            vm.setVisible(true)
+            withTimeout(5_000) { vm.state.first { it.stopped && !it.loading } }
+            for (revision in listOf("a", "b")) {
+                val selected = "Example/$revision"
+                val payload = snapshot(live = false, selected = "Example/日本")
+                    .replace("Example/日本", selected)
+                    .replaceFirst("{", "{\"config_revision\":\"$revision\",")
+                events.send(ModuleEvent("groups", apiSuccess(payload).content))
+                val state = withTimeout(5_000) { vm.state.first { it.data.runtime?.configRevision == revision } }
+                val group = state.snapshot!!.groups.first()
+                assertEquals(selected, group.items.last().tag)
+                assertEquals(selected, state.selectedMember(group))
+            }
+            assertEquals(1, requests.count { it.query["source"] == "config" })
+            assertEquals(1, requests.count { it.query.isEmpty() })
+        } finally {
+            scope.cancel()
+        }
+    }
+
     @Test fun runtimeChangesOnlyReadConfigurationWhenRevisionChanges() = runBlocking {
         val scope = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext.job))
         val updates = Channel<ModuleEvent>(Channel.UNLIMITED)
@@ -73,8 +130,8 @@ class PolicyViewModelTest {
             publish("config-b", "Example/日本")
             withTimeout(5_000) {
                 reads.receive()
-                val updated = vm.state.first { it.configured?.groups?.first()?.configuredDefault == "Example/日本" }
-                assertEquals("Example/日本", updated.configured?.groups?.first()?.configuredDefault)
+                val updated = vm.state.first { it.data.configured?.groups?.first()?.configuredDefault == "Example/日本" }
+                assertEquals("Example/日本", updated.data.configured?.groups?.first()?.configuredDefault)
             }
         } finally {
             scope.cancel()
@@ -104,7 +161,7 @@ class PolicyViewModelTest {
             assertEquals("Example/日本", vm.state.first().selected())
 
             updates.send(ModuleEvent("groups", apiSuccess(snapshot(live = false)).content))
-            val stopped = withTimeout(5_000) { vm.state.first { it.runtimeConfirmed && it.runtime?.live == false } }
+            val stopped = withTimeout(5_000) { vm.state.first { it.data.runtimeConfirmed && it.data.runtime?.live == false } }
             assertEquals("", stopped.selected())
             assertEquals(2, stopped.snapshot?.groups?.size)
         } finally {
@@ -145,7 +202,7 @@ class PolicyViewModelTest {
 
             vm.refresh(showProgress = true)
             withTimeout(5_000) { reads.receive() }.complete(apiSuccess(snapshot(live = false)))
-            val stopped = withTimeout(5_000) { vm.state.first { it.runtimeConfirmed && it.runtime?.live == false } }
+            val stopped = withTimeout(5_000) { vm.state.first { it.data.runtimeConfirmed && it.data.runtime?.live == false } }
             assertEquals("", stopped.selected())
             assertFalse(stopped.live)
         } finally {
@@ -206,7 +263,7 @@ class PolicyViewModelTest {
             first.delay("Work / 组")
             withTimeout(5_000) { requested.await() }
             publish(snapshot(selected = "Example/日本", delay = 41, delayTime = timestamp + 5))
-            withTimeout(5_000) { first.state.first { it.runtime?.groups?.first()?.selected == "Example/日本" } }
+            withTimeout(5_000) { first.state.first { it.data.runtime?.groups?.first()?.selected == "Example/日本" } }
             acknowledge.complete(Unit)
             withTimeout(5_000) { first.state.first { !it.operating } }
             assertEquals(listOf(listOf(0, 41), listOf(0)), first.state.value.delaysByGroup())
@@ -240,12 +297,13 @@ class PolicyViewModelTest {
         val initial = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()
         val scope = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext.job))
+        val requests = CopyOnWriteArrayList<ApiTestRequest>()
         var reads = 0
         val transport = TestApiTransport { request ->
-            assertEquals("/policy-groups", request.path)
-            assertEquals(mapOf("source" to "config"), request.query)
-            assertFalse(request.mutation)
-            if (++reads == 1) {
+            requests += request
+            if (request.query.isEmpty()) {
+                apiSuccess(snapshot(live = false))
+            } else if (++reads == 1) {
                 initial.await()
                 apiSuccess(snapshot(live = false))
             } else {
@@ -259,7 +317,7 @@ class PolicyViewModelTest {
             assertTrue(vm.state.value.loading)
             assertFalse(vm.state.value.refreshing)
             initial.complete(Unit)
-            withTimeout(5_000) { vm.state.first { !it.loading } }
+            withTimeout(5_000) { vm.state.first { !it.loading && it.stopped } }
             vm.refresh(showProgress = true)
             assertTrue(vm.state.value.refreshing)
             assertEquals("direct", vm.state.value.snapshot?.groups?.first()?.configuredDefault)
@@ -267,6 +325,11 @@ class PolicyViewModelTest {
             val updated = withTimeout(5_000) { vm.state.first { !it.loading } }
             assertFalse(updated.refreshing)
             assertEquals("Example/日本", updated.snapshot?.groups?.first()?.configuredDefault)
+            // 在测试协程中检查两轮完整请求，避免后台协程的断言脱离测试结果。
+            assertEquals(4, requests.size)
+            assertTrue(requests.all { it.path == "/policy-groups" && !it.mutation })
+            assertEquals(2, requests.count { it.query.isEmpty() })
+            assertEquals(2, requests.count { it.query == mapOf("source" to "config") })
         } finally {
             scope.cancel()
         }
@@ -309,6 +372,16 @@ class PolicyViewModelTest {
 
         assertEquals(original, group.displayMembers(3, live = false))
         assertEquals(listOf("C", "B", "direct", "D"), group.displayMembers(3, live = true).map { it.tag })
+    }
+
+    @Test fun sortingKeepsUnicodeNamesAndProviderOrderForEqualKeys() {
+        val items = listOf("İ", "i", "Node", "NODE", "香港").mapIndexed { index, name ->
+            PolicyMember("provider-$index", "socks", name = name)
+        }
+        val group = PolicyGroup("Proxy", "selector", true, items)
+        val expected = listOf("i", "İ", "Node", "NODE", "香港")
+        for (sort in 1..2) assertEquals(expected, group.displayMembers(sort, true).map { it.name })
+        assertEquals(items, group.displayMembers(0, true))
     }
 
     @Test fun selectionRequiresLiveSelectorAndPublishesOnlyConfirmedResult() = runBlocking {
@@ -436,12 +509,16 @@ class PolicyViewModelTest {
             val selector = groups.first()
             assertEquals("direct", stopped.selectedMember(selector))
             assertTrue(stopped.canSelect(selector, selector.items.last()))
+            val pending = stopped.copy(data = stopped.data.copy(runtime = stopped.data.runtime!!.copy(canSelectOffline = false)))
+            assertFalse(pending.stopped)
+            assertFalse(pending.canSelect(selector, selector.items.last()))
+            assertEquals("", pending.selectedMember(selector))
             assertFalse(stopped.canSelect(groups.last(), groups.last().items.single()))
             vm.delay("Auto")
             assertTrue(calls.none { it.mutation })
             vm.select(selector.tag, selector.items.last().tag)
             val updated = withTimeout(5_000) {
-                vm.state.first { !it.operating && it.configured?.groups?.first()?.configuredDefault == "Example/日本" }
+                vm.state.first { !it.operating && it.data.configured?.groups?.first()?.configuredDefault == "Example/日本" }
             }
             val selected = updated.snapshot!!.groups.first()
             assertEquals("Example/日本", updated.selectedMember(selected))
@@ -484,7 +561,7 @@ class PolicyViewModelTest {
         directDelay: Int = 0,
         identity: Long = 1234,
     ) = """
-        {"live":$live,"core_started_at_millis":${if (live) identity else 0},"groups":[
+        {"live":$live,"can_select_offline":${!live},"core_started_at_millis":${if (live) identity else 0},"groups":[
           {"tag":"Work / 组","type":"selector","selectable":$live,
            ${if (live) "\"selected\":\"$selected\"" else "\"configured_default\":\"$selected\""},
            "items":[{"tag":"direct","type":"direct","url_test_delay":$directDelay,"url_test_time":$delayTime},

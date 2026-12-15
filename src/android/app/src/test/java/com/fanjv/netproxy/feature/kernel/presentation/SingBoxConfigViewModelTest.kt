@@ -4,7 +4,7 @@ import com.fanjv.netproxy.core.api.*
 
 import com.fanjv.netproxy.core.module.ServiceRepository
 import com.fanjv.netproxy.feature.inbound.data.InboundRepository
-import com.fanjv.netproxy.feature.settings.data.ConfigRepository
+import com.fanjv.netproxy.core.config.ConfigRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -82,7 +82,7 @@ class SingBoxConfigViewModelTest {
                 entered.complete(Unit)
                 release.await()
                 error("Old list failed")
-            } else output(singBoxSchemaJson.parseToJsonElement(
+            } else output(kotlinx.serialization.json.Json.parseToJsonElement(
                 """[{"id":"singbox/dns","filename":"dns","category":"config","editable":true}]"""
             ))
         })

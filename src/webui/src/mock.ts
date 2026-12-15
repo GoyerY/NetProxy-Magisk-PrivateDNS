@@ -116,6 +116,7 @@ function policySnapshot() {
   const live = serviceState === 'ready'
   return {
     live,
+    ...(serviceState === 'stopped' ? { can_select_offline: true } : {}),
     core_started_at_millis: live ? 1_700_000_005_000 : 0,
     groups: [{
       tag: 'Proxy', type: 'selector', selectable: live,

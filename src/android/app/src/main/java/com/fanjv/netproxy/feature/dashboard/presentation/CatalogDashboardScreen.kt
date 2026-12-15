@@ -22,7 +22,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -67,7 +66,6 @@ internal fun CatalogDashboardScreen(
     val snackbarHostState = rememberAppSnackbarHostState()
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()
-    val barColor = if (backdrop != null) Color.Transparent else colorScheme.surface
     val noModuleMessage =
         if (availability?.state == ModuleConnectionState.UNTRUSTED) stringResource(R.string.module_identity_failed)
         else "${stringResource(R.string.no_module_title)}\n${stringResource(R.string.no_module_summary)}"
@@ -87,7 +85,6 @@ internal fun CatalogDashboardScreen(
         topBar = {
             BlurredBar(backdrop) {
                 TopAppBar(
-                    color = barColor,
                     title = stringResource(R.string.dashboard),
                     scrollBehavior = scrollBehavior
                 )
@@ -134,6 +131,7 @@ internal fun CatalogDashboardScreen(
                         trafficSamples = if (state.serviceStatusKnown) state.trafficSamples else emptyList(),
                         statusSummary = serviceSummary,
                         isRunning = state.showRunningCard,
+                        serviceTransitioning = state.isStarting || state.isStopping,
                         serviceControlEnabled = state.canToggleService,
                         modifier = Modifier.padding(top = 12.dp),
                         onToggleService = viewModel::toggleService,

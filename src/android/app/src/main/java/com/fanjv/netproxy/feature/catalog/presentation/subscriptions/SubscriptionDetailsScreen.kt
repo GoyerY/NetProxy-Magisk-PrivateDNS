@@ -28,7 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -93,7 +92,6 @@ internal fun SubscriptionDetailsScreen(
     val snackbarHostState = rememberAppSnackbarHostState()
     val backdrop = rememberBlurBackdrop()
     val scrollBehavior = MiuixScrollBehavior()
-    val barColor = if (backdrop != null) Color.Transparent else colorScheme.surface
     var showDelete by remember { mutableStateOf(false) }
     var actionNode by remember { mutableStateOf<CatalogNode?>(null) }
 
@@ -122,7 +120,6 @@ internal fun SubscriptionDetailsScreen(
         topBar = {
             BlurredBar(backdrop) {
                 TopAppBar(
-                    color = barColor,
                     title = stringResource(
                         if (state.details?.group?.type == "local") {
                             R.string.local_config_details
@@ -197,18 +194,18 @@ internal fun SubscriptionDetailsScreen(
                     }
                 }
                 if (details.group.type == "subscription") {
-                    item { SectionLabel(stringResource(R.string.subscription_history_section)) }
-                    if (state.history.isEmpty()) {
-                        item {
-                            Text(
-                                text = stringResource(R.string.subscription_history_empty),
-                                color = colorScheme.onSurfaceVariantSummary,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                    } else {
-                        items(state.history.takeLast(20).reversed()) { history ->
-                            HistoryRow(history)
+                    state.history?.let { history ->
+                        item { SectionLabel(stringResource(R.string.subscription_history_section)) }
+                        if (history.isEmpty()) {
+                            item {
+                                Text(
+                                    text = stringResource(R.string.subscription_history_empty),
+                                    color = colorScheme.onSurfaceVariantSummary,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        } else {
+                            items(history.takeLast(20).asReversed()) { HistoryRow(it) }
                         }
                     }
                     item {

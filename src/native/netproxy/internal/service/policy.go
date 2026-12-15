@@ -32,6 +32,7 @@ type PolicySnapshot struct {
 	Live                bool               `json:"live"`
 	CoreStartedAtMillis int64              `json:"core_started_at_millis"`
 	ConfigRevision      string             `json:"config_revision,omitzero"`
+	CanSelectOffline    bool               `json:"can_select_offline,omitzero"`
 }
 
 type PolicyTarget struct {
@@ -54,12 +55,23 @@ func ReadPolicyGroups(ctx context.Context, options Options) (PolicySnapshot, err
 		return PolicySnapshot{}, err
 	}
 	if state.State != "ready" {
-		return ReadConfiguredPolicyGroups(ctx, options)
+		snapshot, err := ReadConfiguredPolicyGroups(ctx, options)
+		snapshot.CanSelectOffline = err == nil && state.CanSelectOffline(options.SingBoxPath)
+		return snapshot, err
 	}
 	return withPolicyCore(ctx, options, state, readLivePolicy)
 }
 
-// ReadConfiguredPolicyGroups reads persisted definitions. Configured members are definitions, never cached runtime selections.
+func (state RecordedState) CanSelectOffline(executable string) bool {
+	return (state.State == "stopped" || state.State == "failed") && !ProcessRunning(executable)
+}
+
+// IsPolicyGroupType 识别原生出站中可聚合成员的策略组。
+func IsPolicyGroupType(kind string) bool {
+	return kind == "selector" || kind == "urltest" || kind == "loadbalance"
+}
+
+// ReadConfiguredPolicyGroups 读取持久配置，不使用历史运行时选择。
 func ReadConfiguredPolicyGroups(ctx context.Context, options Options) (PolicySnapshot, error) {
 	result := PolicySnapshot{Groups: []serviceapi.Group{}}
 	if err := ctx.Err(); err != nil {
@@ -69,6 +81,12 @@ func ReadConfiguredPolicyGroups(ctx context.Context, options Options) (PolicySna
 	if err != nil {
 		return result, policyError("config_invalid", "无法读取原生策略组配置")
 	}
+	return ResolveConfiguredPolicyGroups(ctx, options, content)
+}
+
+// ResolveConfiguredPolicyGroups 在调用方已读取的配置上展开成员，不重新打开主配置文件。
+func ResolveConfiguredPolicyGroups(ctx context.Context, options Options, content []byte) (PolicySnapshot, error) {
+	result := PolicySnapshot{Groups: []serviceapi.Group{}}
 	var document *struct {
 		Outbounds []jsontext.Value `json:"outbounds"`
 		Endpoints []jsontext.Value `json:"endpoints"`
@@ -107,6 +125,7 @@ func ReadConfiguredPolicyGroups(ctx context.Context, options Options) (PolicySna
 		nativeProviders = append(nativeProviders, item.Tag)
 	}
 	type definitionMembers struct {
+		definition
 		Outbounds []string `json:"outbounds"`
 		Providers []string `json:"providers"`
 		UseAll    bool     `json:"use_all_providers"`
@@ -114,19 +133,18 @@ func ReadConfiguredPolicyGroups(ctx context.Context, options Options) (PolicySna
 		Include   string   `json:"include"`
 		Exclude   string   `json:"exclude"`
 	}
-	groupConfigs := make([]definitionMembers, len(identities))
+	var groupConfigs []definitionMembers
 	wanted := make(map[string]bool)
 	useAll := false
 	for index, item := range identities {
-		switch item.Type {
-		case "selector", "urltest", "loadbalance":
-		default:
+		if !IsPolicyGroupType(item.Type) {
 			continue
 		}
-		group := &groupConfigs[index]
-		if err := json.Unmarshal(document.Outbounds[index], group); err != nil {
+		var group definitionMembers
+		if err := json.Unmarshal(document.Outbounds[index], &group); err != nil {
 			return result, policyError("config_invalid", "无法读取原生策略组成员")
 		}
+		groupConfigs = append(groupConfigs, group)
 		useAll = useAll || group.UseAll
 		for _, tag := range group.Providers {
 			wanted[tag] = true
@@ -143,6 +161,7 @@ func ReadConfiguredPolicyGroups(ctx context.Context, options Options) (PolicySna
 		if useAll {
 			wanted = nil
 		}
+		var err error
 		available, err = catalog.Scan(ctx, catalog.ScanOptions{Root: options.CatalogRoot, WithNodes: true, ProviderTags: wanted})
 		if err != nil && !os.IsNotExist(err) {
 			return result, policyError("config_invalid", "无法读取 Catalog 策略组成员")
@@ -160,18 +179,13 @@ func ReadConfiguredPolicyGroups(ctx context.Context, options Options) (PolicySna
 			}
 		}
 	}
-	for index, item := range identities {
-		switch item.Type {
-		case "selector", "urltest", "loadbalance":
-		default:
-			continue
-		}
-		if item.Tag == "" {
+	nodeTypes := make(map[string]map[string]string)
+	for _, config := range groupConfigs {
+		if config.Tag == "" {
 			return result, policyError("config_invalid", "策略组缺少标签")
 		}
-		config := groupConfigs[index]
-		group := serviceapi.Group{Tag: item.Tag, Type: item.Type, Items: []serviceapi.GroupItem{}}
-		if item.Type == "selector" {
+		group := serviceapi.Group{Tag: config.Tag, Type: config.Type, Items: []serviceapi.GroupItem{}}
+		if config.Type == "selector" {
 			group.ConfiguredDefault = config.Default
 		}
 		seen := make(map[string]bool)
@@ -185,11 +199,16 @@ func ReadConfiguredPolicyGroups(ctx context.Context, options Options) (PolicySna
 			protocol, name := types[member], ""
 			if providerTag, nodeTag, qualified := strings.Cut(member, "/"); qualified && protocol == "" {
 				if entry := providersByName[providerTag]; entry != nil && !slices.Contains(nativeProviders, providerTag) {
-					for _, node := range entry.Nodes {
-						if node.Tag == nodeTag {
-							protocol, name = node.Protocol, node.Tag
-							break
+					index := nodeTypes[providerTag]
+					if index == nil {
+						index = make(map[string]string, len(entry.Nodes))
+						for _, node := range entry.Nodes {
+							index[node.Tag] = node.Protocol
 						}
+						nodeTypes[providerTag] = index
+					}
+					if value, ok := index[nodeTag]; ok {
+						protocol, name = value, nodeTag
 					}
 				}
 			}

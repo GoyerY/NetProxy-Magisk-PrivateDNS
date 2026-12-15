@@ -71,6 +71,10 @@ func LoadAllowEmpty(ctx context.Context, path string) (Document, error) {
 	if err != nil {
 		return Document{}, err
 	}
+	return ParseAllowEmpty(ctx, content)
+}
+
+func ParseAllowEmpty(ctx context.Context, content []byte) (Document, error) {
 	var shape map[string]jsontext.Value
 	if err := json.Unmarshal(content, &shape); err != nil {
 		return Document{}, err
@@ -399,22 +403,6 @@ func FileContainsTag(ctx context.Context, path, tag string) (bool, error) {
 		return !found
 	})
 	return found, err
-}
-
-// FileHasNodes 判断 Provider 是否至少包含一个节点。
-func FileHasNodes(ctx context.Context, path string) (bool, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return false, err
-	}
-	defer file.Close()
-
-	hasNodes := false
-	err = walkFileSummaries(ctx, file, func(NodeSummary) bool {
-		hasNodes = true
-		return false
-	})
-	return hasNodes, err
 }
 
 type summaryFields struct {

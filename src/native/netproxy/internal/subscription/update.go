@@ -52,6 +52,7 @@ type UpdateOptions struct {
 	PersistedBeforeUpdate bool
 	Now                   time.Time
 	snapshot              *catalog.Metadata
+	stage                 string
 }
 
 // Result 是订阅更新对 Shell 暴露的最小结构化结果。
@@ -232,6 +233,13 @@ func isRuntimeSyncError(message string) bool {
 	return strings.HasPrefix(message, RuntimeSyncFailureMessage) || strings.HasPrefix(message, PersistedEffectFailureMessage)
 }
 
+func CancelMessage(requested bool) string {
+	if requested {
+		return "已请求取消订阅更新"
+	}
+	return "当前没有正在更新的订阅任务"
+}
+
 // RequestCancel 仅为仍持有活动更新锁的进程写入取消标记。
 // 空闲任务和残留锁不能污染下一次订阅更新。
 func RequestCancel(root, groupID, progressDir string) (bool, error) {
@@ -353,6 +361,7 @@ func Update(ctx context.Context, options UpdateOptions) (Result, error) {
 	}
 
 	started := options.Now
+	options.stage = "download"
 	progressMessage := "正在下载订阅"
 	if isLocal {
 		progressMessage = "正在读取本地订阅"
@@ -371,7 +380,7 @@ func Update(ctx context.Context, options UpdateOptions) (Result, error) {
 		if progressErr, ok := errors.AsType[*progressWriteError](fetchErr); ok {
 			return updateFailure(ctx, options, metadata, groupDir, started, response, "subscription.progress_write_failed", "订阅状态写入失败", progressErr)
 		}
-		return updateFailure(ctx, options, metadata, groupDir, started, response, "subscription.convert_failed", "订阅下载或转换失败", fetchErr)
+		return updateFailure(ctx, options, metadata, groupDir, started, response, "subscription.convert_failed", "订阅下载失败", fetchErr)
 	}
 	metadata = applyResponseMetadata(metadata, response.Metadata)
 
@@ -379,6 +388,7 @@ func Update(ctx context.Context, options UpdateOptions) (Result, error) {
 		return commitNotModified(ctx, options, groupDir, metaPath, initialSnapshot, response, usedProxy)
 	}
 
+	options.stage = "convert"
 	if err := writeProgress(options.ProgressDir, options.GroupID, "convert", "正在转换订阅节点"); err != nil {
 		return updateFailure(ctx, options, metadata, groupDir, started, response, "subscription.progress_write_failed", "订阅状态写入失败", err)
 	}
@@ -388,7 +398,7 @@ func Update(ctx context.Context, options UpdateOptions) (Result, error) {
 		if cancelled(ctx, options.ProgressDir, options.GroupID) {
 			return updateFailure(ctx, options, metadata, groupDir, started, response, "subscription.cancelled", "订阅更新已取消", parseErr)
 		}
-		return updateFailure(ctx, options, metadata, groupDir, started, response, "subscription.convert_failed", "订阅下载、转换或校验失败", parseErr)
+		return updateFailure(ctx, options, metadata, groupDir, started, response, "subscription.convert_failed", "订阅节点转换失败", parseErr)
 	}
 	filtered, filterErr := provider.Filter(parsed.Document, metadata.Include, metadata.Exclude)
 	if filterErr != nil || len(filtered.Outbounds)+len(filtered.Endpoints) == 0 {
@@ -398,6 +408,7 @@ func Update(ctx context.Context, options UpdateOptions) (Result, error) {
 		return updateFailure(ctx, options, metadata, groupDir, started, response, "provider.empty", "订阅中没有可用节点", filterErr)
 	}
 
+	options.stage = "validate"
 	if err := writeProgress(options.ProgressDir, options.GroupID, "validate", "正在校验节点配置"); err != nil {
 		return updateFailure(ctx, options, metadata, groupDir, started, response, "subscription.progress_write_failed", "订阅状态写入失败", err)
 	}
@@ -429,6 +440,7 @@ func Update(ctx context.Context, options UpdateOptions) (Result, error) {
 	metadata.RuntimeSyncPending = metadata.RuntimeSyncPending || options.RuntimeSyncPending
 	scheduleMetadata(&metadata, options.Now)
 	metadata.UpdatedAt = metadata.LastAttemptAt
+	options.stage = "commit"
 	if err := writeProgress(options.ProgressDir, options.GroupID, "apply", "正在应用订阅更新"); err != nil {
 		return updateFailure(ctx, options, metadata, groupDir, started, response, "subscription.progress_write_failed", "订阅状态写入失败", err)
 	}
@@ -479,6 +491,12 @@ func Update(ctx context.Context, options UpdateOptions) (Result, error) {
 			clearProgress(options.ProgressDir, options.GroupID)
 			return Result{}, err
 		}
+	}
+	if cancelled(ctx, options.ProgressDir, options.GroupID) {
+		releaseGuard()
+		commitReleaseRoot()
+		clearProgress(options.ProgressDir, options.GroupID)
+		return Result{}, &Error{Code: "subscription.cancelled", Message: "订阅更新已取消"}
 	}
 	err = catalog.CommitPairLocked(options.Root, groupDir, providerContent, metadataContent)
 	releaseGuard()
@@ -641,7 +659,7 @@ func updateFailure(ctx context.Context, options UpdateOptions, metadata catalog.
 	releaseRoot, err := catalog.AcquireRoot(ctx, options.Root)
 	if err != nil {
 		clearProgress(options.ProgressDir, options.GroupID)
-		return Result{}, &Error{Code: "subscription.busy", Message: "订阅或 Catalog 正在被其他进程使用", Data: err.Error()}
+		return Result{}, &Error{Code: "subscription.busy", Message: message + "；Catalog 忙，未记录更新结果", Data: map[string]any{"stage": options.stage, "original_code": code, "status_code": response.Metadata.StatusCode, "persisted": options.PersistedBeforeUpdate}}
 	}
 	defer releaseRoot()
 	if err := catalog.RecoverLocked(options.Root); err != nil {
@@ -675,7 +693,7 @@ func updateFailureLocked(options UpdateOptions, metadata catalog.Metadata, group
 	metadata.UpdatedAt = formatTime(now)
 	metadataErr := catalog.SaveMetadataAtomicLocked(filepath.Join(groupDir, "meta.json"), metadata)
 	historyErr := appendHistoryChecked(groupDir, map[string]any{
-		"at": formatTime(now), "ok": false, "code": code, "message": message,
+		"stage": options.stage, "at": formatTime(now), "ok": false, "code": code, "message": message,
 		"duration_seconds": int64(time.Since(started).Seconds()),
 	})
 	combined := errors.Join(cause, metadataErr, historyErr)
@@ -687,12 +705,12 @@ func updateFailureLocked(options UpdateOptions, metadata catalog.Metadata, group
 		failureCode, failureMessage = "subscription.history_write_failed", "订阅历史写入失败"
 	}
 	return Result{}, &Error{Code: failureCode, Message: failureMessage, Data: map[string]any{
-		"cause": errorString(combined), "status_code": response.Metadata.StatusCode, "original_code": code,
+		"stage": options.stage, "cause": errorString(combined), "status_code": response.Metadata.StatusCode, "original_code": code,
 		"persisted": options.PersistedBeforeUpdate,
 	}}
 }
 
-func sameUpdateSnapshot(left, right catalog.Metadata) bool {
+func sameSubscriptionMetadata(left, right catalog.Metadata) bool {
 	return left.Schema == right.Schema &&
 		left.ID == right.ID &&
 		left.Name == right.Name &&
@@ -709,7 +727,11 @@ func sameUpdateSnapshot(left, right catalog.Metadata) bool {
 		left.Exclude == right.Exclude &&
 		left.AllowInsecure == right.AllowInsecure &&
 		left.Timeout == right.Timeout &&
-		left.Revision == right.Revision &&
+		left.Revision == right.Revision
+}
+
+func sameUpdateSnapshot(left, right catalog.Metadata) bool {
+	return sameSubscriptionMetadata(left, right) &&
 		left.ETag == right.ETag &&
 		left.LastModified == right.LastModified
 }

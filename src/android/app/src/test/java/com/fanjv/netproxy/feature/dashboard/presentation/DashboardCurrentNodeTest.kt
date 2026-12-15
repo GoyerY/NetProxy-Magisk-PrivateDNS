@@ -3,6 +3,7 @@ package com.fanjv.netproxy.feature.dashboard.presentation
 import com.fanjv.netproxy.feature.proxy.data.PolicyGroup
 import com.fanjv.netproxy.feature.proxy.data.PolicyMember
 import com.fanjv.netproxy.feature.proxy.data.PolicySnapshot
+import com.fanjv.netproxy.feature.proxy.presentation.PolicyData
 import com.fanjv.netproxy.feature.proxy.presentation.PolicyState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -26,12 +27,12 @@ class DashboardCurrentNodeTest {
 
         assertNull(resolveDashboardCurrentNode(serviceReady = false, policyState = state))
         assertNull(resolveDashboardCurrentNode(serviceReady = true, policyState = null))
-        assertNull(resolveDashboardCurrentNode(serviceReady = true, policyState = state.copy(runtimeConfirmed = false)))
+        assertNull(resolveDashboardCurrentNode(serviceReady = true, policyState = state.copy(data = state.data.copy(runtimeConfirmed = false))))
         assertNull(resolveDashboardCurrentNode(serviceReady = true, policyState = state.copy(stale = true)))
         assertNull(
             resolveDashboardCurrentNode(
                 serviceReady = true,
-                policyState = state.copy(runtime = state.runtime?.copy(live = false)),
+                policyState = state.copy(data = state.data.copy(runtime = state.data.runtime?.copy(live = false))),
             )
         )
     }
@@ -193,9 +194,11 @@ class DashboardCurrentNodeTest {
             coreIdentity = 12345L,
         )
         return PolicyState(
-            configured = configured,
-            runtime = runtime,
-            runtimeConfirmed = true,
+            data = PolicyData(
+                configured = configured,
+                runtime = runtime,
+                runtimeConfirmed = true,
+            ),
         )
     }
 }

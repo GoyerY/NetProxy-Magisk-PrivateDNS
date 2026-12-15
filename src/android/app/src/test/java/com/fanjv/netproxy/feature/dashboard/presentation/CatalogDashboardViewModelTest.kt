@@ -17,10 +17,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -95,24 +98,81 @@ class CatalogDashboardViewModelTest {
                 for (event in events) consume(event)
             }
         }
-        val vm = CatalogDashboardViewModel(ServiceRepository(ModuleApiClient(transport, scope)), 1_000L, scope)
+        val addresses = MutableStateFlow("10.0.0.1")
+        val vm = CatalogDashboardViewModel(ServiceRepository(ModuleApiClient(transport, scope)), 1_000L, scope, addresses)
         try {
             vm.setAvailability(ModuleAvailability(ModuleConnectionState.READY))
             vm.setVisible(true)
             withTimeout(5_000) { vm.state.first { it.isReady && it.serviceStatusKnown } }
             assertTrue(vm.state.value.canToggleService)
 
+            withTimeout(5_000) { vm.state.first { it.internalIp == "10.0.0.1" } }
+            addresses.value = "10.0.0.2"
+            withTimeout(5_000) { vm.state.first { it.internalIp == "10.0.0.2" } }
             events.send(ModuleEvent("status", apiSuccess(snapshot("Rule", "stopped")).content))
             events.send(ModuleEvent("traffic", apiSuccess("""{"available":false}""").content))
             val stopped = withTimeout(5_000) { vm.state.first { it.serviceStatusKnown && it.serviceState == "stopped" } }
             assertFalse(stopped.isReady)
+            assertEquals("10.0.0.2", stopped.internalIp)
+            assertEquals(1, addresses.subscriptionCount.value)
 
             vm.setVisible(false)
+            withTimeout(5_000) { addresses.subscriptionCount.first { it == 0 } }
             assertFalse(vm.state.value.serviceStatusKnown)
             assertFalse(vm.state.value.canToggleService)
         } finally {
             scope.cancel()
         }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun trafficResetCannotReplayStartingAfterConfirmedStart() = runTest {
+        val events = Channel<ModuleEvent>(Channel.UNLIMITED)
+        val start = CompletableDeferred<Unit>()
+        val transport = object : TestApiTransport() {
+            override suspend fun respond(request: ApiTestRequest) = when (request.path) {
+                "/service" -> apiSuccess(if (start.isCompleted) snapshot("Rule", "ready", 42) else snapshot("Rule"))
+                "/service/start" -> {
+                    start.await()
+                    apiSuccess("{}")
+                }
+                else -> error(request.path)
+            }
+
+            override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit) {
+                for (event in events) consume(event)
+            }
+        }
+        val vm = CatalogDashboardViewModel(
+            ServiceRepository(ModuleApiClient(transport, backgroundScope)), 1_000L, backgroundScope
+        )
+        fun send(name: String, data: String) {
+            events.trySend(ModuleEvent(name, apiSuccess(data).content)).getOrThrow()
+            runCurrent()
+        }
+
+        vm.setAvailability(ModuleAvailability(ModuleConnectionState.READY))
+        vm.setVisible(true)
+        vm.state.first { it.canToggleService }
+        send("status", snapshot("Rule"))
+        send("traffic", """{"available":false}""")
+        vm.toggleService()
+        send("status", snapshot("unknown", "starting"))
+        assertTrue(vm.state.value.isStarting)
+        start.complete(Unit)
+        val confirmed = vm.state.first { it.downloadTotal == 42L }
+        assertTrue(confirmed.showRunningCard)
+        assertEquals("Rule", confirmed.outboundMode)
+
+        // 核心切换时，事件流先发送流量失效帧，再发送新状态。
+        send("traffic", """{"available":false}""")
+        assertEquals(confirmed, vm.state.value)
+        send("status", snapshot("Direct", "ready", 45))
+        assertEquals("Direct", vm.state.value.outboundMode)
+        send("status", snapshot("unknown", "ready"))
+        assertEquals("unknown", vm.state.value.outboundMode)
+        send("status", snapshot("unknown", "failed"))
+        assertEquals("failed", vm.state.value.serviceState)
     }
 
     @Test fun powerControlWaitsForKnownServiceStatusAndIgnoresClicksDuringTransitions() = runBlocking {
