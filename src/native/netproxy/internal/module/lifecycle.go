@@ -409,7 +409,7 @@ func CheckService(ctx context.Context, options Options) error {
 		return err
 	}
 	defer release()
-	temporary, err := os.MkdirTemp(filepath.Dir(options.StateFile), "config-check-")
+	temporary, err := paths.New(options.ModuleDir).CheckDir()
 	if err != nil {
 		return fmt.Errorf("创建配置检查目录失败: %w", err)
 	}
@@ -435,6 +435,9 @@ func InitializeHost(ctx context.Context, options Options, reason string) error {
 		return err
 	}
 	defer lock.release()
+	if err := paths.New(options.ModuleDir).CleanTemp(); err != nil {
+		return err
+	}
 	if err := catalog.Recover(ctx, options.CatalogRoot); err != nil {
 		return err
 	}
