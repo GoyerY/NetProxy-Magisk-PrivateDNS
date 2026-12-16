@@ -103,7 +103,7 @@ data/catalog/
 
 ## 出站模式与网络策略
 
-- 出站模式使用主配置与内核生成的原生列表；默认规则的模式值为 `Rule/Proxy/Direct/RuleAllowAds`，配置、CTL 和 API 使用同一名称，不提供旧名别名。客户端翻译已知模式的显示文案，自定义名称原样显示。模式切换保存默认值，当前 Wi-Fi 绕过策略仍可使实际模式为 `Direct`。
+- 出站模式使用主配置与内核生成的原生列表；默认规则的模式值为 `Rule/Proxy/Direct`，配置、CTL 和 API 使用同一名称，不提供旧名别名。客户端翻译已知模式的显示文案，自定义名称原样显示。模式切换保存默认值，当前 Wi-Fi 绕过策略仍可使实际模式为 `Direct`。
 - 出站模式的唯一持久事实源是主配置 `experimental.clash_api.default_mode`；可选列表复用内核 `clashmode.CalculateModeList` 并包含默认模式，使用原生名称，不保留模块字段或固定四模式映射。`service status.outbound_mode` 表示实际模式，`configured_outbound_mode` 表示默认模式，`available_outbound_modes` 表示配置中的模式列表。停止时显示默认模式；运行中 API 不可用时显示 `unknown`。Wi-Fi 策略只修改运行时，不覆盖默认模式。
 - 模式保存与网络策略应用按生命周期锁、配置文件锁顺序串行执行；仅有效入站 DNS 参数变化才原位重载，参数不变时通过 API 切换并回读确认。API 失败不得重载兜底，已保存默认模式保留并返回 `mode.runtime_sync_failed`。Direct 必须先于 DNS 劫持路由；运行时将启用的 eBPF 路径 DNS 设为 off、TUN 设为 disabled，不改保存的偏好。启动/重载冻结同一策略生成入站并校准缓存模式，避免启动后再次重载；已开始的重载有界收尾，不被新网络事件取消。
 - Wi-Fi 策略在 `module.json` 的 `wifi` 对象中分别保存 `enabled` 开关与 `mode=blacklist/whitelist` 模式、独立字符串数组 `blacklist/whitelist` 和 `proxy_on_non_wifi` 开关；界面三态由开关与模式派生，关闭不得清空名单或改写模式。SSID 精确保留空格、大小写和逗号，不读取旧名单字段或将 mode=off 转换为开关。只在策略开启时监听 route/link/address 和 nl80211 事件，按实际出口 station 读取 SSID，不回退到 cmd/dumpsys 文本猜测或定时轮询。未知网络不能当作非 Wi-Fi；开机未知时校准默认模式。只读 `network wifi-list` 经 Go 有界查询已保存名称，不返回密码，不进入遥测，名单落日志与诊断前必须脱敏。
@@ -313,9 +313,9 @@ Go 生命周期控制器只将 `runtime/config.json` 传给核心。该只读文
 
 ### 路由与 DNS
 
-- 路由规则表单保留 proxy/direct/block 本地规则集快捷项；指定策略组的单条件规则保存到原生 route.rules。可识别的默认优先级在全局模式、DNS 接管及本地快捷规则之后、内置站点分流之前，不依赖广告规则集的名字或顺序；其他配置由用户按原生执行顺序明确选择插入位置。位置只对对应读取 revision 有效，冲突后不得沿用旧索引或自动重试。多条件、logical、invert 和其他原生字段保留原样，不维护独立规则数据库。
-- 默认 DNS 引用本地规则集时使用原生 `evaluate` / `match_response`，不能直接按旧式地址过滤引用；否则添加有效 IP 规则会触发内核弃用检查并使正在重载的核心退出。不得使用 `ENABLE_DEPRECATED_*` 绕过。
-- 路由规则按匹配条件分组展示，以配置文档和文档内索引共同定位条目；分组不改变规则执行顺序。打开编辑弹窗时核对列表读取的 revision，避免配置变更后编辑到复用同一索引的其他条目；不能未经原子事务跨文件迁移规则。
+- 路由表单只读写 singbox/config.json：单条件规则写入 route.rules，可选同步纯域名条件到 dns.rules。两个数组共享一次 revision 检查和配置事务。列表分组不改变执行顺序，打开编辑弹窗时核对 revision；冲突后不复用旧位置或自动重试。
+- 默认插入位置在全局模式和 DNS 接管之后、内置站点分流之前。无法推断时由用户选择路由插入位置。保留多条件、logical、invert 和其他原生字段，不维护规则数据库。
+- 默认 DNS 在查询前按域名选服务器，不做响应预查询。与 Route 共享域名优先级；IP、应用、端口和含 IP 的混合规则集只进入 Route，不能用 ENABLE_DEPRECATED_* 绕过核心检查。
 
 ## WebUI
 
