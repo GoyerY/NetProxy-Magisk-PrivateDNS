@@ -148,7 +148,7 @@ func TestSubscriptionPolicyGroupsSyncPreservesSelectionAndCustomGroups(t *testin
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NodeRemove(t.Context(), options, "sub-eix/JP6"); err != nil {
+	if _, err := NodeRemove(t.Context(), options, "sub-eix", "JP6"); err != nil {
 		t.Fatalf("removing JP6 failed: %v", err)
 	}
 	outbounds = readTestOutbounds(t, options)
@@ -229,7 +229,7 @@ func TestSubscriptionPolicyGroupsRenameRemoveAndRespectOptOut(t *testing.T) {
 	}
 
 	// Removing last local node and deleting subscription should succeed cleanly.
-	if _, err := NodeRemove(t.Context(), options, "default/L1"); err != nil {
+	if _, err := NodeRemove(t.Context(), options, "default", "L1"); err != nil {
 		t.Fatalf("removing last local node failed: %v", err)
 	}
 	if err := RemoveSubscription(t.Context(), options, "sub-1"); err != nil {

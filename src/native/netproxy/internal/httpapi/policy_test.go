@@ -52,14 +52,14 @@ func TestPolicyRoutesWhileCoreStopped(t *testing.T) {
 		status               int
 		code                 string
 	}{
-		{http.MethodGet, "?private=true", "", http.StatusBadRequest, "usage.invalid"},
-		{http.MethodGet, "?source=live", "", http.StatusBadRequest, "usage.invalid"},
+		{http.MethodGet, "?private=true", "", http.StatusBadRequest, "api.invalid_request"},
+		{http.MethodGet, "?source=live", "", http.StatusBadRequest, "api.invalid_request"},
 		{http.MethodGet, "?source=config&source=config", "", http.StatusBadRequest, "api.query_invalid"},
 		{http.MethodPost, "/select", `{"group_tag":"Work","member_tag":"direct"}`, http.StatusBadRequest, "policy.invalid"},
 		{http.MethodPost, "/select", `{"group_tag":"Work","member_tag":"missing","core_started_at_millis":0}`, http.StatusNotFound, "policy.member_not_found"},
 		{http.MethodPost, "/select", `{"group_tag":"Work","member_tag":"direct","core_started_at_millis":1}`, http.StatusConflict, "policy.core_changed"},
 		{http.MethodPost, "/delay", `{"group_tag":"Work","core_started_at_millis":1}`, http.StatusConflict, "policy.core_changed"},
-		{http.MethodPost, "/delay", `{"group_tag":"Work","core_started_at_millis":1,"member_tag":"direct"}`, http.StatusBadRequest, "usage.invalid"},
+		{http.MethodPost, "/delay", `{"group_tag":"Work","core_started_at_millis":1,"member_tag":"direct"}`, http.StatusBadRequest, "api.invalid_request"},
 	} {
 		recorder, result := resourceRequest(t, server, test.method, route+test.suffix, test.body)
 		if recorder.Code != test.status || result.Code != test.code {
@@ -266,8 +266,14 @@ func TestPolicyDelayRouteDispatchesPerNodeRealtime(t *testing.T) {
 	}))
 
 	body := fmt.Sprintf(`{"group_tag":"Proxy","core_started_at_millis":%d}`, identity)
-	var ack service.PolicyTarget
-	resourceAssertSuccess(t, server, http.MethodPost, "/api/v1/policy-groups/delay", body, "policy.delay_requested", &ack)
+	assertDelayAccepted := func() {
+		t.Helper()
+		response, result := resourceRequest(t, server, http.MethodPost, "/api/v1/policy-groups/delay", body)
+		if response.Code != http.StatusAccepted || result.Code != "policy.delay_requested" {
+			t.Fatalf("请求 POST /api/v1/policy-groups/delay 失败 %d: %s", response.Code, response.Body.String())
+		}
+	}
+	assertDelayAccepted()
 
 	select {
 	case <-fastDone:
@@ -281,7 +287,7 @@ func TestPolicyDelayRouteDispatchesPerNodeRealtime(t *testing.T) {
 	}
 
 	// Re-triggering delay for the same group should cancel the previous in-flight test.
-	resourceAssertSuccess(t, server, http.MethodPost, "/api/v1/policy-groups/delay", body, "policy.delay_requested", &ack)
+	assertDelayAccepted()
 	select {
 	case <-slowCanceled:
 	case <-time.After(3 * time.Second):

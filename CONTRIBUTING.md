@@ -1,10 +1,16 @@
 # 参与贡献
 
-感谢你为 NetProxy 提交改进。本仓库同时包含模块、原生组件、WebUI 和 Android 管理器，请把修改限制在对应目录，并说明是否改变跨组件契约。
+感谢你为 NetProxy 提交改进。本仓库同时包含模块、原生组件 和 Android 管理器，请把修改限制在对应目录，并说明是否改变跨组件契约。
 
 目录见 [README](README.md) 的「源码结构」。协作与编码约定见 [AGENTS.md](AGENTS.md)；涉及跨组件行为时查阅[架构与契约](ARCHITECTURE.md)的对应章节，Android 内部分层见 [Android 架构](src/android/ARCHITECTURE.md)。
 
-Android 管理器通过模块 HTTPS API 的 `schema=1` JSON 契约访问模块，CLI 是独立维护入口。修改命令字段、错误码或状态语义时，必须同步检查原生组件、Shell、WebUI 和 Android 调用方。
+修改 HTTP 或 SSE 时，同步更新 [OpenAPI](docs/public/openapi.json)、Go 实现和 Android 调用方。仓库根目录运行 `npm ci --prefix docs` 后执行 `node docs/scripts/check-api.mjs --go`，核对路由、请求、响应和事件。
+
+## sing-box 内核
+
+Android arm64 内核的构建参数集中在 [资源清单](.github/resources.json) 的 `singBox`。当前使用 Go 1.27.5、NDK r30（30.0.16248370）、`aarch64-linux-android30-clang` 和 `CGO_ENABLED=1`。标签取自 `buildTags`，已移除 `with_tailscale`。上游 Schema 仍可能列出未编译的功能。
+
+更新工作流按上游标签构建。只变更工具链或标签时，可手动勾选 `rebuild` 重编最新匹配版本。通过 `go version -m src/module/bin/sing-box` 核对 Go、CGO 和标签，通过 NDK 的 `llvm-readelf -n` 核对 Android API 与 NDK 标识。
 
 ## 提交前
 
@@ -20,17 +26,15 @@ Android 管理器通过模块 HTTPS API 的 `schema=1` JSON 契约访问模块�
 
 ```sh
 sh tests/verify.sh quick    # Native、模块 Shell 契约与工作流脚本
-sh tests/verify.sh webui    # WebUI 类型检查、单测与构建
 sh tests/verify.sh android  # Android 单测（含编辑器）、Lint、Debug 与 DEX 构建
 sh tests/verify.sh docs     # 文档内容检查、单测与构建
 sh tests/verify.sh full     # 发布前全量验证
 ```
 
-可组合多个范围，例如 `sh tests/verify.sh webui docs`。各范围的具体命令以 [verify.sh](tests/verify.sh) 和 [ci_verify.sh](tests/ci_verify.sh) 为准。
+可组合多个范围，例如 `sh tests/verify.sh quick docs`。各范围的具体命令以 [verify.sh](tests/verify.sh) 和 [ci_verify.sh](tests/ci_verify.sh) 为准。
 
 Host CLI 测试同时用 `NETPROXY_MODULE_DIR` 与 `NETPROXY_DEV_ROOT` 隔离持久目录和瞬态状态，避免写入系统 `/dev/netproxy` 或共享其他测试的服务锁；未设置后者时设备状态目录仍固定为 `/dev/netproxy`。
 
-WebUI 构建会检查页面引用的脚本、样式和角色素材是否完整。只提交源码，模块页面由 CI 构建并打包。
 
 GitHub Pull Request 会运行同一套无密钥验证。来自 Fork 的代码不会读取签名、发布或 Telegram Secrets，也不会生成 Nightly 包；合入 `main` 后才由现有 CI 构建签名管理器和模块包。
 

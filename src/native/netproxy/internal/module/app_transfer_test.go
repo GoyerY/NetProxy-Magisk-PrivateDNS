@@ -32,7 +32,7 @@ func TestSubscriptionPathsPassTransferContext(t *testing.T) {
 			options := newTestOptions(t.TempDir())
 			writeCatalogNativeConfig(t, options)
 			options.TransferContext = transferContext
-			if workerOptions(options).TransferContext != transferContext {
+			if WorkerOptions(options).TransferContext != transferContext {
 				t.Fatal("Worker 构造丢失 TransferContext")
 			}
 			groupID := "transfer-fixture"
@@ -82,7 +82,7 @@ func TestSubscriptionPathsPassTransferContext(t *testing.T) {
 			select {
 			case result := <-finished:
 				var structured *subscription.Error
-				if !errors.As(result.err, &structured) || structured.Code != "subscription.cancelled" {
+				if !errors.As(result.err, &structured) || structured.Code != "subscription.canceled" {
 					t.Fatalf("生命周期取消未传递到下载: %v", result.err)
 				}
 				persisted := operation == "create" || operation == "edit"

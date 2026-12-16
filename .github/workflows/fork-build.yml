@@ -38,23 +38,15 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: src/webui/package-lock.json
 
-      - name: Verify and build netproxyctl
+      - name: Verify and build netproxyd
         env:
           NETPROXY_CI_BUILD_DIR: ${{ runner.temp }}/netproxy-build
           NETPROXY_TELEMETRY_REQUIRED: '0'
         run: |
           set -euo pipefail
           sh tests/ci_verify.sh
-          install -m 0755 "$NETPROXY_CI_BUILD_DIR/netproxyctl-android" src/module/bin/netproxyctl
-
-      - name: Build WebUI
-        working-directory: src/webui
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
+          install -m 0755 "$NETPROXY_CI_BUILD_DIR/netproxyd-android" src/module/bin/netproxyd
 
       - name: Compute metadata
         id: meta
@@ -226,7 +218,7 @@ jobs:
           set -euo pipefail
           sh .github/scripts/complete-module.sh "$MODULE_NAME" manager/NetProxy.apk manager/classes.dex
           7z l -slt "$MODULE_NAME" > "$RUNNER_TEMP/listing.txt"
-          for required in "Path = module.prop" "Path = customize.sh" "Path = NetProxy.apk" "Path = bin/netproxyctl" "Path = bin/sing-box" "Path = bin/android-platform.dex" "Path = META-INF/com/google/android/update-binary"; do
+          for required in "Path = module.prop" "Path = customize.sh" "Path = NetProxy.apk" "Path = bin/netproxyd" "Path = bin/sing-box" "Path = bin/android-platform.dex" "Path = META-INF/com/google/android/update-binary"; do
             grep -Fqx "$required" "$RUNNER_TEMP/listing.txt" || {
               printf 'Missing required archive entry: %s\n' "$required" >&2
               exit 1
