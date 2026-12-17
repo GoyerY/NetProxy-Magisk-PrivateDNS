@@ -25,7 +25,9 @@ func Probe(ctx context.Context, config apiconfig.Config) (map[string]any, error)
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("Authorization", "Bearer "+config.Secret)
+	if config.Secret != "" {
+		request.Header.Set("Authorization", "Bearer "+config.Secret)
+	}
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
 	response, err := client.Do(request)
@@ -82,8 +84,8 @@ func (s *Server) exportDiagnostics(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r.Context(), busy())
 		return
 	}
-	directory := paths.New(s.options.ModuleDir).APITempDir()
-	if err := os.MkdirAll(directory, 0o700); err != nil {
+	directory, err := paths.New(s.options.ModuleDir).EnsureTemp()
+	if err != nil {
 		s.fail(w, r.Context(), err)
 		return
 	}

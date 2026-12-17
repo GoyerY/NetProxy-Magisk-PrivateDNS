@@ -18,6 +18,7 @@ import (
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/paths"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/provider"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/service"
+	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/serviceapi"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/subscription"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/telemetry"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/worker"
@@ -38,8 +39,7 @@ type Options struct {
 	StateFile          string
 	ProgressDir        string
 	LogDir             string
-	ServiceAddress     string
-	ServiceSecret      string
+	ServiceAPI         *serviceapi.Runtime
 	WorkerPIDFile      string
 	WorkerLogFile      string
 	WiFiStateFile      string
@@ -66,8 +66,7 @@ func NewOptions(moduleDir string) Options {
 		StateFile:      layout.ServiceState(),
 		ProgressDir:    layout.ProgressDir(),
 		LogDir:         layout.Logs(),
-		ServiceAddress: "127.0.0.1:9090",
-		ServiceSecret:  "singbox",
+		ServiceAPI:     &serviceapi.Runtime{Config: paths.RuntimeConfig(layout.Runtime())},
 		WorkerPIDFile:  layout.WorkerPID(),
 		WorkerLogFile:  layout.ServiceLog(),
 		WiFiStateFile:  layout.WiFiState(),
@@ -312,7 +311,7 @@ func SyncCatalog(ctx context.Context, options Options, groupID string, structure
 }
 
 func (options Options) validate() error {
-	for name, value := range map[string]string{"模块配置": options.ModuleConfig, "Catalog": options.CatalogRoot, "入站配置": options.InboundConfig} {
+	for name, value := range map[string]string{"模块目录": options.ModuleDir, "模块配置": options.ModuleConfig, "Catalog": options.CatalogRoot, "入站配置": options.InboundConfig} {
 		if strings.TrimSpace(value) == "" {
 			return fmt.Errorf("%s路径不能为空", name)
 		}

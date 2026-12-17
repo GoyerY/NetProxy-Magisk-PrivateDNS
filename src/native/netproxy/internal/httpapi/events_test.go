@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/serviceapi/apitest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -273,7 +274,7 @@ func TestFeedDoesNotRefreshOnEveryFailedCalibration(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer api.Close()
-	options.ServiceAddress = api.URL
+	options.ServiceAPI = apitest.Runtime(t, api.URL)
 	if err := moduleapp.WriteServiceState(options.StateFile, "ready", int64(pid), 1, 1, "", moduleapp.ServiceIdentity{Backend: "tun", StartedAtMillis: 2000}); err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +329,7 @@ func TestCoreGroupsFixedWindowPublishesLatestWithoutRPC(t *testing.T) {
 				w.WriteHeader(http.StatusInternalServerError)
 			}))
 			defer api.Close()
-			f.h.server.options.ServiceAddress = api.URL
+			f.h.server.options.ServiceAPI = apitest.Runtime(t, api.URL)
 			send := func(selected string) {
 				groups := []serviceapi.Group{{Tag: "Proxy", Selected: selected}}
 				if f.consume(coreEvent{generation: f.generation, groups: &groups}) {
@@ -478,7 +479,7 @@ func TestCoreModeEventsUpdateStatusWithoutGroupsOrRPC(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer api.Close()
-	f.h.server.options.ServiceAddress = api.URL
+	f.h.server.options.ServiceAPI = apitest.Runtime(t, api.URL)
 	for _, mode := range []string{"Direct", "Proxy", ""} {
 		if f.consume(coreEvent{generation: f.generation, mode: &mode}) {
 			t.Fatal("模式变更触发了整个 status 读取")
@@ -669,7 +670,6 @@ func TestFileEventsOnlyRefreshAffectedTopics(t *testing.T) {
 		{filepath.Join(options.CatalogRoot, "default"), fsnotify.Remove, topicGroups | topicSubscriptions},
 		{filepath.Join(options.CatalogRoot, "default", "provider.json"), fsnotify.Write, topicGroups | topicSubscriptions},
 		{filepath.Join(options.CatalogRoot, "default", "meta.json"), fsnotify.Write, topicGroups | topicSubscriptions},
-		{filepath.Join(options.CatalogRoot, "default", "history.jsonl"), fsnotify.Write, 0},
 		{filepath.Join(options.CatalogRoot, "staging", "provider.json"), fsnotify.Write, 0},
 		{filepath.Join(options.ProgressDir, "subscription-test.progress.json"), fsnotify.Write, topicSubscriptions},
 		{options.ModuleConfig + ".lock", fsnotify.Create, 0},

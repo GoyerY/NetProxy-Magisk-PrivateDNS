@@ -28,6 +28,10 @@ service.sh → bin/netproxyd → 初始化、调度与 HTTP 监听
 | 节点与订阅 | `src/module/data/catalog/<group-id>/` | `meta.json` + `provider.json` |
 | sing-box 静态配置 | `src/module/config/singbox/config.json` | 单一主配置，支持整份或按顶层字段编辑 |
 | sing-box 运行时配置 | `src/module/runtime/` | config.json；可重建，不由客户端编辑或安装保留 |
+| 配置恢复 | `src/module/data/transactions/config/` | journal 和回滚快照；恢复完成前禁止保留式升级，不能按缓存清理 |
+| 内核状态 | `src/module/data/singbox/cache.db` | sing-box 管理，保留配置升级时保留，不属于可清理缓存 |
+| 可重建缓存 | `src/module/cache/android-icons/` | Android 应用图标，不随升级复制 |
+| 私有工作区 | `src/module/tmp/` | 校验、诊断及安装使用各自随机名称，任务结束立即清理，不随升级复制 |
 | 服务状态 | `/dev/netproxy/service.json` | 本次启动周期的状态快照；缺失时按 stopped 处理 |
 | 实时核心状态 | Service API / Clash API | 连接、流量、测速和实际选择 |
 
@@ -50,7 +54,9 @@ Android 不建立另一份节点数据库，也不直接修改这些文件。核
 ## Go 宿主
 
 - 允许且仅允许一个长期 Go 后台宿主，复用 Worker 进程身份。HTTP 管理服务、订阅调度、Android 网络监听和设备统计并列运行；调度配置错误不得关闭管理接口。PID 所有权覆盖 HTTP 事务收尾，不能在调度退出时提前释放。HTTP 不执行 CLI 或 Shell，不新增第二个守护进程或代理核心。
-- Android Worker 进入长期运行前必须切换到稳定的 `/` 工作目录并清除继承的 `TMPDIR`，使用 Android 原生临时目录；安装器临时目录删除后会使 ART 初始化 `user.dir` 原生崩溃，或使配置校验报 `stat /dev/tmp`。不能仅修复单个 Java 调用或配置保存入口。
+- Android 宿主使用稳定的 `/` 工作目录；入口将 `TMPDIR` 指向模块私有 `tmp/`，ART 同步设置 `java.io.tmpdir`。sing-box 仍按静态配置目录解析相对路径，校验候选配置时使用隔离副本。停止命令不依赖工作区可写。
+- 只有宿主持有 PID 和生命周期锁、开放 HTTP 前才能回收遗留的 `check-*`、`diagnostics-*`。安装器使用暂存模块的 `tmp/install-*`，切换目录前释放。原子写入在目标同目录创建临时文件；不要将事务、锁、安装备份移入可清理工作区。
+- 不迁移旧事务。升级前须在原版本完成所有事务恢复，不可带未完成的 journal 直接替换模块。
 - Worker 关停只取消 HTTP 订阅的网络下载阶段；下载完成后的持久事务继续按原有有界上下文收尾，不能以缩短关停时间为由中断提交。Android Worker 默认使用 64 MiB 的 Go 软内存目标，显式 GOMEMLIMIT 优先；目标不包含文件映射或 Java 子进程，不在请求后强制 GC。
 - 设备统计只从 管理 API与真实核心启动采集 `module_active`、`service_start_result`，不增加 Android SDK。Worker 以 Root 查询用户 0 的 `ANDROID_ID`，用固定 NetProxy 命名空间的 SHA-256 派生设备身份，每个 Worker 成功读取后只缓存在内存；读取失败不得回退随机身份。CLI 不查询设备标识，`data/telemetry/state.json` 只保存每日去重和有界队列，不进入编辑器、日志或诊断包；原始标识不得落盘或上传，Token 只由构建注入。损坏状态不得静默覆盖，系统查询和网络请求不得持有状态锁，上传不得阻塞业务命令。停服入口不得为统计重新启动 Worker，以免停服操作产生后台启动副作用。
 - Native JSON 编解码统一使用 Go 标准库 `encoding/json/v2` 与 `encoding/json/jsontext`，依赖严格字段匹配、重复键拒绝和 UTF-8 校验；持久文件与 `schema=1` 输出必须显式传入 `json.Deterministic(true)`，不要回退到 v1 或设置 `GOEXPERIMENT=nojsonv2`。
@@ -70,8 +76,7 @@ data/catalog/
 │   └── provider.json
 ├── <group-id>/
 │   ├── meta.json
-│   ├── provider.json
-│   └── history.jsonl
+│   └── provider.json
 └── staging/
 ```
 
@@ -79,7 +84,6 @@ data/catalog/
 - URL 订阅使用稳定的随机分组 ID；显示名称保存在 `meta.json`。
 - `provider.json` 是标准 sing-box Provider 文档，也是节点内容事实源。
 - 本地与订阅节点都可直接编辑、导出和删除；订阅再次更新时会按远端内容重新生成该组 Provider。
-- `history.jsonl` 只记录脱敏后的更新结果，默认保留最近 20 条。
 - `staging/` 用于锁、下载、转换和校验的临时事务。进程崩溃后可清理，业务代码不得依赖其中内容恢复节点状态。
 
 订阅名称留空时创建前使用 URL 主机名，没有主机名时使用「订阅」。响应头中的标题和文件名只作为元数据保存，不改资源名称。
@@ -119,7 +123,6 @@ data/catalog/
 -> Provider 校验
 -> 原子替换 Provider 与元数据
 -> 通知运行中的 Local Provider
--> 写入脱敏历史
 ```
 
 下载、转换和校验阶段可以取消，原子提交阶段不可取消。任何失败都保留上一版有效 Provider 和当前选择。核心 ready 时可按设置经本地代理下载；核心停止或代理下载失败时，`auto` 策略允许直连重试。
@@ -211,7 +214,7 @@ Go 生命周期控制器只将 `runtime/config.json` 传给核心。该只读文
 - Google 联网兼容在冷启动或成功热激活后执行一次，不依赖代理自启或管理器。热激活只在新目录切换并释放安装锁后从后台调用，失败不影响安装，不在回滚、代理启停或重载时执行。红魔等只按完整规格删除 `zte_fw_gms` 精确 UID 规则；ColorOS 16 和 17 只处理已确认的厂商 BPF 程序绑定表、系统标记的自动限制和目标应用独占 UID。保留手动策略、不清空链表、不改共享规则或 DNS。
 - 模块包必须包含 `NetProxy.apk`，由独立 Android 任务通过共享 Action 从当前源码构建，并使用 GitHub Secrets 中的固定密钥签名；不得提交签名材料或手工维护该生成物。安装器不检查已安装版本，两处安装选择共用音量加循环、音量减确认；10 秒无操作默认执行 `pm install -r`，操作后 20 秒未确认取消安装；APK 安装失败不卸载应用或清除数据，也不阻塞模块安装。
 
-安装只处理当前数据布局，不读取、转换或清理旧版配置。保留现有数据包含整个用户配置目录（包括核心持久状态）、Catalog 与日志，但 `config/singbox/rules/remote` 始终使用本次安装包的内置规则；仅保留节点与订阅包含 Catalog 与日志；全新安装使用包内默认内容。保留模式要求对应数据完整，不能因缺失而静默回退默认配置。热切换前重新复制最新数据，不复制 Catalog staging 或可重建的运行时文件。
+安装只处理当前数据布局，不读取、转换或清理旧版配置。保留现有数据包含整个用户配置目录（包括核心持久状态）、Catalog 与日志，但 `config/singbox/rules/remote` 由新包覆盖同名规则，保留旧配置可能引用的其他离线文件；仅保留节点与订阅包含 Catalog 与日志；全新安装使用包内默认内容。保留模式要求对应数据完整，不能因缺失而静默回退默认配置。热切换前重新复制最新数据，不复制 Catalog staging 或可重建的运行时文件。
 
 保留全数据缺少当前 `config/module.json` 或 `config/singbox/inbound.json` 时明确失败；旧格式用户只能选择仅保留节点或全新安装，不检查版本、不读取或转换旧格式。快照锁固定顺序为生命周期、inbound、module、sing-box 主配置，再按既有统计和 Catalog 锁执行；目录切换保留 `config/singbox/inbound.json.lock`、`config/module.json.lock`、主配置与 Catalog 锁 inode。
 
@@ -241,7 +244,7 @@ Go 生命周期控制器只将 `runtime/config.json` 传给核心。该只读文
 
 ### 模块 HTTP 与 SSE
 
-- `config/api.json` 保存 listen、随机 256 bit secret 和 allow_origins（权限 0600）。默认 HTTP 127.0.0.1:9091；0.0.0.0 显式开放私网 IPv4。校验实际 Host、精确 Origin 与 Bearer，禁止通配 CORS 和 URL 凭据。Android 通过固定签名私有 Provider 接收凭据；禁止凭据进入日志、诊断或遥测。HTTP 不认证服务端，不能抵御端口冒用或窃听。
+- `config/api.json` 保存 listen、secret 和 allow_origins（权限 0600）。默认 HTTP 127.0.0.1:9090，默认密钥 `NETPROXY`，默认允许任意来源，监听与跨域配置独立于密钥；0.0.0.0 显式开放私网 IPv4。校验实际 Host 和来源规则；允许单通配符，显式空密钥关闭 Bearer 校验，禁止 URL 凭据。Android 通过固定签名私有 Provider 接收凭据；禁止凭据进入日志、诊断或遥测。HTTP 不认证服务端，不能抵御端口冒用或窃听。
 - 公开接口以 [OpenAPI 3.1](docs/public/openapi.json) 为准。JSON 响应固定返回 `schema=1`、`ok`、`code`、`message`、`data`，二进制下载和 SSE 独立编码。配置保存校验 revision。客户端断线不取消已接受写入；服务关闭停止准入，并等待有界事务收尾。上传与下载仅使用服务端私有临时文件或内容接口，不接受设备路径。SSE 只在有订阅者时共享核心流，先发完整快照；旧核心启动身份的帧必须丢弃，慢客户端不得无限缓存。
 - HTTP 的 `HEAD` 不进入领域函数或 SSE。节点添加、编辑与导入直接传内容，复用领域事务，不落临时输入文件。SSE 文件事件按相关主题合并刷新，溢出必须重新校准快照；监听失效必须断开，不能保持连接却静默漏报。
 - HTTP 请求体统一上限 4 MiB，超限返回 `api.body_too_large` 与 413；API 监听失败或意外退出按 1–30 秒退避恢复，不需要重启核心。
@@ -252,14 +255,14 @@ Go 生命周期控制器只将 `runtime/config.json` 传给核心。该只读文
 
 ### 核心接口
 
-- Service API 与 Clash API 的固定监听和密钥位于 `config/singbox/config.json` 的 `services` 与 `experimental.clash_api`。不要重新引入运行时随机 bootstrap。
+- Service API 与 Clash API 的监听地址和密钥分别由 `config/singbox/config.json` 的 `services` 与 `experimental.clash_api` 定义。守护进程从运行配置解析 Service API，重载时仅在确认新核心身份后切换端点。
 
 当前控制入口是稳定产品契约：
 
 | 接口 | 本机客户端地址 | 用途 |
 |---|---|---|
-| Service API | `127.0.0.1:9090` | 核心状态、流量、节点组、选择和测速 |
-| Clash API | `127.0.0.1:9999` | 第三方 Clash 客户端 |
+| Service API | `127.0.0.1:9091` | 核心状态、流量、节点组、选择和测速 |
+| Clash API | `127.0.0.1:9092` | 第三方 Clash 客户端 |
 
 静态配置默认只监听 `127.0.0.1`，本机客户端统一通过 loopback 访问；配置文件使用固定密钥 `singbox`。需要 LAN 控制时必须显式修改监听范围并同步评估鉴权和网络安全影响，不能只改一端。
 

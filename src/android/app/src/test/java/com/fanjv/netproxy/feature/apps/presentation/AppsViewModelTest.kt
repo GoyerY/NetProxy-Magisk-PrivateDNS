@@ -260,6 +260,57 @@ class AppsViewModelTest {
         assertFalse(transport.config.enabled)
     }
 
+    @Test fun clipboardKeepsUserIdsAndNeverExpandsBareNamesToClones() {
+        val apps = AppsUiState(masterAppList = listOf(
+            AppInfoModel("org.example", "Primary"), AppInfoModel("org.example", "Clone", "10")
+        ))
+        assertEquals(setOf("0:org.example"), apps.clipboardSelection("org.example\norg.example\nunknown"))
+        assertEquals(setOf("10:org.example"), apps.clipboardSelection("10:org.example\n20:org.example"))
+        assertTrue(apps.clipboardSelection("not installed").isEmpty())
+    }
+
+    @Test fun smartSelectionUpdatesBothListsAndPreservesHiddenApps() {
+        val apps = AppsUiState(allApps = listOf(
+            AppInfoModel("com.tencent.mm", "A", "10"), AppInfoModel("com.google.android.youtube", "B")
+        ), proxyApps = setOf("0:hidden", "10:com.tencent.mm"), bypassApps = setOf("0:com.google.android.youtube"))
+        val selection = apps.smartSelection(mapOf("10:com.tencent.mm" to true,
+            "0:com.google.android.youtube" to false, "0:hidden" to true))
+        assertEquals(setOf("10:com.tencent.mm"), selection.bypass)
+        assertEquals(setOf("0:hidden", "0:com.google.android.youtube"), selection.proxy)
+    }
+
+    @Test fun batchSelectionWhileOffUpdatesOnlyTheActiveList() = runBlocking {
+        for (mode in listOf("blacklist", "whitelist")) {
+            val transport = Transport()
+            val original = transport.config.copy(enabled = false, mode = mode,
+                proxyApps = listOf("0:alpha.example"), bypassApps = listOf("0:beta.example"))
+            transport.config = original
+            val vm = model(this, transport)
+            vm.load(); vm.loaded()
+            val ids = listOf("10:alpha.example")
+            vm.replaceSelection(ids.toSet())
+            assertTrue(vm.flushPolicy())
+            assertEquals(if (mode == "blacklist") original.copy(bypassApps = ids)
+                else original.copy(proxyApps = ids), transport.config)
+        }
+    }
+
+    @Test fun changingModeWhileOffDoesNotEnableOrModifyLists() = runBlocking {
+        val transport = Transport()
+        val original = transport.config.copy(enabled = false, proxyApps = listOf("0:alpha.example"),
+            bypassApps = listOf("0:beta.example"))
+        transport.config = original
+        val vm = model(this, transport)
+        vm.load(); vm.loaded()
+        vm.setProxySettings(false, "blacklist")
+        vm.toggle("0:alpha.example")
+        assertTrue(vm.flushPolicy())
+        assertEquals(original.copy(mode = "blacklist"), transport.config)
+        vm.setProxySettings(true)
+        assertTrue(vm.state.value.appProxyEnabled)
+        assertEquals("blacklist", vm.state.value.appProxyMode)
+    }
+
     @Test fun returningToOriginalPolicyDoesNotWrite() = runBlocking {
         val transport = Transport()
         val vm = model(this, transport)
@@ -512,8 +563,8 @@ class AppsViewModelTest {
         assertSame(state.allApps, state.copy(appSelectedFirst = false).orderedApps())
         assertSame(state.searchResults, state.copy(appSelectedFirst = false).orderedApps(state.searchResults))
         val disabled = state.copy(appProxyEnabled = false)
-        assertSame(state.allApps, disabled.orderedApps())
-        assertSame(state.searchResults, disabled.orderedApps(state.searchResults))
+        assertEquals(state.orderedApps(), disabled.orderedApps())
+        assertEquals(state.orderedApps(), disabled.orderedApps(state.searchResults))
         val reversed = state.copy(allApps = listOf(beta, alpha), searchResults = listOf(beta, alpha), appReverseSort = true)
         assertEquals(listOf(alpha, beta), reversed.orderedApps())
         assertEquals(reversed.orderedApps(), reversed.orderedApps(reversed.searchResults))

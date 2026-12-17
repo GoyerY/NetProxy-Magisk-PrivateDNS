@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -116,7 +115,7 @@ func evaluateNetwork(ctx context.Context, options Options, networkType, ssid str
 	if result.Target == "" {
 		return result, nil
 	}
-	return applyNetworkPolicy(ctx, options, modes, result, running, reloadNetworkConfig)
+	return applyNetworkPolicy(ctx, options, modes, result, running, reloadWithTransaction)
 }
 
 func networkPolicy(module moduleconfig.ModuleConfig, base, networkType, ssid string) NetworkEvaluation {
@@ -212,24 +211,6 @@ func applyNetworkPolicy(ctx context.Context, options Options, modes moduleconfig
 	return applyNetworkMode(ctx, options, modes, result, running)
 }
 
-func reloadNetworkConfig(ctx context.Context, options Options) error {
-	transaction, err := beginConfigApply(options, options.ModuleConfig)
-	if err != nil {
-		return err
-	}
-	transaction.journal.Mode = options.networkEvaluation.RuntimeMode
-	if err := transaction.setPhase("reload_started"); err != nil {
-		return errors.Join(err, transaction.rollback())
-	}
-	if err := reloadAppliedConfig(ctx, options); err != nil {
-		return rollbackConfigApply(options, transaction, err)
-	}
-	if err := transaction.commit(); err != nil {
-		return rollbackConfigApply(options, transaction, err)
-	}
-	return nil
-}
-
 func validateDirectRouting(options Options) error {
 	content, err := os.ReadFile(paths.SingBoxConfig(options.SingBoxDir))
 	if err != nil {
@@ -320,8 +301,7 @@ func networkControlOptions(options Options) service.Options {
 		ProgressDir:    options.ProgressDir,
 		WorkerPIDFile:  options.WorkerPIDFile,
 		SingBoxPath:    options.SingBoxPath,
-		ServiceAddress: options.ServiceAddress,
-		ServiceSecret:  options.ServiceSecret,
+		ServiceAPI:     options.ServiceAPI,
 		RequestTimeout: options.RequestTimeout,
 	}
 }
@@ -349,27 +329,7 @@ func writeWiFiState(path, state string) error {
 	if state != "proxying" && state != "bypassed" {
 		return errors.New("无效的 WiFi 代理状态")
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".wifi-state-")
-	if err != nil {
-		return err
-	}
-	temporaryPath := temporary.Name()
-	defer os.Remove(temporaryPath)
-	if _, err := temporary.WriteString(state + "\n"); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if err := temporary.Chmod(0o600); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if err := temporary.Close(); err != nil {
-		return err
-	}
-	return os.Rename(temporaryPath, path)
+	return writeStateAtomic(path, []byte(state+"\n"))
 }
 
 func clearWiFiState(path string) error {

@@ -105,12 +105,11 @@ data/catalog/
 │   └── provider.json
 ├── <group-id>/
 │   ├── meta.json
-│   ├── provider.json
-│   └── history.jsonl
+│   └── provider.json
 └── staging/
 ```
 
-- `default` 固定表示本地配置组；单节点和本地文件节点追加到这里。
+- `default` 是首次安装预置的本地分组，可删除；单节点和文件可导入指定本地分组。
 - URL 订阅使用稳定的分组 ID，名称保存于 `meta.json`。
 - `provider.json` 是节点内容事实源，使用标准 sing-box Provider 文档。
 - `meta.json` 保存分组类型、名称、节点数、revision、订阅状态和运行时同步状态。
@@ -150,7 +149,6 @@ Go 订阅服务按以下事务执行：
  -> staging
  -> Provider/meta 原子提交
  -> 运行时同步
- -> 脱敏历史
 ```
 
 支持的 HTTP/订阅信息包括：
@@ -289,7 +287,7 @@ Compose -> ViewModel -> Repository -> NetProxyCtlClient -> netproxyctl
 
 - 仪表盘服务、流量、CPU/内存和实际节点状态；
 - 节点分组、Auto/手动选择、测速、编辑、导出和删除；
-- URL 订阅管理、流量和更新历史；单节点和本地文件导入会追加到本地配置；
+- URL 订阅管理、流量和最近更新时间；单节点和本地文件导入会追加到指定本地分组；
 - eBPF 代理设置、分应用策略和多用户/应用分身；
 - sing-box JSON 编辑器、内置 schema、补全和校验；
 - 日志、诊断包、Quick Settings Tile 和文件导入。

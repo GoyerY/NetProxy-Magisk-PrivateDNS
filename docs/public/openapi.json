@@ -3,17 +3,18 @@
   "info": {
     "title": "NetProxy API",
     "version": "1.0.0",
-    "description": "管理宿主 REST 与快照式 SSE。只连接可信设备。写入结果未知时先回读，不自动重发。"
+    "description": "管理宿主 REST 与快照式 SSE。默认使用 Bearer；仅服务端显式设置空密钥时允许匿名访问。只连接可信设备。写入结果未知时先回读，不自动重发。"
   },
   "servers": [
     {
-      "url": "http://127.0.0.1:9091/api/v1"
+      "url": "http://127.0.0.1:9090/api/v1"
     }
   ],
   "security": [
     {
       "bearerAuth": []
-    }
+    },
+    {}
   ],
   "paths": {
     "/info": {
@@ -820,6 +821,50 @@
         }
       }
     },
+    "/catalog/local-groups": {
+      "post": {
+        "tags": ["资源"],
+        "operationId": "createLocalGroup",
+        "summary": "创建本地分组，同名时自动追加序号",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "name": { "type": "string", "minLength": 1 } },
+                "required": ["name"],
+                "additionalProperties": false
+              },
+              "example": { "name": "Office" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "返回新建分组 ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema": { "const": 1 },
+                    "ok": { "const": true },
+                    "code": { "const": "catalog.created" },
+                    "message": { "type": "string" },
+                    "data": { "$ref": "#/components/schemas/GroupID" }
+                  },
+                  "required": ["schema", "ok", "code", "message", "data"]
+                },
+                "example": { "schema": 1, "ok": true, "code": "catalog.created", "message": "本地分组已创建", "data": { "id": "a1" } }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/catalog/groups": {
       "get": {
         "tags": [
@@ -861,8 +906,8 @@
                   "data": [
                     {
                       "id": "default",
-                      "name": "本地配置",
-                      "runtime_tag": "本地配置",
+                      "name": "default",
+                      "runtime_tag": "default",
                       "type": "local",
                       "node_count": 0,
                       "revision": 0,
@@ -999,8 +1044,8 @@
                   "data": {
                     "group": {
                       "id": "default",
-                      "name": "本地配置",
-                      "runtime_tag": "本地配置",
+                      "name": "default",
+                      "runtime_tag": "default",
                       "type": "local",
                       "node_count": 0,
                       "revision": 0,
@@ -1104,8 +1149,8 @@
         "tags": [
           "资源"
         ],
-        "operationId": "removeSubscription",
-        "summary": "删除订阅，存在有效引用时拒绝",
+        "operationId": "removeGroup",
+        "summary": "删除本地分组或订阅，存在有效引用时拒绝",
         "parameters": [
           {
             "name": "id",
@@ -1118,7 +1163,7 @@
         ],
         "responses": {
           "200": {
-            "description": "删除订阅，存在有效引用时拒绝",
+            "description": "删除本地分组或订阅，存在有效引用时拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -1126,7 +1171,7 @@
                   "properties": {
                     "schema": { "const": 1 },
                     "ok": { "const": true },
-                    "code": { "const": "subscription.removed" },
+                    "code": { "enum": ["catalog.removed", "subscription.removed"] },
                     "message": { "type": "string" },
                     "data": { "$ref": "#/components/schemas/GroupID" }
                   },
@@ -1141,8 +1186,8 @@
                 "example": {
                   "schema": 1,
                   "ok": true,
-                  "code": "subscription.removed",
-                  "message": "删除订阅，存在有效引用时拒绝",
+                  "code": "catalog.removed",
+                  "message": "删除本地分组或订阅，存在有效引用时拒绝",
                   "data": {
                     "id": "default"
                   }
@@ -1334,62 +1379,6 @@
         }
       }
     },
-    "/catalog/groups/{id}/history": {
-      "get": {
-        "tags": [
-          "资源"
-        ],
-        "operationId": "getHistory",
-        "summary": "查询更新历史",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "资源 ID",
-            "schema": { "type": "string" },
-            "example": "default"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "查询更新历史",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "schema": { "const": 1 },
-                    "ok": { "const": true },
-                    "code": { "const": "subscription.history" },
-                    "message": { "type": "string" },
-                    "data": {
-                      "type": "array",
-                      "items": { "$ref": "#/components/schemas/History" }
-                    }
-                  },
-                  "required": [
-                    "schema",
-                    "ok",
-                    "code",
-                    "message",
-                    "data"
-                  ]
-                },
-                "example": {
-                  "schema": 1,
-                  "ok": true,
-                  "code": "subscription.history",
-                  "message": "查询更新历史",
-                  "data": []
-                }
-              }
-            }
-          },
-          "default": { "$ref": "#/components/responses/Error" }
-        }
-      }
-    },
     "/catalog/groups/{id}/progress": {
       "get": {
         "tags": [
@@ -1562,11 +1551,11 @@
           "节点"
         ],
         "operationId": "addNode",
-        "summary": "添加本地节点，默认分组为default",
+        "summary": "添加节点到指定本地分组",
         "parameters": [],
         "responses": {
           "201": {
-            "description": "添加本地节点，默认分组为default",
+            "description": "添加节点到指定本地分组",
             "content": {
               "application/json": {
                 "schema": {
@@ -1590,7 +1579,7 @@
                   "schema": 1,
                   "ok": true,
                   "code": "node.added",
-                  "message": "添加本地节点，默认分组为default",
+                  "message": "添加节点到指定本地分组",
                   "data": {
                     "group_id": "default",
                     "node_count": 1,
@@ -1609,6 +1598,7 @@
             "application/json": {
               "schema": { "$ref": "#/components/schemas/AddNode" },
               "example": {
+                "group_id": "default",
                 "content": "socks://127.0.0.1:1080#example"
               }
             }
@@ -1896,11 +1886,11 @@
           "节点"
         ],
         "operationId": "importNodes",
-        "summary": "将文本内容导入默认本地分组",
+        "summary": "导入到指定本地分组",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "将文本内容导入默认本地分组",
+            "description": "导入到指定本地分组",
             "content": {
               "application/json": {
                 "schema": {
@@ -1924,7 +1914,7 @@
                   "schema": 1,
                   "ok": true,
                   "code": "node.imported",
-                  "message": "将文本内容导入默认本地分组",
+                  "message": "导入到指定本地分组",
                   "data": {
                     "group_id": "default",
                     "node_count": 1,
@@ -1941,8 +1931,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/NodeContent" },
+              "schema": { "$ref": "#/components/schemas/AddNode" },
               "example": {
+                "group_id": "default",
                 "content": "socks://127.0.0.1:1080#example"
               }
             }
@@ -2297,7 +2288,9 @@
         ],
         "operationId": "listApps",
         "summary": "查询多用户应用清单及图标键",
-        "parameters": [],
+        "parameters": [
+          { "name": "smart", "in": "query", "description": "按需分析应用包、组件与 DEX", "schema": { "type": "boolean", "default": false }, "example": true }
+        ],
         "responses": {
           "200": {
             "description": "查询多用户应用清单及图标键",
@@ -3626,7 +3619,8 @@
           },
           "group_id": {
             "type": "string",
-            "description": "资源分组 ID"
+            "minLength": 1,
+            "description": "目标本地分组 ID，不是显示名称或 Provider 标签"
           },
           "allow_insecure": {
             "type": "boolean",
@@ -3634,6 +3628,7 @@
           }
         },
         "required": [
+          "group_id",
           "content"
         ],
         "additionalProperties": false
@@ -3742,7 +3737,8 @@
           "system": { "type": "boolean" },
           "version_code": { "type": "integer" },
           "last_update_time": { "type": "integer" },
-          "icon_key": { "type": "string" }
+          "icon_key": { "type": "string" },
+          "domestic": { "type": "boolean", "description": "仅 smart=true 时返回，启发式判断是否为国内应用" }
         },
         "required": [
           "package_name",
@@ -3812,26 +3808,6 @@
           "id",
           "progress"
         ]
-      },
-      "History": {
-        "type": "object",
-        "properties": {
-          "at": { "type": "string" },
-          "ok": { "type": "boolean" },
-          "code": { "type": "string" },
-          "node_count": { "type": "integer" },
-          "revision": {
-            "type": "integer",
-            "description": "修订标识；配置写入须原样传回"
-          },
-          "duration_seconds": { "type": "integer" },
-          "diagnostics": {
-            "type": "array",
-            "items": { "$ref": "#/components/schemas/Diagnostic" }
-          },
-          "message": { "type": "string" }
-        },
-        "required": []
       },
       "Traffic": {
         "type": "object",
@@ -4185,7 +4161,6 @@
       "subscription.commit_failed",
       "subscription.convert_failed",
       "subscription.edit_failed",
-      "subscription.history_write_failed",
       "subscription.metadata_read_failed",
       "subscription.persisted_effect_failed",
       "subscription.progress_write_failed",

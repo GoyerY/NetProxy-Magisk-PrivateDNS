@@ -5,6 +5,8 @@ import com.fanjv.netproxy.core.api.ModuleApiException
 import com.fanjv.netproxy.core.api.ModuleHttpResponse
 import com.fanjv.netproxy.core.api.TestApiTransport
 import com.fanjv.netproxy.core.api.apiSuccess
+import com.fanjv.netproxy.feature.proxy.data.PolicyGroup
+import com.fanjv.netproxy.feature.proxy.data.PolicyMember
 import com.fanjv.netproxy.feature.proxy.data.PolicyGroupDocument
 import com.fanjv.netproxy.feature.proxy.data.PolicyRepository
 import com.fanjv.netproxy.core.config.parsePolicySection
@@ -25,6 +27,79 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PolicyGroupEditorTest {
+    @Test fun localMembersSurviveRepeatedPickerOpensAfterReadFailure() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext.job))
+        var reads = 0
+        val client = ModuleApiClient(TestApiTransport { request ->
+            when {
+                request.path == "/policy-groups" -> {
+                    if (++reads == 1) throw java.io.IOException("offline")
+                    apiSuccess("""{"live":false,"core_started_at_millis":0,"groups":[
+                        {"tag":"Proxy","type":"selector","selectable":true,"items":[{"tag":"Local/HK","type":"vless"}]},
+                        {"tag":"AUTO","type":"urltest","selectable":false,"items":[]}
+                    ]}""")
+                }
+                request.path == "/catalog/groups" -> apiSuccess("[]")
+                request.target == "singbox/outbounds" -> configResponse(source)
+                else -> configResponse("{}")
+            }
+        }, scope)
+        try {
+            val vm = PolicyGroupEditorViewModel(PolicyRepository(client), scope)
+            vm.openEditor("Proxy")
+            withTimeout(5000) { vm.editor.first { it?.groupsError != null } }
+            vm.retryGroups()
+            val state = withTimeout(5000) { vm.editor.first { it?.groups != null } }!!
+            val groups = requireNotNull(state.groups)
+            assertEquals(listOf("Proxy", "AUTO"), groups.map { it.tag })
+            assertTrue("Local/HK" in state.document!!.currentMembers(state.draft!!, groups))
+            vm.retryGroups()
+            assertEquals(2, reads)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun defaultOnlyAddsMembersOutsideTheCurrentSelector() {
+        val items = parsePolicySection(source, "outbounds")
+        val doc = PolicyGroupDocument(items, "r1", "Proxy", listOf("direct", "Proxy", "block"), emptyList())
+        val group = PolicyGroup("Proxy", "selector", true, listOf(
+            PolicyMember("direct", "direct"), PolicyMember("Local/HK", "vless")
+        ))
+        val current = doc.currentMembers(doc.initial, listOf(group))
+        val local = doc.initial.withDefault("Local/HK", current)
+        assertEquals(doc.initial.outbounds, local.outbounds)
+        assertEquals(JsonPrimitive("Local/HK"), parsePolicySection(doc.updated(local), "outbounds")[1]["default"])
+        val other = local.withDefault("Other/HK", current)
+        assertEquals(listOf("direct", "Other/HK"), other.outbounds)
+        assertEquals("Other/HK", other.defaultMember)
+        assertEquals("", other.withDefault("", current).defaultMember)
+        assertFalse("direct" in doc.currentMembers(local.copy(outbounds = emptyList()), listOf(group)))
+    }
+
+    @Test fun groupReferencesRejectIndirectLoopsAndPreserveQualifiedMemberTags() {
+        val items = parsePolicySection("""{"outbounds":[
+            {"tag":"Work","type":"selector","outbounds":["direct"]},
+            {"tag":"A","type":"urltest","outbounds":["Work"]},
+            {"tag":"B","type":"selector","outbounds":"A"},
+            {"tag":"C","type":"socks","detour":"B"},
+            {"tag":"Auto","type":"urltest","providers":["Local"]}
+        ]}""", "outbounds")
+        val doc = PolicyGroupDocument(items, "r1", "Work", items.map { it.text("tag") }, listOf("Local"))
+        assertEquals(setOf("Work", "A", "B", "C"), doc.blockedMembers("Work"))
+        for (type in listOf("selector", "urltest")) {
+            for (tag in doc.blockedMembers("Work")) {
+                assertTrue(runCatching { doc.updated(doc.initial.copy(type = type, outbounds = listOf(tag))) }
+                    .exceptionOrNull() is IllegalArgumentException)
+            }
+            val draft = doc.initial.copy(type = type, outbounds = listOf("Auto", "Local/Asia/01"))
+            val saved = parsePolicySection(doc.updated(draft), "outbounds")
+            assertEquals(JsonArray(draft.outbounds.map(::JsonPrimitive)), saved.first()["outbounds"])
+            assertEquals(items.last(), saved.last())
+            assertFalse("providers" in saved.first())
+        }
+    }
+
     @Test fun deletesOnlyTheConfirmedGroupWithTheCurrentRevision() = runBlocking {
         var writes = 0
         val original = parsePolicySection(source, "outbounds")

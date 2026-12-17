@@ -29,6 +29,35 @@ func resourceSubscriptionFixture(t *testing.T, server *Server, id, source string
 	}
 }
 
+func TestResourcesSubscriptionAutoName(t *testing.T) {
+	server := resourceFixture(t)
+	for _, tc := range []struct{ manual, title, want string }{
+		{"", "Airport", "Airport"}, {"", "Airport", "Airport (2)"},
+		{"", "bad/title", "Office"}, {"Custom", "Airport", "Custom"},
+	} {
+		var calls atomic.Int32
+		source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			title := tc.title
+			if calls.Add(1) > 1 {
+				title = "Changed"
+			}
+			w.Header().Set("Profile-Title", title)
+			w.Header().Set("Content-Disposition", "attachment; filename=Office")
+			_, _ = w.Write([]byte("socks://127.0.0.1:1084#TEST\n"))
+		}))
+		defer source.Close()
+		var added subscription.Result
+		resourceAssertSuccess(t, server, "POST", "/api/v1/catalog/groups", resourceJSON(t, map[string]any{
+			"name": tc.manual, "url": source.URL, "update_via_proxy": "never",
+		}), "subscription.added", &added)
+		resourceAssertSuccess(t, server, "POST", "/api/v1/catalog/groups/"+added.GroupID+"/update", "", "subscription.updated", nil)
+		group, err := catalog.ReadGroupSummary(t.Context(), server.options.CatalogRoot, added.GroupID, "")
+		if err != nil || group.Name != tc.want || group.RuntimeTag != tc.want || calls.Load() != 2 {
+			t.Fatalf("got name %q tag %q, want %q; calls=%d err=%v", group.Name, group.RuntimeTag, tc.want, calls.Load(), err)
+		}
+	}
+}
+
 func TestResourcesSubscriptionNodeSupportsStructuredEdit(t *testing.T) {
 	server := resourceFixture(t)
 	const group, tag = "subscription-test", "Node / 01"
@@ -110,7 +139,6 @@ func TestResourcesSubscriptionSummariesPrivateSettingsAndProgress(t *testing.T) 
 	if string(progress.Progress) != "null" {
 		t.Fatalf("完成后仍展示旧进度: %+v", progress)
 	}
-	resourceAssertSuccess(t, server, "GET", "/api/v1/catalog/groups/subscription-test/history", "", "subscription.history", nil)
 	resourceAssertSuccess(t, server, "POST", "/api/v1/catalog/groups/subscription-test/cancel", "", "subscription.cancel_requested", nil)
 	resourceAssertSuccess(t, server, "DELETE", "/api/v1/catalog/groups/subscription-test", "", "subscription.removed", nil)
 	response, _ = resourceRequest(t, server, "GET", "/api/v1/catalog/groups/subscription-test/settings", "")
@@ -147,11 +175,6 @@ func TestResourcesSubscriptionAddAndUpdatesPreserveDomainResult(t *testing.T) {
 	if calls.Load() != 3 {
 		t.Fatalf("更新重复或遗漏: %d", calls.Load())
 	}
-	var history []jsontext.Value
-	resourceAssertSuccess(t, server, "GET", "/api/v1/catalog/groups/"+added.GroupID+"/history", "", "subscription.history", &history)
-	if len(history) < 3 {
-		t.Fatalf("更新历史未复用: %s", history)
-	}
 	for _, path := range []string{server.options.StateFile, server.options.WorkerPIDFile, server.options.RuntimeDir} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("停止时订阅操作启动了服务或 Worker: %s %v", path, err)
@@ -165,7 +188,7 @@ func TestTUNRejectsConflictingProviderBeforeCommit(t *testing.T) {
 			s := resourceFixture(t)
 			resourceWriteFile(t, paths.SingBoxConfig(s.options.SingBoxDir), `{"outbounds":[{"tag":"direct","type":"direct"}],"route":{"auto_detect_interface":true}}`)
 			const node = `{"outbounds":[{"type":"socks","server":"127.0.0.1","server_port":1081,"tag":"synthetic","routing_mark":42}]}`
-			path, body := "/api/v1/nodes", resourceJSON(t, map[string]string{"content": node})
+			path, body := "/api/v1/nodes", resourceJSON(t, map[string]string{"group_id": "default", "content": node})
 			if id == "sub" {
 				source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(node)) }))
 				defer source.Close()
@@ -282,7 +305,7 @@ func TestResourcesSubscriptionRejectsPathTargetsAndClientRuntimeOptions(t *testi
 		"/api/v1/catalog/groups/subscription-test?private=1",
 		"/api/v1/catalog/groups/%2e%2e/settings",
 		"/api/v1/catalog/groups/a%2fb/settings",
-		"/api/v1/catalog/groups/a%5cb/history",
+		"/api/v1/catalog/groups/a%5cb/settings",
 	} {
 		response, result := resourceRequest(t, server, "GET", path, "")
 		if response.Code != http.StatusBadRequest || result.Code != "api.invalid_request" {
@@ -344,7 +367,7 @@ func TestResourcesEBPFDiagnosticRequiresKnownMode(t *testing.T) {
 func TestResourcesImportSharesBoundedRequestSize(t *testing.T) {
 	server := resourceFixture(t)
 	content := "socks://127.0.0.1:1085#ANONYMOUS_IMPORT"
-	resourceAssertSuccess(t, server, "POST", "/api/v1/nodes/import", resourceJSON(t, map[string]string{"content": content}), "node.imported", nil)
+	resourceAssertSuccess(t, server, "POST", "/api/v1/nodes/import", resourceJSON(t, map[string]string{"group_id": "default", "content": content}), "node.imported", nil)
 	body := resourceJSON(t, map[string]string{"content": strings.Repeat("x", bodyLimit)})
 	for _, path := range []string{"/api/v1/nodes", "/api/v1/nodes/import"} {
 		response, result := resourceRequest(t, server, "POST", path, body)
@@ -377,10 +400,10 @@ func TestSubscriptionValidationUsesUnprocessableStatus(t *testing.T) {
 func TestResourcesNodeContentNeedsNoTemporaryFiles(t *testing.T) {
 	server := resourceFixture(t)
 	content := `{"outbounds":[{"type":"socks","tag":"JSON / Node","server":"127.0.0.1","server_port":1086}]}`
-	resourceAssertSuccess(t, server, "POST", "/api/v1/nodes", resourceJSON(t, map[string]string{"content": content}), "node.added", nil)
+	resourceAssertSuccess(t, server, "POST", "/api/v1/nodes", resourceJSON(t, map[string]string{"group_id": "default", "content": content}), "node.added", nil)
 	resourceAssertSuccess(t, server, "PUT", "/api/v1/nodes?group_id=default&node_tag=JSON%20%2F%20Node", resourceJSON(t, map[string]string{"content": content}), "node.edited", nil)
-	resourceRequest(t, server, "POST", "/api/v1/nodes", `{"content":"/data/adb/private-input.json"}`)
-	if _, err := os.Stat(paths.New(server.options.ModuleDir).APITempDir()); !os.IsNotExist(err) {
+	resourceRequest(t, server, "POST", "/api/v1/nodes", `{"group_id":"default","content":"/data/adb/private-input.json"}`)
+	if _, err := os.Stat(paths.New(server.options.ModuleDir).Temp()); !os.IsNotExist(err) {
 		t.Fatalf("节点内容入口创建了临时目录: %v", err)
 	}
 }

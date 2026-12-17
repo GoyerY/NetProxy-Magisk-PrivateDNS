@@ -24,6 +24,11 @@ internal data class PolicyGroupDraft(
 ) {
     val hasMembers: Boolean get() = outbounds.isNotEmpty() || providers.isNotEmpty() || useAll || addAuto
 
+    fun withDefault(member: String, current: Set<String>): PolicyGroupDraft {
+        val add = member.isNotEmpty() && member != defaultMember && member !in current
+        return copy(defaultMember = member, outbounds = if (add) outbounds + member else outbounds)
+    }
+
     companion object {
         fun from(group: JsonObject) = PolicyGroupDraft(
             tag = group.text("tag"),
@@ -46,6 +51,7 @@ internal data class PolicyGroupDocument(
     val originalTag: String?,
     val memberTags: List<String>,
     val providerChoices: List<String>,
+    val endpoints: List<JsonObject> = emptyList(),
 ) {
     private val index = originalTag?.let { tag ->
         outbounds.indexOfFirst { it.text("tag") == tag }.also { require(it >= 0) }
@@ -62,9 +68,42 @@ internal data class PolicyGroupDocument(
         AUTO_POLICY_TAG !in memberTags && AUTO_POLICY_TAG !in initial.outbounds &&
         outbounds.any { it.text("tag") == "block" && it.text("type") == "block" }
 
+    // 从当前组反向查找所有依赖它的出站；引用其中任意一个都会成环。
+    private val dependents by lazy {
+        buildMap<String, MutableList<String>> {
+            for (item in outbounds + endpoints) {
+                val owner = item.text("tag")
+                for (target in item.names("outbounds") + item.names("detour")) {
+                    getOrPut(target) { mutableListOf() }.add(owner)
+                }
+            }
+        }
+    }
+
+    fun blockedMembers(tag: String): Set<String> = buildSet {
+        val pending = ArrayDeque<String>()
+        pending.add(tag)
+        while (pending.isNotEmpty()) {
+            val current = pending.removeFirst()
+            if (add(current)) pending.addAll(dependents[current].orEmpty())
+        }
+    }
+
+    // 快照中只有动态成员可以补充草稿，不能把已移除的显式出站带回来。
+    fun currentMembers(draft: PolicyGroupDraft, groups: List<PolicyGroup>): Set<String> = buildSet {
+        addAll(draft.outbounds)
+        if (draft.addAuto) add(AUTO_POLICY_TAG)
+        if (draft.useAll == initial.useAll && (draft.useAll || draft.providers == initial.providers) &&
+            draft.include == initial.include && draft.exclude == initial.exclude) {
+            groups.find { it.tag == originalTag }?.items?.forEach {
+                if (it.tag !in initial.outbounds) add(it.tag)
+            }
+        }
+    }
+
     fun updated(draft: PolicyGroupDraft): String {
         val tag = originalTag ?: draft.tag.trim()
-        require(tag.isNotBlank() && draft.hasMembers && tag !in draft.outbounds)
+        require(tag.isNotBlank() && draft.hasMembers && draft.outbounds.none(blockedMembers(tag)::contains))
         require(draft.type in typeChoices)
         require(originalTag == null || draft.tag == originalTag)
         require(index != null || tag !in memberTags)

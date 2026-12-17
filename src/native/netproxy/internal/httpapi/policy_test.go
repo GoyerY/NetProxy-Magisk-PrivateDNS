@@ -17,6 +17,7 @@ import (
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/catalog"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/paths"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/service"
+	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/serviceapi/apitest"
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
@@ -248,7 +249,7 @@ func TestPolicyDelayRouteDispatchesPerNodeRealtime(t *testing.T) {
 		server.delayWG.Wait()
 	}()
 	server.options.SingBoxPath = ""
-	server.options.ServiceAddress = serviceServer.URL
+	server.options.ServiceAPI = apitest.Runtime(t, serviceServer.URL)
 	server.options.RequestTimeout = time.Second
 
 	resourceWriteFile(t, server.options.StateFile, fmt.Sprintf(`{"state":"ready","pid":%d,"core_started_at_millis":%d}`, cmd.Process.Pid, identity))

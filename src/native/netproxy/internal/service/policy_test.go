@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/serviceapi/apitest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -109,7 +110,7 @@ func TestPolicyOperationsDoNotReplayUnconfirmedWrites(t *testing.T) {
 		writeServiceAPIFrame(t, w, payload)
 	}))
 	defer server.Close()
-	options := Options{StateFile: path, ServiceAddress: server.URL, RequestTimeout: time.Second}
+	options := Options{StateFile: path, ServiceAPI: apitest.Runtime(t, server.URL), RequestTimeout: time.Second}
 	target := PolicyTarget{GroupTag: "Custom", CoreStartedAtMillis: identity}
 	if err := RequestPolicyDelay(t.Context(), options, target); err != nil || delays.Load() != 1 {
 		t.Fatalf("expected one accepted async delay request, got %d: %v", delays.Load(), err)
@@ -253,7 +254,7 @@ func TestRunPolicyDelayPlanClashAPIAndFallback(t *testing.T) {
 	defer serviceServer.Close()
 
 	controller := strings.TrimPrefix(clashServer.URL, "http://")
-	options := Options{StateFile: stateFile, ServiceAddress: serviceServer.URL, RequestTimeout: time.Second}
+	options := Options{StateFile: stateFile, ServiceAPI: apitest.Runtime(t, serviceServer.URL), RequestTimeout: time.Second}
 	plan := PolicyDelayPlan{
 		Target:          PolicyTarget{GroupTag: "Proxy", CoreStartedAtMillis: identity},
 		Outbounds:       []string{"E-IX/slow", "E-IX/HK 01", "E-IX/404"},
@@ -305,7 +306,7 @@ func TestRunPolicyDelayPlanClashAPIAndFallback(t *testing.T) {
 	defer serviceFallbackOnly.Close()
 
 	RunPolicyDelayPlan(t.Context(), Options{
-		StateFile: stateFile, ServiceAddress: serviceFallbackOnly.URL, RequestTimeout: time.Second,
+		StateFile: stateFile, ServiceAPI: apitest.Runtime(t, serviceFallbackOnly.URL), RequestTimeout: time.Second,
 	}, PolicyDelayPlan{
 		Target:          PolicyTarget{GroupTag: "Proxy", CoreStartedAtMillis: identity},
 		Outbounds:       []string{"node-1", "node-2"},
@@ -319,7 +320,7 @@ func TestRunPolicyDelayPlanClashAPIAndFallback(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	RunPolicyDelayPlan(ctx, Options{
-		StateFile: stateFile, ServiceAddress: serviceFallbackOnly.URL, RequestTimeout: time.Second,
+		StateFile: stateFile, ServiceAPI: apitest.Runtime(t, serviceFallbackOnly.URL), RequestTimeout: time.Second,
 	}, PolicyDelayPlan{
 		Target:          PolicyTarget{GroupTag: "Proxy", CoreStartedAtMillis: identity + 1},
 		Outbounds:       []string{"node-3"},

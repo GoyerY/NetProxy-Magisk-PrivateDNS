@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.fanjv.netproxy.core.api.ModuleApiException
 import com.fanjv.netproxy.core.ui.UiText
 import com.fanjv.netproxy.core.ui.toUiText
+import com.fanjv.netproxy.feature.proxy.data.PolicyGroup
 import com.fanjv.netproxy.feature.proxy.data.PolicyGroupDocument
 import com.fanjv.netproxy.feature.proxy.data.PolicyGroupDraft
 import com.fanjv.netproxy.feature.proxy.data.PolicyRepository
@@ -33,12 +34,31 @@ internal class PolicyGroupEditorViewModel(
                 val document = repository.openEditor(tag)
                 ensureActive()
                 editState.value = PolicyEditorState(tag, document, document.initial, loading = false)
+                loadGroups()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 ensureActive()
                 editState.value = PolicyEditorState(tag, loading = false, error = error.toUiText())
             }
+        }
+    }
+
+    fun retryGroups() {
+        if (editor.value?.groupsError != null) {
+            editState.update { it?.copy(groupsError = null) }
+            viewModelScope.launch { loadGroups() }
+        }
+    }
+
+    private suspend fun loadGroups() {
+        try {
+            val groups = repository.snapshot().groups
+            editState.update { it?.copy(groups = groups) }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            editState.update { it?.copy(groupsError = error.toUiText()) }
         }
     }
 
@@ -80,13 +100,15 @@ internal data class PolicyEditorState(
     val conflict: Boolean = false,
     val saved: Boolean = false,
     val error: UiText = UiText.Empty,
+    val groups: List<PolicyGroup>? = null,
+    val groupsError: UiText? = null,
 ) {
     val canSave: Boolean get() {
         val value = draft ?: return false
         val base = document ?: return false
         val tag = originalTag ?: value.tag.trim()
         return !loading && !saving && !conflict && !saved && value != base.initial &&
-            tag.isNotEmpty() && value.hasMembers && tag !in value.outbounds &&
+            tag.isNotEmpty() && value.hasMembers && value.outbounds.none(base.blockedMembers(tag)::contains) &&
             value.type in base.typeChoices &&
             (!value.addAuto || (value.type == "selector" && base.canAddAuto)) &&
             (if (originalTag != null) value.tag == originalTag else tag !in base.memberTags)

@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
+	"os"
 	"os/exec"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 type Request struct {
 	Operation  string                `json:"operation"`
 	IconCache  string                `json:"icon_cache,omitempty"`
+	Smart      bool                  `json:"smart,omitempty"`
 	Connection *apiconfig.Connection `json:"connection,omitempty"`
 }
 
@@ -28,7 +30,8 @@ func (client Client) Query(ctx context.Context, request Request) (jsontext.Value
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, "/system/bin/app_process", "-Djava.class.path="+client.DEX, "/system/bin", "com.fanjv.netproxy.platform.Main")
+	command := exec.CommandContext(ctx, "/system/bin/app_process", "-Djava.class.path="+client.DEX,
+		"-Djava.io.tmpdir="+os.Getenv("TMPDIR"), "/system/bin", "com.fanjv.netproxy.platform.Main")
 	command.Stdin = bytes.NewReader(content)
 	command.WaitDelay = time.Second
 	output := limitedBuffer{limit: 8 << 20}

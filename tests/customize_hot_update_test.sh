@@ -65,7 +65,6 @@ write_module() {
   printf '%s\n' "$label-state" > "$target/config/singbox/custom-state/state.json"
   printf '%s\n' "$label-meta" > "$target/data/catalog/default/meta.json"
   printf '%s\n' "$label-provider" > "$target/data/catalog/default/provider.json"
-  printf '%s\n' "$label-history" > "$target/data/catalog/default/history.jsonl"
   printf '%s\n' "$label-log" > "$target/logs/service.log"
   printf '%s\n' "$label-runtime" > "$target/runtime/config.json"
   printf '%s\n' '#!/bin/sh' \
@@ -221,6 +220,8 @@ test_snapshot_modes() (
     mode="$INSTALL_MODE"
     reset_modules
     INSTALL_MODE="$mode"
+    mkdir -p "$LIVE/config/singbox/rules/remote/geosite"
+    printf "%s\n" old-rule > "$LIVE/config/singbox/rules/remote/geosite/github.srs"
     copy_user_data_locked
     if [ "$mode" = fresh ]; then
       assert_value "$STAGE/data/catalog/default/provider.json" package-provider
@@ -228,18 +229,19 @@ test_snapshot_modes() (
     else
       assert_value "$STAGE/data/catalog/default/provider.json" current-provider
       assert_value "$STAGE/data/catalog/subscription/provider.json" subscription-provider
-      assert_value "$STAGE/data/catalog/default/history.jsonl" current-history
       assert_value "$STAGE/logs/service.log" current-log
     fi
     if [ "$mode" = preserve ]; then
       assert_inbound "$STAGE/config/singbox/inbound.json" current
       assert_module "$STAGE/config/module.json" current
       assert_value "$STAGE/config/singbox/config.json" current-config
+      assert_value "$STAGE/config/singbox/rules/remote/geosite/github.srs" old-rule
       assert_value "$STAGE/config/singbox/rules/custom/custom.json" current-local
       assert_value "$STAGE/data/singbox/cache.db" current-cache
       assert_value "$STAGE/config/singbox/custom-state/state.json" current-state
       assert_value "$STAGE/data/telemetry/state.json" current-telemetry-queue
     else
+      [ ! -e "$STAGE/config/singbox/rules/remote/geosite/github.srs" ]
       assert_inbound "$STAGE/config/singbox/inbound.json" package
       assert_module "$STAGE/config/module.json" package
       assert_value "$STAGE/config/singbox/rules/custom/custom.json" package-local
@@ -252,6 +254,14 @@ test_snapshot_modes() (
     [ ! -e "$STAGE/data/catalog/staging/download.tmp" ]
     [ -z "$(find "$STAGE" -name '.install-state.*' -print)" ]
   done
+)
+
+test_remote_rule_symlink() (
+  reset_modules
+  ln -s "$LIVE/config/module.json" "$LIVE/config/singbox/rules/remote/linked.srs"
+  if copy_user_data_locked; then exit 1; fi
+  assert_module "$STAGE/config/module.json" package
+  assert_module "$LIVE/config/module.json" current
 )
 
 test_snapshot_failure() (
@@ -283,7 +293,7 @@ test_missing_current_data() (
   INSTALL_MODE=nodes
   copy_user_data_locked
   assert_value "$STAGE/config/singbox/config.json" package-config
-  mkdir -p "$LIVE/runtime/.config-apply"
+  mkdir -p "$LIVE/data/transactions/config"
   if copy_user_data_locked; then exit 1; fi
 )
 
@@ -470,7 +480,16 @@ test_hot_update() (
       done
       "$@"
     }
+    if [ "$mode" != fresh ]; then
+      mv "$LIVE/data/catalog/default" "$LIVE/data/catalog/work"
+      copy_user_data_locked
+      if validate_stage package; then exit 1; fi
+    fi
     apply_hot_update
+    if [ "$mode" != fresh ]; then
+      [ ! -e "$LIVE/data/catalog/default" ]
+      assert_value "$LIVE/data/catalog/work/provider.json" current-provider
+    fi
     [ ! -e "$STAGE" ] && [ ! -e "$LIVE/update" ]
     assert_value "$LIVE/module.prop" version=package
     grep -Fq '后台热更新已完成' "$LIVE/logs/service.log"
@@ -615,7 +634,7 @@ test_native_catalog_lock() (
     NETPROXY_MODULE_DIR="$LIVE" timeout 1 "$DAEMON" check && return 1
     [ "$?" -eq 124 ]
   }
-  printf '%s\n' '{"outbounds":[{"type":"direct","tag":"direct"}],"route":{"auto_detect_interface":true}}' > "$LIVE/config/singbox/config.json"
+  printf '%s\n' '{"services":[{"type":"api","listen":"127.0.0.1","listen_port":9091,"secret":"test-only"}],"outbounds":[{"type":"direct","tag":"direct"}],"route":{"auto_detect_interface":true}}' > "$LIVE/config/singbox/config.json"
   (
     digest="$(printf '%s\000root' "$LIVE/data/catalog" | sha256sum | cut -c1-16)"
     exec 5>"$LIVE/data/.catalog.netproxy-$digest.lock"
@@ -625,7 +644,6 @@ test_native_catalog_lock() (
   cp "$DAEMON" "$STAGE/bin/netproxyd"
   cp "$NETPROXY_TEST_SINGBOX" "$STAGE/bin/sing-box"
   chmod +x "$STAGE/bin/sing-box"
-  printf '%s\n' '{"outbounds":[{"type":"direct","tag":"direct"}],"route":{"auto_detect_interface":true}}' > "$LIVE/config/singbox/config.json"
   export NETPROXY_DEV_ROOT="$WORKDIR/state"
   with_user_data_locks copy_user_data_locked verify
   cp "$STAGE/config/singbox/config.json" "$WORKDIR/verified.json"
@@ -657,7 +675,7 @@ test_installer_entrypoints() (
   export SCRIPT
 
   run_foreground() {
-    TMPDIR="$WORKDIR" MODPATH="$STAGE" ZIPFILE=fixture \
+    TMPDIR="$WORKDIR/missing-installer-temp" MODPATH="$STAGE" ZIPFILE=fixture \
       sh -c '
         ui_print() { printf "%s\n" "$*"; }
         grep_prop() { sed -n "s/^$1=//p" "$2"; }
@@ -684,6 +702,7 @@ test_installer_entrypoints() (
   run_foreground
   [ ! -e "$LIVE" ]
   [ ! -e "$STAGE/NetProxy.apk" ]
+  [ -z "$(find "$STAGE/tmp" -name 'install-*' -print)" ]
   grep -Fq '管理器安装成功' "$WORKDIR/install-output"
   assert_inbound "$STAGE/config/singbox/inbound.json" package
   [ ! -s "$CALL_LOG" ]
@@ -732,6 +751,7 @@ test_install_choices
 test_key_events
 test_key_output_descriptor
 test_snapshot_modes
+test_remote_rule_symlink
 test_snapshot_failure
 test_snapshot_rename_failure
 test_missing_current_data

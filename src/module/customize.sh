@@ -205,26 +205,30 @@ set_directory_permissions() {
 set_permissions() {
   chown -R 0:0 "$MODPATH" && chcon -R u:object_r:system_file:s0 "$MODPATH" || return 1
   local entry
-  for entry in config data runtime logs; do
+  for entry in config data runtime logs tmp cache; do
     set_directory_permissions "$MODPATH/$entry" 0700 0600 || return 1
   done
   # 不能先把用户配置设为公开可读，再收紧权限；中途失败会暴露凭据。
   find "$MODPATH" \( -path "$MODPATH/config" -o -path "$MODPATH/data" \
-    -o -path "$MODPATH/runtime" -o -path "$MODPATH/logs" \) -prune \
+    -o -path "$MODPATH/runtime" -o -path "$MODPATH/logs" \
+    -o -path "$MODPATH/tmp" -o -path "$MODPATH/cache" \) -prune \
     -o -type d -exec chmod 0755 {} + -o -type f -exec chmod 0644 {} + || return 1
   for entry in $EXECUTABLE_FILES; do
     [ ! -f "$MODPATH/$entry" ] || chmod 0755 "$MODPATH/$entry" || return 1
   done
 }
 
-# 参数: 无。
+# 参数: package 表示尚未覆盖用户数据的原始安装包。
 # 返回: 0=包结构有效，1=缺少当前模块所需文件。
 validate_stage() {
   grep -qx "id=$MODULE_ID" "$MODPATH/module.prop" || return 1
+  [ -d "$MODPATH/data/catalog" ] || return 1
+  if [ "${1:-}" = package ] || [ "$INSTALL_MODE" = fresh ]; then
+    [ -s "$MODPATH/data/catalog/default/meta.json" ] && [ -s "$MODPATH/data/catalog/default/provider.json" ] || return 1
+  fi
   local entry
   for entry in bin/netproxyd bin/sing-box bin/android-platform.dex service.sh \
-    config/module.json config/singbox/inbound.json config/singbox/config.json \
-    data/catalog/default/meta.json data/catalog/default/provider.json; do
+    config/module.json config/singbox/inbound.json config/singbox/config.json; do
     [ -s "$MODPATH/$entry" ] || return 1
   done
 }
@@ -277,7 +281,7 @@ copy_catalog_state() {
     [ "${group##*/}" != staging ] || continue
     [ -f "$group/meta.json" ] && [ -f "$group/provider.json" ] || return 1
     mkdir -p "$target/${group##*/}" || return 1
-    for file in meta.json provider.json history.jsonl; do
+    for file in meta.json provider.json; do
       [ ! -f "$group/$file" ] || cp -p "$group/$file" "$target/${group##*/}/" || return 1
     done
   done
@@ -314,9 +318,9 @@ rollback_snapshot() {
 #######################################
 copy_user_data_locked() {
   [ "$INSTALL_MODE" != fresh ] || return 0
-  local snapshot entries entry failed=false
+  local snapshot entries entry remote links failed=false
   [ -d "$LIVE_DIR/data/catalog" ] || return 1
-  [ ! -e "$LIVE_DIR/runtime/.config-apply" ] || return 1
+  [ ! -e "$LIVE_DIR/data/transactions/config" ] || return 1
   if [ "$INSTALL_MODE" = preserve ]; then
     for entry in $CONFIG_ENTRIES; do
       [ -e "$LIVE_DIR/$entry" ] || return 1
@@ -333,9 +337,12 @@ copy_user_data_locked() {
     else
       cp -a "$LIVE_DIR/$entry" "$snapshot/current/$entry" || { failed=true; break; }
       if [ "$entry" = config ]; then
-        # 用户配置可包含核心持久状态；仅内置远程规则由本次安装包提供。
-        rm -rf "$snapshot/current/config/singbox/rules/remote" \
-          && cp -a "$MODPATH/config/singbox/rules/remote" "$snapshot/current/config/singbox/rules/remote" \
+        # 保留主配置引用的旧版离线规则，同名文件以新包为准；禁止沿链接写入。
+        remote="$snapshot/current/config/singbox/rules/remote"
+        [ ! -L "$snapshot/current/config" ] && [ ! -L "$snapshot/current/config/singbox" ] \
+          && [ ! -L "$snapshot/current/config/singbox/rules" ] && [ ! -L "$remote" ] \
+          && mkdir -p "$remote" && links="$(find "$remote" -type l -print)" && [ -z "$links" ] \
+          && cp -a "$MODPATH/config/singbox/rules/remote/." "$remote/" \
           || { failed=true; break; }
       fi
     fi
@@ -548,15 +555,15 @@ if [ "$BACKGROUND" = true ]; then
   exit 0
 fi
 
-INSTALL_TMP="$(mktemp -d "$TMPDIR/netproxy-install.XXXXXX")" || exit 1
-trap finish_install EXIT
-trap 'exit 1' HUP INT TERM
-
 # Recovery 可以直接写入空的最终目录；升级仍必须使用独立暂存目录。
 [ -d "$MODPATH" ] || exit 1
 if [ "$(cd "$MODPATH" && pwd -P)" = "$LIVE_DIR" ]; then
   [ "${BOOTMODE:-false}" != true ] && ! has_existing_user_data || exit 1
 fi
+[ ! -L "$MODPATH/tmp" ] && mkdir -p "$MODPATH/tmp" && chmod 0700 "$MODPATH/tmp" || exit 1
+INSTALL_TMP="$(mktemp -d "$MODPATH/tmp/install-XXXXXX")" || exit 1
+trap finish_install EXIT
+trap 'exit 1' HUP INT TERM
 unzip -o "$ZIPFILE" module.prop -d "$INSTALL_TMP" >/dev/null 2>&1 || exit 1
 grep -qx "id=$MODULE_ID" "$INSTALL_TMP/module.prop" || exit 1
 print_title "NetProxy - sing-box 透明代理"
@@ -565,7 +572,7 @@ choose_install_mode || exit 1
 print_title "准备安装"
 print_step "解压与校验安装包..."
 unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >/dev/null 2>&1 \
-  && [ -s "$MODPATH/NetProxy.apk" ] && validate_stage && set_permissions \
+  && [ -s "$MODPATH/NetProxy.apk" ] && validate_stage package && set_permissions \
   || { print_error "安装包或权限检查失败"; exit 1; }
 install_bundled_manager || { print_error "管理器安装步骤失败"; exit 1; }
 print_title "安装模块"
@@ -577,6 +584,8 @@ if [ "${BOOTMODE:-false}" = true ]; then
   print_ok "模块配置检查通过"
 fi
 
+finish_install
+INSTALL_TMP=
 if [ "${BOOTMODE:-false}" = true ] && { ! has_existing_user_data || [ -x "$LIVE_DIR/bin/netproxyd" ]; } && schedule_hot_update; then
   print_title "安装完成"
   ui_print "  正在后台应用新版本，无需重启设备"
@@ -586,4 +595,3 @@ else
   print_title "安装完成"
   ui_print "  请重启设备应用新版本"
 fi
-finish_install

@@ -24,6 +24,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import com.fanjv.netproxy.feature.proxy.data.PolicyGroup
+import com.fanjv.netproxy.feature.proxy.data.PolicyGroupDraft
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,6 +77,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 private enum class PolicyPicker(val title: Int) {
     Members(R.string.policy_group_members),
     Providers(R.string.policy_group_providers),
+    Default(R.string.policy_group_default),
 }
 
 @Composable
@@ -214,13 +219,15 @@ internal fun PolicyGroupEditorScreen(
 
                 if (draft.type == "selector") {
                     groupedCardSection("behavior", { stringResource(R.string.policy_group_behavior) }, listOf(CardItem("default") {
-                        val defaults = (listOf("") + draft.outbounds + draft.defaultMember).distinct()
-                        OverlayDropdownPreference(
+                        ArrowPreference(
                             title = stringResource(R.string.policy_group_default),
-                            items = defaults.map { it.ifEmpty { stringResource(R.string.policy_group_default_auto) } },
-                            selectedIndex = defaults.indexOf(draft.defaultMember).coerceAtLeast(0),
+                            summary = draft.defaultMember.ifEmpty { stringResource(R.string.policy_group_default_auto) },
                             enabled = enabled,
-                            onSelectedIndexChange = { index -> change { it.copy(defaultMember = defaults[index]) } },
+                            onClick = {
+                                focus.clearFocus()
+                                viewModel.retryGroups()
+                                picker = PolicyPicker.Default
+                            },
                         )
                     }))
                 } else if (draft.type == "urltest") {
@@ -274,12 +281,36 @@ internal fun PolicyGroupEditorScreen(
 
     if (draft != null && document != null) picker?.let { kind ->
         val members = kind == PolicyPicker.Members
+        val blocked = remember(document, draft.tag) { document.blockedMembers(tag ?: draft.tag.trim()) }
+        if (kind == PolicyPicker.Default) {
+            val groups = state?.groups
+            if (groups == null) {
+                OverlayDialog(show = true, title = stringResource(R.string.policy_group_default),
+                    onDismissRequest = { picker = null }) {
+                    val failure = state?.groupsError
+                    if (failure == null) InfiniteProgressIndicator()
+                    else Text(failure.resolve(), color = colorScheme.error)
+                }
+                return@let
+            }
+            DefaultMemberDialog(
+                currentTag = tag ?: draft.tag.trim(),
+                draft = draft,
+                blocked = blocked,
+                groups = groups,
+                currentMembers = { document.currentMembers(draft, it) },
+                onDismiss = { picker = null },
+                onApply = { updated ->
+                    change { updated }
+                    picker = null
+                },
+            )
+            return@let
+        }
         PolicyChoicesDialog(
             kind = kind,
             selected = if (members) draft.outbounds else draft.providers,
-            choices = if (members) {
-                document.memberTags.filter { it != (tag ?: draft.tag.trim()) }
-            } else document.providerChoices,
+            choices = if (members) document.memberTags.filterNot(blocked::contains) else document.providerChoices,
             onDismiss = { picker = null },
             onApply = { next ->
                 if (members) change { current ->
@@ -353,6 +384,60 @@ private fun PolicyChoicesDialog(
                     stringResource(R.string.common_done), modifier = Modifier.weight(1f),
                     role = DialogActionRole.Primary, onClick = { onApply(checked) },
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DefaultMemberDialog(
+    currentTag: String,
+    draft: PolicyGroupDraft,
+    blocked: Set<String>,
+    groups: List<PolicyGroup>,
+    currentMembers: (List<PolicyGroup>) -> Set<String>,
+    onDismiss: () -> Unit,
+    onApply: (PolicyGroupDraft) -> Unit,
+) {
+    var source by rememberSaveable { mutableStateOf<String?>(null) }
+    var choice by rememberSaveable(source) { mutableStateOf(draft.defaultMember) }
+    val current = remember(groups) { currentMembers(groups) }
+    val others = remember(groups) { groups.filterNot { it.tag == currentTag } }
+    val group = others.find { it.tag == source }
+    val entries = remember(group, current) {
+        val members = group?.items?.map { it.tag } ?: current.toList()
+        (listOf("") + members).distinct().filterNot { it.isNotEmpty() && it in blocked }
+    }
+    val updated = draft.withDefault(choice, current)
+    OverlayDialog(show = true, title = stringResource(R.string.policy_group_default), onDismissRequest = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            OverlayDropdownPreference(
+                title = stringResource(R.string.routing_policy_group),
+                items = listOf(currentTag.ifEmpty { stringResource(R.string.policy_current_group) }) + others.map { it.tag },
+                selectedIndex = others.indexOf(group) + 1,
+                enabled = others.isNotEmpty(),
+                insideMargin = PaddingValues(0.dp),
+                onSelectedIndexChange = { source = others.getOrNull(it - 1)?.tag },
+            )
+            key(group?.tag) {
+                LazyColumn(Modifier.heightIn(max = 360.dp).weight(1f, fill = false), overscrollEffect = null) {
+                    items(entries, key = { it }) { member ->
+                        BasicComponent(
+                            title = member.ifEmpty { stringResource(R.string.policy_group_default_auto) },
+                            insideMargin = PaddingValues(vertical = 12.dp),
+                            onClick = { choice = member },
+                            endActions = {
+                                if (choice == member) Icon(MiuixIcons.Symbol.Ok.toImageVector(), null, tint = colorScheme.primary)
+                            },
+                        )
+                    }
+                }
+            }
+            if (updated.outbounds != draft.outbounds) Text(stringResource(R.string.policy_default_add_member), color = colorScheme.onSurfaceVariantSummary)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AppDialogButton(stringResource(R.string.common_cancel), modifier = Modifier.weight(1f), onClick = onDismiss)
+                AppDialogButton(stringResource(R.string.common_confirm), modifier = Modifier.weight(1f),
+                    role = DialogActionRole.Primary, onClick = { onApply(updated) })
             }
         }
     }

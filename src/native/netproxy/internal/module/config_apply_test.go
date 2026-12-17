@@ -17,6 +17,12 @@ import (
 	moduleconfig "github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/config"
 )
 
+const (
+	testAPIField  = `"services":[{"type":"api","listen":"127.0.0.1","listen_port":12345,"secret":"fixture"}]`
+	oldTestConfig = `{"version":1,"old":true,` + testAPIField + "}\n"
+	newTestConfig = `{"version":1,"new":true,` + testAPIField + "}\n"
+)
+
 var fakeSingBoxBuild struct {
 	sync.Once
 	path string
@@ -122,8 +128,8 @@ func configApplyOptions(t *testing.T) (Options, string, string, map[string]strin
 		t.Fatal(err)
 	}
 	destination := filepath.Join(options.SingBoxDir, "config.json")
-	oldStatic := "{\"version\":1,\"old\":true}\n"
-	newStatic := "{\"version\":1,\"new\":true}\n"
+	oldStatic := oldTestConfig
+	newStatic := newTestConfig
 	if err := os.WriteFile(destination, []byte(oldStatic), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -181,6 +187,28 @@ func assertRuntimeContent(t *testing.T, options Options, expected map[string]str
 	}
 }
 
+func TestCheckWithoutSystemTemp(t *testing.T) {
+	options, _, source, _ := configApplyOptions(t)
+	isolateConfigApplyHooks(t, false)
+	withFakeSingBoxResult(t, false, func() {
+		missing := filepath.Join(options.ModuleDir, "missing")
+		for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+			t.Setenv(key, missing)
+		}
+		for target, path := range map[string]string{"inbound": options.InboundConfig, "singbox/config.json": source} {
+			if _, err := ApplyConfig(t.Context(), options, target, path, true, ""); err != nil {
+				t.Errorf("%s: %v", target, err)
+			}
+		}
+		if err := CheckService(t.Context(), options); err != nil {
+			t.Fatal(err)
+		}
+		if entries, err := os.ReadDir(filepath.Join(options.ModuleDir, "tmp")); err != nil || len(entries) != 0 {
+			t.Fatalf("临时工作区未清理: %v %v", entries, err)
+		}
+	})
+}
+
 func TestApplyConfigValidateOnlyDoesNotModifyRuntime(t *testing.T) {
 	options, destination, source, runtimeContent := configApplyOptions(t)
 	isolateConfigApplyHooks(t, false)
@@ -193,7 +221,7 @@ func TestApplyConfigValidateOnlyDoesNotModifyRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(content) != "{\"version\":1,\"old\":true}\n" {
+	if string(content) != oldTestConfig {
 		t.Fatalf("static config changed during validation: %q", content)
 	}
 	assertRuntimeContent(t, options, runtimeContent)
@@ -211,7 +239,7 @@ func TestLogOutputValidationDoesNotMigrateOrReplaceConfig(t *testing.T) {
 			if _, err := ApplyConfig(t.Context(), options, "singbox/config.json", source, false, ""); err == nil || !strings.Contains(err.Error(), `log.output 必须为 "stderr"`) {
 				t.Fatalf("不支持的日志输出未明确拒绝: %v", err)
 			}
-			if content, err := os.ReadFile(destination); err != nil || string(content) != "{\"version\":1,\"old\":true}\n" {
+			if content, err := os.ReadFile(destination); err != nil || string(content) != oldTestConfig {
 				t.Fatalf("校验失败覆盖了主配置: %q %v", content, err)
 			}
 			assertRuntimeContent(t, options, runtimeContent)
@@ -230,7 +258,7 @@ func TestLogOutputValidationDoesNotMigrateOrReplaceConfig(t *testing.T) {
 		t.Run(log, func(t *testing.T) {
 			options, destination, source, _ := configApplyOptions(t)
 			isolateConfigApplyHooks(t, false)
-			candidate := `{"log":` + log + `}`
+			candidate := `{"log":` + log + `,` + testAPIField + `}`
 			if err := os.WriteFile(source, []byte(candidate), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -267,7 +295,7 @@ func TestApplyConfigSingBoxCheckFailureDoesNotReplaceConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(content) != "{\"version\":1,\"old\":true}\n" {
+	if string(content) != oldTestConfig {
 		t.Fatalf("static config replaced after failed check: %q", content)
 	}
 	assertRuntimeContent(t, options, runtimeContent)
@@ -285,7 +313,7 @@ func TestApplyConfigSavesWhenServiceIsStopped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(content) != "{\"version\":1,\"new\":true}\n" {
+	if string(content) != newTestConfig {
 		t.Fatalf("new static config was not saved: %q", content)
 	}
 	assertRuntimeContent(t, options, runtimeContent)
@@ -314,7 +342,7 @@ func TestApplyConfigReloadSuccessCommitsRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(content) != "{\"version\":1,\"new\":true}\n" {
+	if string(content) != newTestConfig {
 		t.Fatalf("new static config was not committed: %q", content)
 	}
 	newRuntime := map[string]string{}
@@ -349,7 +377,7 @@ func TestApplyConfigReloadFailureRestoresStaticAndRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(content) != "{\"version\":1,\"old\":true}\n" {
+	if string(content) != oldTestConfig {
 		t.Fatalf("static config was not restored: %q", content)
 	}
 	assertRuntimeContent(t, options, runtimeContent)
@@ -385,7 +413,7 @@ func TestApplyConfigCommitFailureRestoresAndReloadsOldRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(content) != "{\"version\":1,\"old\":true}\n" {
+	if string(content) != oldTestConfig {
 		t.Fatalf("static config was not restored after commit failure: %q", content)
 	}
 	assertRuntimeContent(t, options, runtimeContent)
@@ -435,7 +463,7 @@ func TestApplyConfigCommitFailureReportsRollbackErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(content) != "{\"version\":1,\"old\":true}\n" {
+	if string(content) != oldTestConfig {
 		t.Fatalf("static config was not restored after compound rollback failure: %q", content)
 	}
 	assertRuntimeContent(t, options, runtimeContent)
@@ -460,6 +488,10 @@ func TestRecoverConfigApplyBeforeAndAfterRename(t *testing.T) {
 				if err := transaction.setPhase(phase); err != nil {
 					t.Fatal(err)
 				}
+				// 运行产物丢失不应同时丢失事务和旧配置快照。
+				if err := os.RemoveAll(options.RuntimeDir); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if err := recoverConfigApply(context.Background(), options); err != nil {
 				t.Fatalf("recover %s: %v", phase, err)
@@ -468,7 +500,7 @@ func TestRecoverConfigApplyBeforeAndAfterRename(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if string(content) != "{\"version\":1,\"old\":true}\n" {
+			if string(content) != oldTestConfig {
 				t.Fatalf("static config after %s recovery: %q", phase, content)
 			}
 			assertRuntimeContent(t, options, runtimeContent)
@@ -763,7 +795,7 @@ func TestApplyConfigDiskWriteFailureDoesNotReplaceConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(content) != "{\"version\":1,\"old\":true}\n" {
+	if string(content) != oldTestConfig {
 		t.Fatalf("static config replaced after disk write failure: %q", content)
 	}
 	assertRuntimeContent(t, options, runtimeContent)

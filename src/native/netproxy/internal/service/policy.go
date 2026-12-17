@@ -331,7 +331,7 @@ func RunPolicyDelayPlan(ctx context.Context, options Options, plan PolicyDelayPl
 		client := serviceClient
 		if client == nil {
 			var err error
-			client, err = serviceapi.New(options.ServiceAddress, options.ServiceSecret)
+			client, err = options.ServiceAPI.Client()
 			if err == nil {
 				serviceClient = client
 			}

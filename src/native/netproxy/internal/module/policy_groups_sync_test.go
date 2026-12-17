@@ -232,7 +232,7 @@ func TestSubscriptionPolicyGroupsRenameRemoveAndRespectOptOut(t *testing.T) {
 	if _, err := NodeRemove(t.Context(), options, "default", "L1"); err != nil {
 		t.Fatalf("removing last local node failed: %v", err)
 	}
-	if err := RemoveSubscription(t.Context(), options, "sub-1"); err != nil {
+	if _, err := RemoveGroup(t.Context(), options, "sub-1"); err != nil {
 		t.Fatalf("removing managed subscription failed: %v", err)
 	}
 	outbounds = readTestOutbounds(t, options)
@@ -265,7 +265,7 @@ func TestSubscriptionPolicyGroupsRenameRemoveAndRespectOptOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	targetCoreWrite(t, paths.SingBoxConfig(options.SingBoxDir), encoded)
-	err = RemoveSubscription(t.Context(), options, "sub-2")
+	_, err = RemoveGroup(t.Context(), options, "sub-2")
 	var problem *service.Error
 	if !errors.As(err, &problem) || problem.Code != "catalog.provider_in_use" {
 		t.Fatalf("expected catalog.provider_in_use when route references Select/Pinned, got %v", err)
