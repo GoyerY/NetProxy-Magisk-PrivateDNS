@@ -8,12 +8,14 @@
 Android 管理器 → LocalHttpTransport → 模块 HTTP API → Go 领域函数 → sing-box
 Go 领域函数 → sing-box Service API（核心状态与控制）
 service.sh → bin/netproxyd → 初始化、调度与 HTTP 监听
+action.sh → bin/netproxyd → 启动宿主及核心，或仅切换核心
 ```
 
 `netproxyd` 是唯一长期 Go 宿主，负责订阅调度、网络事件、厂商联网修复、统计与 HTTP。停止代理核心不关闭宿主；代理配置错误不应阻断修复入口。
 
 - 仅保留无参数运行、`stop` 关闭宿主和核心、`check` 离线校验。无业务 CLI 或隐藏子命令。
 - 安装器热更新用 `NETPROXY_START=resume` 恢复原运行意图，未运行时保持空闲。`service.sh` 使用 `boot`，仅开机读取 auto_start。
+- Root 管理器的 `action.sh` 使用内部启动模式 `action`。宿主未运行时先以空闲模式启动宿主，再请求启动核心（不受开机自启选项影响）；宿主运行时根据实际核心进程通过现有本机 API 启停核心，不关闭宿主。
 - 模块、配置、Catalog、运行时、日志、二进制与 `/dev/netproxy` 状态路径统一由 `internal/paths.Layout` 推导。生产代码不得自行拼接这些布局；测试和用户指定的导入、导出、临时路径仍可显式注入。
 
 ## 事实源
@@ -48,7 +50,7 @@ Android 不建立另一份节点数据库，也不直接修改这些文件。核
 
 - 运行时脚本面向 Android `/system/bin/sh`，只写 POSIX/mksh 可执行语法，不使用 Bash 数组、`[[ ]]`、进程替换或 Bash 专属选项。
 - 参数和路径始终双引号包裹；跨进程传递复杂数据时使用文件或 JSON，不使用 `eval` 拼装命令。
-- 公共业务能力统一放在 Go；运行时 Shell 只保留 `service.sh` 开机桥接，不要在 Shell 中复制配置、Catalog、API 或进程管理逻辑。
+- 公共业务能力统一放在 Go；`service.sh` 和 `action.sh` 只做模块管理器桥接，不在 Shell 中复制配置、Catalog、API 或进程管理逻辑。
 - 新增可执行文件时同步检查 `customize.sh` 权限列表和模块打包结果。
 
 ## Go 宿主
@@ -319,6 +321,7 @@ Go 生命周期控制器只将 `runtime/config.json` 传给核心。该只读文
 - CI 变更范围从同分支上次成功验证的提交计算，不能只比较本次 push：前一轮被取消或失败的改动仍须验证；基线不可用时执行全部检查。
 - 版本计数与更新日志所需的 checkout 保留完整提交历史；可使用 `blob:none` 或稀疏检出减少历史文件下载。
 - 主仓库只发布 `NetProxy_<版本>_<构建号>.zip`，必须包含本次构建的管理器 APK。APK 只在首次解压检查时必需，用户安装或跳过后均清理，热切换校验不得要求它仍然存在。
+- 已有 nightly 预发布原地更新：先上传新包，再更新说明，最后清理旧模块包。nightly 标签仅用作固定下载入口，不随构建移动；实际构建源码以发布说明中的提交链接为准，不使用 GitHub 自动生成的 Source code 压缩包。查询确认不存在才创建，不删除已有 Release；正式标签不受影响。
 - 模块使用 ZIP 容器和 XZ 9 压缩，根目录唯一的 `module.prop` 必须使用 Store，供 KernelSU 索引读取；汇合任务以 Store 追加 APK 与 `bin/android-platform.dex`，不复制第二份发行包。CI 上传归档时不再进行外层压缩。
 - KernelSU 仅从公开 `Fanju6/NetProxy-Releases` 分发不可变正式版本，源码和可变 nightly 留在主仓库；不镜像源码、全部标签或历史 Release。根目录 `module.yaml` 与 `.github/kernelsu/` 是展示元数据，不是设备上的 `config/module.json`。正式发布先经过官方 Action 预检，主仓库发布后分发同一 ZIP；分发资源按官方规则命名 `netproxy-<构建号>-<版本>.zip`，摘要必须一致。
 - `publish-kernelsu.yml` 重试只下载既有主仓库正式 Release，不重新构建。已发布的分发版本只能验证不可变状态和摘要，不能覆盖、删除或移动 tag；分发失败不能冒充主仓库发布失败。`DIST_REPO_TOKEN` 仅有分发仓库 Contents 读写和 Administration 只读权限，资源更新使用仅限主仓库的 `RESOURCE_UPDATE_TOKEN`，两者不能互用。

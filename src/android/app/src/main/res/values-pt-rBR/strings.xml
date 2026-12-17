@@ -39,7 +39,7 @@
     <string name="policy_providers_unavailable">Provedores indisponíveis offline: %1$s</string>
     <string name="inbound_read_failed">Não é possível ler a configuração de entrada</string>
     <string name="network_read_failed">Não é possível ler a configuração de correspondência de rede</string>
-    <string name="routing_read_failed">Não é possível ler as regras de roteamento</string>
+    <string name="routing_read_failed">Não é possível ler as regras de proxy</string>
     <string name="logs_read_failed">Não é possível ler os registros</string>
     <string name="nodes_read_failed">Não é possível ler os nós</string>
     <string name="subscriptions_read_failed">Não é possível ler as assinaturas</string>
@@ -624,8 +624,8 @@
     <string name="tun_udp_timeout_hint">Duração como 5m, ou um número de segundos</string>
     <string name="inbound_apply_backend">Aplicar backend selecionado</string>
     <string name="inbound_restart_required">O backend salvo difere do serviço em execução. Aplique-o nas Configurações de entrada ou reinicie o serviço; recarregar não troca de backend.</string>
-    <string name="routing_rules">Regras de roteamento</string>
-    <string name="routing_rules_summary">Escolha quais destinos usam proxy, direto ou bloqueio</string>
+    <string name="routing_rules">Regras de proxy</string>
+    <string name="routing_rules_summary">Defina o roteamento e o DNS por condição</string>
     <string name="routing_proxy">Proxy</string>
     <string name="routing_direct">Direto</string>
     <string name="routing_block">Bloquear</string>
@@ -645,8 +645,12 @@
     <string name="routing_delete_hint">As outras regras permanecerão inalteradas.</string>
     <string name="routing_raw">Editar JSON da configuração</string>
     <string name="routing_invalid_document">Verifique route.rules e dns.rules no editor JSON.</string>
-    <string name="routing_only">Somente rota</string>
-    <string name="routing_sync_dns">Sincronizar domínio</string>
+    <string name="routing_dns_follow">Seguir a rota</string>
+    <string name="routing_dns_proxy">Resolver pelo proxy</string>
+    <string name="routing_dns_direct">Resolver diretamente</string>
+    <string name="routing_dns_reject">Rejeitar consultas DNS</string>
+    <string name="routing_dns_unchanged">Não alterar DNS</string>
+    <string name="routing_dns_conflict">Esta alteração de DNS conflita com regras existentes. Escolha “Não alterar DNS” ou edite as regras no JSON.</string>
     <string name="routing_delete_dns">A regra DNS correspondente também será excluída.</string>
     <string name="routing_empty">Nenhuma regra personalizada</string>
     <string name="routing_empty_hint">Adicione uma regra para um app, domínio, endereço IP ou porta.</string>

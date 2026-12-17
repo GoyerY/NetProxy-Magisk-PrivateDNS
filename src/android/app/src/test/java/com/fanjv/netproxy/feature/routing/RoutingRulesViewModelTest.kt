@@ -4,6 +4,7 @@ import com.fanjv.netproxy.core.api.*
 
 import com.fanjv.netproxy.feature.apps.data.AppPackageRepository
 import com.fanjv.netproxy.feature.routing.model.NativeRules
+import com.fanjv.netproxy.feature.routing.model.RuleDns
 import com.fanjv.netproxy.feature.routing.model.RuleTarget
 import com.fanjv.netproxy.feature.routing.model.RuleField
 import com.fanjv.netproxy.feature.routing.model.policyRule
@@ -136,6 +137,59 @@ class RoutingRulesViewModelTest {
         assertEquals(1, transport.calls.count { it.mutation })
     }
 
+    @Test fun editingTargetReplacesRuleInPlaceAndUpdatesFollowingDns() = runBlocking {
+        val target = "singbox/config.json"
+        val initial = """{"outbounds":[{"type":"selector","tag":"AI"}],
+            "route":{"rules":[{"action":"sniff"},{"domain":"test.example","outbound":"direct"},{"ip_is_private":true,"outbound":"direct"}]},
+            "dns":{"servers":[{"tag":"dns-proxy"},{"tag":"dns-direct"}],"rules":[{"domain":"test.example","server":"dns-direct"}]}}"""
+        val transport = Transport().apply { contents[target] = initial }
+        val vm = model(this, transport)
+        val original = RuleIdentity(RuleTarget.Direct, 1)
+        vm.openEditor(original, transport.revision)
+        withTimeout(5_000) { vm.state.first { it.draft != null } }
+        vm.selectTarget(RuleTarget.Policy)
+        assertEquals(original, vm.state.value.editor?.identity)
+        assertFalse(vm.state.value.canSave(vm.state.value.draft!!))
+        vm.selectPolicy("AI")
+        vm.save()
+        val saved = vm.saved().file.document!!
+        val before = NativeRules.parse(initial)
+        assertEquals(before.rules[0], saved.rules[0])
+        assertEquals(before.rules[2], saved.rules[2])
+        assertEquals(3, saved.rules.size)
+        assertEquals("AI", saved.rules[1].policyRule()?.first)
+        assertEquals(0, saved.pairedIndex(1))
+        assertEquals(listOf("GET", "PUT"), transport.calls.map { it.method })
+
+        vm.dismiss()
+        vm.openEditor(RuleIdentity(RuleTarget.Policy, 1), "saved-revision")
+        vm.selectTarget(RuleTarget.Block)
+        vm.save()
+        val blocked = vm.saved().file.document!!
+        assertEquals(JsonPrimitive("reject"), (blocked.rules[1] as JsonObject)["action"])
+        assertEquals(0, blocked.pairedIndex(1))
+    }
+
+    @Test fun retargetedDraftKeepsOriginalDeleteIdentityAndIndependentDns() = runBlocking {
+        val target = "singbox/config.json"
+        val initial = """{"route":{"rules":[{"domain":"test.example","outbound":"direct"}]},
+            "dns":{"servers":[{"tag":"dns-proxy"},{"tag":"dns-direct"}],"rules":[{"domain":"test.example","action":"reject"}]}}"""
+        val transport = Transport().apply { contents[target] = initial }
+        val vm = model(this, transport)
+        val original = RuleIdentity(RuleTarget.Direct, 0)
+        vm.openEditor(original, transport.revision)
+        withTimeout(5_000) { vm.state.first { it.draft != null } }
+        vm.selectTarget(RuleTarget.Proxy)
+        vm.requestDelete(original)
+        assertEquals(original, vm.state.value.deleting)
+        vm.cancelDelete()
+        assertEquals(RuleTarget.Proxy, vm.state.value.draft?.target)
+        vm.save()
+        val saved = vm.saved().file.document!!
+        assertEquals("Proxy", saved.rules.single().policyRule()?.first)
+        assertEquals(NativeRules.parse(initial).root["dns"], saved.root["dns"])
+    }
+
     @Test fun addOpensWithDraftWithoutReadingTheLoadedConfigAgain() = runBlocking {
         val transport = Transport()
         val vm = model(this, transport)
@@ -153,6 +207,62 @@ class RoutingRulesViewModelTest {
             vm.dismiss()
         }
         assertEquals(listOf("GET"), transport.calls.map { it.method })
+    }
+
+    @Test fun reopeningSameRuleUsesListSnapshotAndIgnoresOldDismissCallback() = runBlocking {
+        val transport = Transport()
+        val vm = model(this, transport)
+        vm.refresh()
+        val list = vm.loaded()
+        val rule = list.rules.single()
+        transport.readGate = CompletableDeferred()
+        vm.openEditor(rule, list.file.revision)
+        val first = vm.state.value
+        assertNotNull(first.draft)
+        vm.closeEditor(first.editor!!.session)
+        vm.dismiss(first.editor.session)
+
+        vm.openEditor(rule, list.file.revision)
+        val second = vm.state.value
+        assertNotEquals(first.editor.session, second.editor!!.session)
+        assertFalse(second.isLoading)
+        assertEquals(first.draft, second.draft)
+        vm.dismiss(first.editor.session)
+        assertEquals(second, vm.state.value)
+        assertEquals(listOf("GET"), transport.calls.map { it.method })
+    }
+
+    @Test fun dnsChoicesAreVisibleBeforeTypingButNotForPortRules() = runBlocking {
+        val vm = model(this, Transport())
+        vm.refresh()
+        vm.loaded()
+        vm.openEditor(null, null)
+        val state = vm.state.value
+        val draft = state.draft!!
+        assertEquals(RuleDns.entries, state.dnsOptions(draft))
+        assertEquals(RuleDns.entries, state.dnsOptions(draft.copy(text = "bad value")))
+        assertTrue(state.dnsOptions(draft.copy(field = RuleField.Port, text = "443")).isEmpty())
+    }
+
+    @Test fun conflictingDnsChoiceCannotOverwriteIndependentRuleButRouteOnlyCanSave() = runBlocking {
+        val target = "singbox/config.json"
+        val initial = """{"route":{},"dns":{"servers":[{"tag":"dns-direct"},{"tag":"dns-proxy"}],
+            "rules":[{"domain":"test.example","server":"dns-direct"}]}}"""
+        val transport = Transport().apply { contents[target] = initial }
+        val vm = model(this, transport)
+        vm.refresh()
+        vm.loaded()
+        vm.openEditor(null, null)
+        vm.selectDns(RuleDns.Proxy)
+        vm.updateDraft(RuleField.Domain, "test.example")
+        assertTrue(vm.state.value.dnsConflict(vm.state.value.draft!!))
+        vm.save()
+        assertFalse(transport.calls.any { it.mutation })
+        vm.selectDns(RuleDns.Unchanged)
+        vm.save()
+        val saved = vm.saved().file.document!!
+        assertEquals(NativeRules.parse(initial).root["dns"], saved.root["dns"])
+        assertEquals("Proxy", saved.rules.single().policyRule()?.first)
     }
 
     @Test fun closingRuleSheetDuringReadDoesNotCreateAHiddenDraft() = runBlocking {
@@ -237,6 +347,10 @@ class RoutingRulesViewModelTest {
         vm.save()
         assertTrue(transport.calls.none { it.method == "PUT" })
         vm.selectPolicy("AI")
+        assertTrue(vm.state.value.dnsConflict(vm.state.value.draft!!))
+        vm.save()
+        assertTrue(transport.calls.none { it.method == "PUT" })
+        vm.selectDns(RuleDns.Unchanged)
         vm.save()
         val identity = vm.saved().rules.single { it.target == RuleTarget.Policy }
         assertEquals("route-revision", transport.calls.last().text("revision"))

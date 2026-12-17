@@ -39,7 +39,7 @@
     <string name="policy_providers_unavailable">Providers unavailable offline: %1$s</string>
     <string name="inbound_read_failed">Cannot read inbound configuration</string>
     <string name="network_read_failed">Cannot read network matching configuration</string>
-    <string name="routing_read_failed">Cannot read routing rules</string>
+    <string name="routing_read_failed">Cannot read proxy rules</string>
     <string name="logs_read_failed">Cannot read logs</string>
     <string name="nodes_read_failed">Cannot read nodes</string>
     <string name="subscriptions_read_failed">Cannot read subscriptions</string>
@@ -624,8 +624,8 @@
     <string name="tun_udp_timeout_hint">Duration such as 5m, or a number of seconds</string>
     <string name="inbound_apply_backend">Apply selected backend</string>
     <string name="inbound_restart_required">The saved backend differs from the running service. Apply it in Inbound settings or restart the service; reloading cannot switch backends.</string>
-    <string name="routing_rules">Routing rules</string>
-    <string name="routing_rules_summary">Choose which destinations use proxy, direct or block</string>
+    <string name="routing_rules">Proxy rules</string>
+    <string name="routing_rules_summary">Set routing and DNS behavior by match condition</string>
     <string name="routing_proxy">Proxy</string>
     <string name="routing_direct">Direct</string>
     <string name="routing_block">Block</string>
@@ -645,8 +645,12 @@
     <string name="routing_delete_hint">Other rules will remain unchanged.</string>
     <string name="routing_raw">Edit configuration JSON</string>
     <string name="routing_invalid_document">Check route.rules and dns.rules in the JSON editor.</string>
-    <string name="routing_only">Route only</string>
-    <string name="routing_sync_dns">Sync domain rule</string>
+    <string name="routing_dns_follow">Follow route</string>
+    <string name="routing_dns_proxy">Resolve through proxy</string>
+    <string name="routing_dns_direct">Resolve directly</string>
+    <string name="routing_dns_reject">Reject DNS queries</string>
+    <string name="routing_dns_unchanged">Do not change DNS</string>
+    <string name="routing_dns_conflict">This DNS change conflicts with existing rules. Choose “Do not change DNS” or edit the rules in JSON.</string>
     <string name="routing_delete_dns">Also delete the matching DNS rule? The two rules will be removed together.</string>
     <string name="routing_empty">No custom rules</string>
     <string name="routing_empty_hint">Add a rule for an app, domain, IP address or port.</string>

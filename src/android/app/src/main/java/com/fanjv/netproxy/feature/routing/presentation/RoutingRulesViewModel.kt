@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import com.fanjv.netproxy.core.config.text
 import com.fanjv.netproxy.feature.routing.model.NativeRules
+import com.fanjv.netproxy.feature.routing.model.RuleDns
 import com.fanjv.netproxy.feature.routing.model.RuleTarget
 import com.fanjv.netproxy.feature.routing.model.RuleField
 import com.fanjv.netproxy.feature.routing.model.RuleInputError
@@ -30,7 +31,7 @@ import kotlinx.coroutines.withContext
 
 internal data class RuleIdentity(val target: RuleTarget, val index: Int)
 
-internal data class RuleEditor(val identity: RuleIdentity?, val visible: Boolean = true)
+internal data class RuleEditor(val identity: RuleIdentity?, val session: Long, val visible: Boolean = true)
 
 internal data class RuleDraft(
     val target: RuleTarget,
@@ -39,9 +40,11 @@ internal data class RuleDraft(
     val text: String = "",
     val policyTag: String? = null,
     val insertion: Int? = null,
-    val syncDns: Boolean = index == null,
+    val dns: RuleDns = if (index == null) RuleDns.Follow else RuleDns.Unchanged,
     val reviewInsertion: Boolean = false,
-)
+) {
+    val outbound get() = policyTag ?: target.tag
+}
 
 internal data class RuleFileState(
     val document: NativeRules? = null,
@@ -75,7 +78,20 @@ internal data class RoutingRulesState(
     val canAdd get() = editable
 
     fun canSave(draft: RuleDraft) = editable && (draft.target != RuleTarget.Policy ||
-        draft.policyTag in policyTargets) && (draft.index != null || ruleInsertion(draft) != null)
+        draft.policyTag in policyTargets) && (draft.index != null || ruleInsertion(draft) != null) && !dnsConflict(draft)
+
+    fun dnsOptions(draft: RuleDraft): List<RuleDns> =
+        if (draft.field?.isDomain == true) file.document?.dnsOptions(draft.index, draft.outbound).orEmpty()
+        else emptyList()
+
+    fun dnsChoice(draft: RuleDraft): RuleDns = draft.dns.takeIf { it in dnsOptions(draft) } ?: RuleDns.Unchanged
+
+    fun dnsConflict(draft: RuleDraft): Boolean {
+        val field = draft.field ?: return false
+        val choice = dnsChoice(draft)
+        return choice != RuleDns.Unchanged && field.inputError(draft.text) == null &&
+            file.document?.canSetDns(draft.index, field.policyRule(draft.text, draft.outbound), choice) == false
+    }
 
     fun needsInsertion(draft: RuleDraft) = draft.index == null &&
         (draft.reviewInsertion || file.document?.automaticInsertion == null)
@@ -95,6 +111,7 @@ internal class RoutingRulesViewModel(
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) : ViewModel(scope) {
     private val mutableState = MutableStateFlow(RoutingRulesState())
+    private var editorSession = 0L
     val state = mutableState.asStateFlow()
 
     suspend fun installedApps(): List<AppInfoModel> {
@@ -115,11 +132,11 @@ internal class RoutingRulesViewModel(
     }
 
     fun selectTarget(target: RuleTarget) {
-        val current = state.value
-        val draft = current.draft ?: return
-        if (draft.index != null || current.isLoading || current.isSaving) return
-        mutableState.update {
-            it.copy(draft = draft.copy(target = target, policyTag = null, insertion = null, reviewInsertion = false))
+        mutableState.update { current ->
+            val draft = current.draft
+            if (current.editable && current.deleting == null && draft?.field != null && draft.target != target) {
+                current.copy(draft = draft.copy(target = target, policyTag = null))
+            } else current
         }
     }
 
@@ -161,12 +178,19 @@ internal class RoutingRulesViewModel(
     fun openEditor(identity: RuleIdentity?, revision: String?, discardDraft: Boolean = false) {
         val current = state.value
         if (current.isLoading || current.isSaving || (!discardDraft && current.editor != null)) return
-        val editor = RuleEditor(identity)
-        if (identity == null && !discardDraft && current.canAdd) {
-            add(editor)
-            return
+        val editor = RuleEditor(identity, ++editorSession)
+        mutableState.update { it.copy(editor = editor, draft = null, deleting = null, inputError = null) }
+        if (!discardDraft && current.editable) {
+            if (identity == null) {
+                add()
+                return
+            }
+            if (revision != null && revision == current.file.revision) {
+                // 卡片和编辑器使用同一快照，保存仍用该 revision 拒绝覆盖并发修改。
+                edit(identity)
+                return
+            }
         }
-        mutableState.update { it.copy(editor = editor) }
         refresh(discardDraft) {
             if (state.value.editor != editor) return@refresh
             if (identity == null) add()
@@ -210,8 +234,13 @@ internal class RoutingRulesViewModel(
         fallback.copy(requiresReload = true, error = error.userMessage())
     }
 
-    fun setSyncDns(value: Boolean) {
-        if (state.value.editable) mutableState.update { it.copy(draft = it.draft?.copy(syncDns = value)) }
+    fun selectDns(choice: RuleDns) {
+        mutableState.update { current ->
+            val draft = current.draft
+            if (current.editable && current.deleting == null && draft != null && choice in current.dnsOptions(draft)) {
+                current.copy(draft = draft.copy(dns = choice))
+            } else current
+        }
     }
 
     fun add(editor: RuleEditor? = state.value.editor) {
@@ -231,13 +260,15 @@ internal class RoutingRulesViewModel(
         if (RuleTarget.from(tag) != identity.target) return
         mutableState.update { it.copy(draft = RuleDraft(identity.target, identity.index, simple.field,
             simple.values.joinToString("\n"), tag.takeIf { identity.target == RuleTarget.Policy },
-            syncDns = document.pairedIndex(identity.index) != null), inputError = null, file = it.file.copy(error = "")) }
+            dns = if (document.pairedIndex(identity.index) != null) RuleDns.Follow else RuleDns.Unchanged),
+            inputError = null, file = it.file.copy(error = "")) }
     }
 
     fun updateDraft(field: RuleField, text: String) {
         val current = state.value
         val draft = current.draft ?: return
         if (current.isSaving || current.deleting != null || draft.field == null) return
+        if (draft.field == field && draft.text == text) return
         mutableState.update {
             val file = it.file
             it.copy(draft = draft.copy(field = field, text = text), inputError = null, file = file.copy(error = if (file.requiresReload) file.error else ""))
@@ -248,7 +279,7 @@ internal class RoutingRulesViewModel(
         val current = state.value
         if (!current.editable || identity !in current.rules) return
         mutableState.update { it.copy(
-            draft = it.draft?.takeIf { draft -> draft.target == identity.target && draft.index == identity.index },
+            draft = it.draft?.takeIf { draft -> draft.index == identity.index },
             deleting = identity, inputError = null,
             file = it.file.copy(error = "")) }
     }
@@ -257,15 +288,17 @@ internal class RoutingRulesViewModel(
         if (!state.value.isSaving) mutableState.update { it.copy(deleting = null) }
     }
 
-    fun closeEditor() {
+    fun closeEditor(session: Long? = null) {
         if (!state.value.isSaving) mutableState.update {
-            it.copy(editor = it.editor?.copy(visible = false), deleting = null)
+            if (session != null && it.editor?.session != session) it
+            else it.copy(editor = it.editor?.copy(visible = false), deleting = null)
         }
     }
 
-    fun dismiss() {
+    fun dismiss(session: Long? = null) {
         if (!state.value.isSaving) mutableState.update {
-            it.copy(editor = null, draft = null, deleting = null, inputError = null)
+            if (session != null && it.editor?.let { active -> active.session == session && !active.visible } != true) it
+            else it.copy(editor = null, draft = null, deleting = null, inputError = null)
         }
     }
 
@@ -280,9 +313,8 @@ internal class RoutingRulesViewModel(
             return
         }
         val document = requireNotNull(current.file.document)
-        val rule = field.policyRule(draft.text, draft.policyTag ?: draft.target.tag)
-        val sync = draft.syncDns && field.isDomain && document.canSync(draft.index, rule)
-        apply(document.change(draft.index, rule, current.ruleInsertion(draft), sync))
+        val rule = field.policyRule(draft.text, draft.outbound)
+        apply(document.change(draft.index, rule, current.ruleInsertion(draft), current.dnsChoice(draft)))
     }
 
     fun delete() {
@@ -290,7 +322,8 @@ internal class RoutingRulesViewModel(
         val identity = current.deleting ?: return
         if (!current.editable) return
         val document = requireNotNull(current.file.document)
-        apply(document.change(identity.index, null, sync = document.pairedIndex(identity.index) != null))
+        val dnsChoice = if (document.pairedIndex(identity.index) != null) RuleDns.Follow else RuleDns.Unchanged
+        apply(document.change(identity.index, null, dnsChoice = dnsChoice))
     }
 
     private fun apply(document: NativeRules) {
