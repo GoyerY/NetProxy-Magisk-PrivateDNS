@@ -30,9 +30,9 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
-          go-version-file: src/native/netproxy/go.mod
+          go-version-file: src/netproxyd/go.mod
           cache: true
-          cache-dependency-path: src/native/netproxy/go.sum
+          cache-dependency-path: src/netproxyd/go.sum
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -124,7 +124,7 @@ jobs:
           test "${#CERT_SHA256}" -eq 64
           printf 'cert_sha256=%s\n' "$CERT_SHA256" >> "$GITHUB_OUTPUT"
 
-          MAIN_JAVA="src/android/platform/src/main/java/com/fanjv/netproxy/platform/Main.java"
+          MAIN_JAVA="src/android/module-bridge/src/main/java/com/fanjv/netproxy/platform/Main.java"
           sed -i "s/MANAGER_CERTIFICATE_SHA256 = \"[a-f0-9]*\";/MANAGER_CERTIFICATE_SHA256 = \"$CERT_SHA256\";/" "$MAIN_JAVA"
           grep -Fq "MANAGER_CERTIFICATE_SHA256 = \"$CERT_SHA256\";" "$MAIN_JAVA"
 
@@ -134,7 +134,7 @@ jobs:
           MANAGER_VERSION: ${{ steps.meta.outputs.manager_version }}
           BUILD_ID: ${{ steps.meta.outputs.short_sha }}
         run: |
-          ./gradlew :app:assembleRelease :platform:assembleDex \
+          ./gradlew :app:assembleRelease :module-bridge:assembleDex \
             -PnetproxyManagerCi=true \
             -PnetproxyManagerBuildId="$BUILD_ID" \
             -PnetproxyManagerVersion="$MANAGER_VERSION" \
@@ -175,7 +175,7 @@ jobs:
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$SIGNED_APK" \
             | grep -F "certificate SHA-256 digest: $EXPECTED_SIGNER"
 
-          install -m 0644 src/android/platform/build/dex/classes.dex "$OUT_DIR/classes.dex"
+          install -m 0644 src/android/module-bridge/build/dex/classes.dex "$OUT_DIR/classes.dex"
 
       - name: Upload signed manager binaries
         uses: actions/upload-artifact@v7

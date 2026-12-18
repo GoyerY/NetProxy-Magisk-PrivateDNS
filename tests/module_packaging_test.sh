@@ -58,7 +58,7 @@ assert_contains "$PR_VERIFY_WORKFLOW" 'pull_request:'
 assert_contains "$PR_VERIFY_WORKFLOW" 'sh tests/verify.sh quick'
 assert_contains "$PR_VERIFY_WORKFLOW" "build-manager: 'false'"
 assert_contains "$PR_VERIFY_WORKFLOW" "assemble-debug: 'true'"
-assert_contains "$PR_VERIFY_WORKFLOW" 'cache-dependency-path: src/native/netproxy/go.sum'
+assert_contains "$PR_VERIFY_WORKFLOW" 'cache-dependency-path: src/netproxyd/go.sum'
 assert_not_contains "$PR_VERIFY_WORKFLOW" 'ANDROID_KEYSTORE_BASE64'
 assert_not_contains "$PR_VERIFY_WORKFLOW" 'TG_BOT_TOKEN'
 assert_contains "$VERIFY_SCRIPT" '-ldflags="-s -w -buildid='
@@ -102,7 +102,8 @@ assert_contains "$RELEASE_WORKFLOW" 'update.json'
 assert_contains "$RELEASE_WORKFLOW" 'releases/download/${TAG}/${MODULE_NAME}'
 assert_contains "$RELEASE_WORKFLOW" 'extract-release-notes.mjs'
 assert_contains "$RELEASE_WORKFLOW" 'body_path: ${{ runner.temp }}/release-notes.md'
-assert_contains "$RELEASE_WORKFLOW" '>模块包</a>'
+assert_contains "$RELEASE_WORKFLOW" '>查看更新日志并下载</a>'
+assert_contains "$RELEASE_WORKFLOW" '>直接下载模块包</a>'
 assert_contains "$RELEASE_WORKFLOW" 'dry-run: true'
 assert_contains "$RELEASE_WORKFLOW" 'uses: ./.github/workflows/publish-kernelsu.yml'
 assert_not_contains "$RELEASE_WORKFLOW" 'sync-kernelsu|actions: write'
@@ -115,7 +116,7 @@ assert_not_contains "$RELEASE_WORKFLOW" 'full_name|lite_name|FULL_NAME|LITE_NAME
 
 assert_contains "$SHARED_WORKFLOW" '${{ steps.pack.outputs.module_name }}'
 assert_contains "$SHARED_WORKFLOW" 'needs: [module, android]'
-assert_contains "$SHARED_WORKFLOW" 'sh .github/scripts/complete-module.sh "$MODULE_NAME" manager/module/NetProxy.apk manager/android/platform/build/dex/classes.dex'
+assert_contains "$SHARED_WORKFLOW" 'sh .github/scripts/complete-module.sh "$MODULE_NAME" manager/module/NetProxy.apk manager/android/module-bridge/build/dex/classes.dex'
 assert_contains "$SHARED_WORKFLOW" 'name: module-content'
 assert_contains "$SHARED_WORKFLOW" 'name: manager-binaries'
 assert_contains "$SHARED_WORKFLOW" 'name: module-package'
@@ -133,9 +134,9 @@ assert_contains "$CI_WORKFLOW" '<b>测试版构建成功</b>'
 assert_contains "$CI_WORKFLOW" 'parse-mode: html'
 assert_contains "$CI_WORKFLOW" 'disable-web-page-preview: true'
 for label in 下载开发包 提交记录 构建日志; do
-  assert_contains "$CI_WORKFLOW" ">$label</a>"
+  grep -Eq "^[[:space:]]+<a href=\"[^\"]+\">$label</a>$" "$CI_WORKFLOW"
 done
-assert_contains "$RELEASE_WORKFLOW" '<b>正式版已发布</b>'
+assert_contains "$RELEASE_WORKFLOW" '<b>${{ github.ref_name }} 正式发布</b>'
 sed -n '/      - name: Telegram 构建成功通知/,/        with:/p' "$CI_WORKFLOW" |
   grep -Fq 'continue-on-error: true' || {
     printf '%s\n' 'Telegram 通知失败不得改变已成功的构建与发布结果' >&2
