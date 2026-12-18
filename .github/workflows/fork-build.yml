@@ -124,10 +124,6 @@ jobs:
           test "${#CERT_SHA256}" -eq 64
           printf 'cert_sha256=%s\n' "$CERT_SHA256" >> "$GITHUB_OUTPUT"
 
-          MAIN_JAVA="src/android/module-bridge/src/main/java/com/fanjv/netproxy/platform/Main.java"
-          sed -i "s/MANAGER_CERTIFICATE_SHA256 = \"[a-f0-9]*\";/MANAGER_CERTIFICATE_SHA256 = \"$CERT_SHA256\";/" "$MAIN_JAVA"
-          grep -Fq "MANAGER_CERTIFICATE_SHA256 = \"$CERT_SHA256\";" "$MAIN_JAVA"
-
       - name: Build Android manager APK and platform dex
         working-directory: src/android
         env:
