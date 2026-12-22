@@ -5,17 +5,18 @@ import { test } from 'node:test'
 
 const root = new URL('../', import.meta.url)
 const readJSON = path => JSON.parse(readFileSync(new URL(path, root), 'utf8'))
-const config = readJSON('src/module/config/singbox/config.json')
-const managed = readJSON('src/module/config/singbox/inbound.json')
+const config = readJSON('src/defaults/config/singbox/config.json')
+const managed = readJSON('src/defaults/inbound/android.json')
 const upstream = readJSON('tests/fixtures/singbox-upstream.json')
 const { raw: resources, singBox } = readJSON('.github/resources.json')
 const list = value => value === undefined ? [] : Array.isArray(value) ? value : [value]
 const proxyServices = ['geosite/category-ai-!cn', 'geosite/google']
 
-test('模块设置只有 module.json 默认文件，字段使用 JSON 原生类型', () => {
-  assert.equal(existsSync(new URL('src/module/config/module.conf', root)), false)
-  assert.deepEqual(readJSON('src/module/config/module.json'), {
+test('模块设置只有 netproxy.json 默认文件，字段使用 JSON 原生类型', () => {
+  assert.equal(existsSync(new URL('src/defaults/config/module.conf', root)), false)
+  assert.deepEqual(readJSON('src/defaults/config/netproxy.json'), {
     auto_start: false,
+    api: { listen: '127.0.0.1:9090', secret: 'NETPROXY', allow_origins: [] },
     subscription_policy_groups: { enabled: true, include_auto: false },
     wifi: { enabled: false, mode: 'blacklist', blacklist: [], whitelist: [], proxy_on_non_wifi: true },
   })
@@ -28,7 +29,7 @@ test('默认配置只提供 Proxy 和 Auto 策略组，并保留模式与 DNS �
   expected.log = { level: 'warn', timestamp: true }
   delete expected.experimental.clash_api.default_mode
   delete expected.route.find_process
-  expected.experimental.cache_file.path = '/data/adb/modules/netproxy/data/singbox/cache.db'
+  expected.experimental.cache_file.path = '../../data/singbox/cache.db'
   expected.experimental.clash_api.external_controller = '127.0.0.1:9092'
   delete expected.experimental.clash_api.external_ui
   delete expected.experimental.clash_api.external_ui_download_url
@@ -117,7 +118,7 @@ test('默认远程规则使用内置文件兜底，在线更新独立存入 cach
     assert.equal(Object.hasOwn(rule, 'path'), false, '安装包替换内置规则时不能覆盖核心的下载缓存')
     assert.ok(rule.initial_path)
     for (const tag of list(rule.tag)) {
-      const path = `src/module/config/singbox/${rule.initial_path.replace(/^\.\//, '').replaceAll('{tag}', tag)}`
+      const path = `src/defaults/${rule.initial_path.replace(/^\.\//, '').replaceAll('{tag}', tag)}`
       const resource = resources.find(resource => resource.path === path)
       assert.ok(resource, `${tag} 未登记资源更新来源`)
       assert.equal(decodeURI(resource.url), decodeURI(rule.url.replaceAll('{tag}', tag)))
@@ -142,6 +143,17 @@ test('eBPF 默认绕过引用与上游和静态规则一致', () => {
   for (const tag of [...localBypass, ...sharedBypass]) assert.ok(tags.includes(tag), `${tag} 未在静态配置声明`)
 })
 
+test('三端默认入站均关闭 IPv6 接管', () => {
+  for (const platform of ['android', 'windows', 'linux']) {
+    const inbound = readJSON(`src/defaults/inbound/${platform}.json`)
+    if (platform === 'android') {
+      assert.equal(inbound.ebpf.local.ipv6, false)
+      assert.equal(inbound.ebpf.shared.ipv6, false)
+    }
+    assert.deepEqual(inbound.tun.address, ['172.19.0.1/30'])
+  }
+})
+
 test('受管入站默认选择 TUN，保留备用 eBPF 参数及关闭共享偏好', () => {
   assert.deepEqual(Object.keys(managed), ['backend', 'root_policy', 'app', 'ebpf', 'tun'])
   assert.equal(managed.root_policy, 'include')
@@ -150,12 +162,12 @@ test('受管入站默认选择 TUN，保留备用 eBPF 参数及关闭共享偏�
   assert.deepEqual(managed.ebpf, {
     type: 'ebpf', tag: 'netproxy-in', network: ['tcp', 'udp'], udp_timeout: '5m', tc_priority: 1,
     local: {
-      enabled: true, data_plane: 'socket_assign', dns_mode: 'respect_policy', ipv6: true,
+      enabled: true, data_plane: 'socket_assign', dns_mode: 'respect_policy', ipv6: false,
       bypass_private_address: true, bypass_rule_set: ['geoip/cn'],
     },
     shared: {
       enabled: false, data_plane: 'socket_assign', dns_mode: 'hijack', interface: ['wlan2'],
-      ipv6: true, bypass_private_address: true, bypass_rule_set: ['geoip/cn'],
+      ipv6: false, bypass_private_address: true, bypass_rule_set: ['geoip/cn'],
     },
   })
 })
@@ -163,7 +175,7 @@ test('受管入站默认选择 TUN，保留备用 eBPF 参数及关闭共享偏�
 test('默认 TUN 只接管本机，不固定上游路由和性能参数', () => {
   assert.deepEqual(managed.tun, {
     type: 'tun', tag: 'netproxy-in', interface_name: 'netproxy',
-    address: ['172.19.0.1/30', 'fdfe:dcba:9876::1/126'],
+    address: ['172.19.0.1/30'],
     auto_route: true, auto_redirect: true, include_interface: ['lo'], dns_mode: 'hijack',
   })
   assert.equal(config.route.auto_detect_interface, true)

@@ -5,21 +5,25 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"runtime"
 	"time"
 
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/apiconfig"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/httpapi"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/logfile"
-	moduleapp "github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/module"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/paths"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/processlock"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/worker"
+	moduleconfig "github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/config"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/configschema"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/host"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/httpapi"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/logfile"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/paths"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/platform"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/processlock"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/worker"
 )
 
+var version, build = "dev", "0"
+var target = runtime.GOOS
+
 func main() {
-	if err := run(context.Background(), os.Args[1:]); err != nil {
+	if err := runHost(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -27,24 +31,41 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	layout := paths.Default()
-	if !filepath.IsAbs(layout.Root()) || filepath.Dir(layout.Root()) == layout.Root() ||
-		(runtime.GOOS == "android" && (!filepath.IsAbs(layout.DevRoot()) || layout.DevRoot() == "/")) {
-		return errors.New("无法确定模块或状态目录")
+	if len(args) == 1 {
+		switch args[0] {
+		case "install-preserve":
+			return installHome(layout, platform.OS(target), installPreserve)
+		case "install-nodes":
+			return installHome(layout, platform.OS(target), installNodes)
+		case "install-fresh":
+			return installHome(layout, platform.OS(target), installFresh)
+		case "install-stage-preserve":
+			return stageInstallHome(layout, platform.OS(target), installPreserve)
+		case "install-stage-nodes":
+			return stageInstallHome(layout, platform.OS(target), installNodes)
+		case "install-stage-fresh":
+			return stageInstallHome(layout, platform.OS(target), installFresh)
+		case "install-commit-stage":
+			return commitInstallStage(layout)
+		}
+	}
+	if err := prepareHome(layout, len(args) == 0); err != nil {
+		return err
 	}
 	if runtime.GOOS == "android" {
 		if err := os.Setenv("TMPDIR", layout.Temp()); err != nil {
 			return err
 		}
 	}
-	m := moduleapp.NewOptions(layout.Root())
-	opts := moduleapp.WorkerOptions(m)
+	m := host.FromLayout(layout, platform.OS(target), version, build)
+	opts := host.WorkerOptions(m)
 	if len(args) == 1 {
 		switch args[0] {
 		case "check":
-			if _, err := apiconfig.Load(opts.APIConfig); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if err := configschema.Check(layout); err != nil {
 				return err
 			}
-			return moduleapp.CheckService(ctx, m)
+			return host.CheckService(ctx, m)
 		case "stop":
 			if err := worker.Stop(opts); err != nil {
 				return err
@@ -56,14 +77,17 @@ func run(ctx context.Context, args []string) error {
 			defer lock.Release()
 			os.Remove(opts.PIDFile)
 			os.Remove(opts.PIDFile + ".ready")
-			_, err = moduleapp.ManageService(ctx, m, "stop")
+			_, err = host.ManageService(ctx, m, "stop")
 			return err
 		}
 	}
 	if len(args) != 0 {
-		return errors.New("usage: netproxyd [stop|check]")
+		return errors.New("usage: netproxyd [stop|check|install-preserve|install-nodes|install-fresh|install-stage-preserve|install-stage-nodes|install-stage-fresh|install-commit-stage]")
 	}
 	reason := os.Getenv("NETPROXY_START")
+	if m.Platform.Desktop() {
+		reason = "boot"
+	}
 	os.Unsetenv("NETPROXY_START")
 	if reason == "action" {
 		fmt.Println("启动模块与核心")
@@ -81,22 +105,25 @@ func run(ctx context.Context, args []string) error {
 		logger.Print(logfile.FormatEntry(logfile.Entry{Level: "ERROR", Component: component, Event: event, Result: "failed", Message: err.Error()}))
 	}
 	opts.Initialize = func(ctx context.Context) error {
-		if _, err := layout.EnsureTemp(); err != nil {
+		if err := initializeHome(layout, m.Platform); err != nil {
 			return err
 		}
-		if err := os.MkdirAll(layout.SingBoxData(), 0o700); err != nil {
-			return err
-		}
-		if _, err := apiconfig.Initialize(ctx, opts.APIConfig); err != nil {
-			report("api", "api.initialize", err)
-			return err
-		}
-		if err := moduleapp.InitializeHost(ctx, m, reason); err != nil {
+		if err := host.InitializeHost(ctx, m, reason); err != nil {
 			report("service", "service.initialize", err)
 		}
 		return ctx.Err()
 	}
 	opts.RunServer = func(ctx context.Context, wake <-chan struct{}) error {
+		if m.Platform.Desktop() {
+			defer func() {
+				shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+				defer cancel()
+				if _, err := host.ManageService(shutdown, m, "stop"); err != nil {
+					report("service", "service.shutdown", err)
+				}
+			}()
+			return runAPIServer(ctx, opts.HostConfig, m, wake, func(err error) { report("api", "api.listen", err) })
+		}
 		ctx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
 		go func() {
@@ -105,16 +132,16 @@ func run(ctx context.Context, args []string) error {
 			if reason == "boot" {
 				delay = time.Minute
 			}
-			moduleapp.RepairGoogleConnectivity(ctx, m, delay)
+			host.RepairGoogleConnectivity(ctx, m, delay)
 		}()
 		defer func() { cancel(); <-done }()
-		return runAPIServer(ctx, opts.APIConfig, m, wake, func(err error) { report("api", "api.listen", err) })
+		return runAPIServer(ctx, opts.HostConfig, m, wake, func(err error) { report("api", "api.listen", err) })
 	}
 	return worker.RunProcess(ctx, opts, logger)
 }
 
-func runAPIServer(ctx context.Context, path string, options moduleapp.Options, wake <-chan struct{}, report func(error)) error {
-	return runAPIHost(ctx, path, wake, report, func(ctx context.Context, config apiconfig.Config) error {
+func runAPIServer(ctx context.Context, path string, options host.Options, wake <-chan struct{}, report func(error)) error {
+	return runAPIHost(ctx, path, wake, report, func(ctx context.Context, config moduleconfig.APIConfig) error {
 		server, err := httpapi.New(options, config)
 		if err != nil {
 			return err
@@ -123,9 +150,9 @@ func runAPIServer(ctx context.Context, path string, options moduleapp.Options, w
 	})
 }
 
-func runAPIHost(ctx context.Context, path string, wake <-chan struct{}, report func(error), serve func(context.Context, apiconfig.Config) error) error {
+func runAPIHost(ctx context.Context, path string, wake <-chan struct{}, report func(error), serve func(context.Context, moduleconfig.APIConfig) error) error {
 	const maxRetry = 30 * time.Second
-	var active apiconfig.Config
+	var active moduleconfig.APIConfig
 	var cancel context.CancelFunc
 	var done chan error
 	var started time.Time
@@ -184,7 +211,7 @@ func runAPIHost(ctx context.Context, path string, wake <-chan struct{}, report f
 		if ctx.Err() != nil {
 			continue
 		}
-		config, err := apiconfig.Load(path)
+		config, err := moduleconfig.LoadAPI(path)
 		if err != nil {
 			failed(err)
 			continue

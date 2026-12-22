@@ -13,13 +13,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/catalog"
-	moduleconfig "github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/config"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/logfile"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/paths"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/provider"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/serviceapi"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/subscription"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/catalog"
+	moduleconfig "github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/config"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/logfile"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/paths"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/provider"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/serviceapi"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/subscription"
 )
 
 const (
@@ -62,8 +62,7 @@ type Options struct {
 	ProgressDir    string
 	PIDFile        string
 	LogFile        string
-	ModuleConfig   string
-	APIConfig      string
+	HostConfig     string
 	SingBoxPath    string
 	ServiceAPI     *serviceapi.Runtime
 	ProxyURL       string
@@ -170,8 +169,8 @@ func Run(ctx context.Context, options Options, wake <-chan struct{}, logger *log
 	for {
 		var configErr error
 		watch := options.NetworkWatchEnabled && options.NetworkEvaluate != nil
-		if watch && options.ModuleConfig != "" {
-			module, err := moduleconfig.LoadModule(options.ModuleConfig)
+		if watch && options.HostConfig != "" {
+			module, err := moduleconfig.LoadModule(options.HostConfig)
 			if err != nil {
 				configErr = err
 				watch = false
@@ -217,7 +216,7 @@ func Run(ctx context.Context, options Options, wake <-chan struct{}, logger *log
 		} else {
 			consecutiveFailures = 0
 		}
-		if nearest == 0 && !networkWatchEnabled && options.Telemetry == nil && options.APIConfig == "" {
+		if nearest == 0 && !networkWatchEnabled && options.Telemetry == nil && options.RunServer == nil {
 			logWorker(logger, "INFO", "worker.run", "stopped", "没有启用自动更新的订阅，Worker 退出")
 			return nil
 		}
@@ -611,7 +610,7 @@ func runtimeProviderMatches(outbounds []serviceapi.GroupItem, runtimeTag string,
 }
 
 func validateOptions(options Options) error {
-	for name, value := range map[string]string{"Catalog 根目录": options.Root, "PID 文件": options.PIDFile, "模块配置": options.ModuleConfig} {
+	for name, value := range map[string]string{"Catalog 根目录": options.Root, "PID 文件": options.PIDFile, "模块配置": options.HostConfig} {
 		if strings.TrimSpace(value) == "" {
 			return fmt.Errorf("%s不能为空", name)
 		}

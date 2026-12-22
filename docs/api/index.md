@@ -4,9 +4,15 @@
 
 [接口参考](/api/reference) · [OpenAPI 3.1.2](/openapi.json) · [连接与安全](/config/http-api)
 
+V9 的宿主配置目标为 `netproxy`、`netproxy/wifi` 和 `netproxy/auto_start`。先读取 `GET /api/v1/info` 返回的 `capabilities` 对象，按 `inbound_backends`、`app_proxy`、`auto_start`、`network_matching`、`tun_auto_redirect` 展示功能。
+
 ## 首次连接
 
-默认允许任何网页来源，仍需 Bearer 鉴权。仅当设备显式配置空密钥时，省略 Authorization 请求头即可。
+三端默认使用 `http://127.0.0.1:9090` 和公开密钥 `NETPROXY`。仅显式设置空密钥时可省略 Authorization。`allow_origins` 省略、为空数组或包含 `*` 均允许任意来源。即使只监听本机，能访问此接口的网页也可能管理代理，建议更换密钥并限制来源。详见[连接与安全](/config/http-api)。
+
+Linux 的 `platform` 为 `linux`，仅支持 TUN，启用 `auto_start` 和 `tun_auto_redirect` 能力，不开放 Android 专属接口。
+
+配置表单和 JSON 补全应以 `capabilities.tun_fields` 为准。Windows 和 Linux 返回受管 TUN 的字段白名单；Android 省略此字段，使用内核原生字段。该限制不影响主配置的其他入站。网卡候选项来自同一响应的 `data.interfaces`，只由支持接口过滤的 Android 宿主提供，不读取浏览器或管理器所在设备的网卡。
 
 在可信终端把密钥放入环境变量 `NETPROXY_TOKEN`，不要写进命令历史、查询参数、前端构建产物或公开日志。
 
@@ -15,14 +21,14 @@ export NETPROXY_API=http://127.0.0.1:9090/api/v1
 curl "$NETPROXY_API/info" -H "Authorization: Bearer $NETPROXY_TOKEN"
 ```
 
-网页应用应使用用户当次提供的密钥，并限制目标地址。跨设备请先设置监听地址和来源白名单。HTTP 不能验证服务端身份或保护传输内容，局域网中的第三方可能获取全部管理权限。Android 的本机私有交付不向外部客户端提供密钥。
+网页应用应使用用户当次提供的密钥，并限制目标地址。跨设备请先设置监听地址和来源白名单。HTTP 不能验证服务端身份或保护传输内容，局域网中的第三方可能获取全部管理权限。宿主不向客户端交付密钥。
 
 ## 调用约定
 
 - 请求和响应使用 UTF-8；JSON 请求体上限 4 MiB。不要重复传参、提交未知字段或 null。无参数操作省略正文或发送空对象。
 - GET 读取，POST 创建或执行动作，PUT 设置目标值或完整替换，PATCH 只更新所给字段，DELETE 删除。空字符串、false、0 和缺失字段不同。
 - 响应固定为 `schema`、`ok`、`code`、`message`、`data`。检查 HTTP 状态和 schema=1，再检查 ok 与 code。不要解析中文 message。成功的图标、诊断包和 [SSE](/api/events) 不采用普通 JSON 响应。
-- 查询使用 URLSearchParams；路径参数单独编码。配置目标 `module/auto_start` 是一个路径段：`module%2Fauto_start`，不是设备路径。
+- 查询使用 URLSearchParams；路径参数单独编码。配置目标 `netproxy/auto_start` 是一个路径段：`netproxy%2Fauto_start`，不是设备路径。
 - 开启订阅编辑、节点详情、分享与配置读取时按敏感数据处理。不要把这些结果放入公共缓存或上报。
 - 数字时间以字段单位为准，核心身份为 Unix 毫秒；订阅计划时间字符串按服务端返回的时区解析。大计数器可能超过 JavaScript 安全整数，精确统计应使用无损 JSON 解码。
 

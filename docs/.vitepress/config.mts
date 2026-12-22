@@ -52,6 +52,7 @@ export default defineConfig({
       { text: '开始使用', link: '/guide/introduction' },
       { text: '配置参考', link: '/config/module' },
       { text: '开发者 API', link: '/api/' },
+      { text: '管理面板', link: '/panel/', target: '_self' },
       { text: '更新日志', link: '/changelog' },
       {
         text: '更多',
@@ -167,9 +168,9 @@ export default defineConfig({
       ]
     },
 
-    socialLinks: [{ icon: 'github', link: 'https://github.com/Fanju6/NetProxy-Magisk' }],
+    socialLinks: [{ icon: 'github', link: 'https://github.com/NetProxy-Project/NetProxy' }],
     editLink: {
-      pattern: 'https://github.com/Fanju6/NetProxy-Magisk/edit/main/docs/:path',
+      pattern: 'https://github.com/NetProxy-Project/NetProxy/edit/main/docs/:path',
       text: '在 GitHub 上编辑此页'
     },
     footer: {

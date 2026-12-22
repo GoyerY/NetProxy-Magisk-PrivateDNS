@@ -1,6 +1,33 @@
 # 更新日志
 
-本页收录 GitHub Releases 中发布的正式版本，按发布时间倒序排列；不包含持续更新的 `nightly Pre-release`。
+本页收录正式版本和有独立版本号的预发布；不记录每次 `nightly` 构建。
+
+## 版本 9.0.0
+
+### 桌面端
+
+- 新增 Windows 11 x64 和 Linux x64 支持，分别提供 MSI 与 Debian / Ubuntu DEB 安装包。后台由 Windows 服务或 systemd 管理，桌面端使用 TUN；支持开机自启、系统托盘驻留，关闭管理器不会停止代理。
+- Windows 与 Linux 安装时可选择保留数据、重置配置并保留节点订阅，或全新安装清除数据。
+
+### 管理器与 Web
+
+- 管理器从 Android 扩展至 Windows 和 Linux；四端共用页面与主要业务逻辑，并按平台提供对应能力。桌面端不提供 eBPF、分应用代理和 Wi-Fi 策略。
+- 新增在线 Web 面板，并支持 KernelSU 模块内置 WebUI。面板直接连接设备 API；首次连接填写 API 地址和密钥，验证后保存。
+- 共享界面适配宽屏布局，统一资源详情和 JSON 编辑体验。
+
+### 模块与 API
+
+- 使用 `netproxyd` 统一管理三端后台、内核生命周期、配置和数据目录。Android 模块安装支持保留数据、仅保留节点与订阅、全新安装，并可选择是否安装管理器。
+- 管理 API 支持三端和 Web 客户端，提供 REST、SSE 与 OpenAPI 文档。API 设置统一保存在 `config/netproxy.json`；默认监听 `127.0.0.1:9090`，默认密钥为 `NETPROXY`，默认允许任意网页来源。
+- 默认入站关闭 IPv6 流量接管；这不影响 sing-box 本身使用 IPv6。设备统计扩展到桌面端，官方构建默认开启，详见[隐私政策](https://www.netproxy.store/privacy)。
+
+### 升级说明
+
+- 从 V8 或 V9 预发布版升级需要[全新安装](https://www.netproxy.store/guide/installation)。请先备份节点和订阅，再按对应平台说明移除旧版并安装 V9；V9 不迁移旧版本配置。
+
+## 版本 8.9.4
+
+- 修复真我（realme）设备在 ColorOS 16 和 17 上跳过 Google 联网兼容处理的问题（#333）。
 
 ## 版本 8.9.3（发布准备）
 
@@ -52,7 +79,7 @@
 
 - **请同步升级 Android 管理器。** 从 8.8.0 升级可选择「保留现有数据」，无需重置节点和订阅。保留配置时沿用原有 API 地址和密钥，内置规则仅覆盖同名文件，保留旧配置可能引用的其他离线规则。
 - 全新安装或恢复默认配置后，NetProxy 管理 API、sing-box Service API 和 Clash API 分别监听本机 `9090`、`9091`、`9092`，默认密钥均为 `NETPROXY`。不要只替换其中一个配置文件而造成端口冲突。
-- **安全提醒：** 管理 API 的 `allow_origins` 省略或为空数组时，现改为允许任意网页来源，已有配置同样生效。公开默认密钥不能防止其他应用或可访问接口的网页控制模块。建议在 `config/api.json` 设置独立强密钥并限定可信来源。显式设置空密钥将关闭鉴权。
+- **安全提醒：** 管理 API 的 `allow_origins` 省略或为空数组时，现改为允许任意网页来源，已有配置同样生效。公开默认密钥不能防止其他应用或可访问接口的网页控制模块。建议在 `config/netproxy.json` 的 `api` 对象中设置独立强密钥并限定可信来源。显式设置空密钥将关闭鉴权。
 - **第三方客户端需适配：** `POST /api/v1/nodes` 和 `POST /api/v1/nodes/import` 必须提供目标本地分组的 `group_id`。移除 `GET /api/v1/catalog/groups/{id}/history` 及订阅更新历史，保留最近更新状态、失败原因和运行日志。
 
 ### 管理器与资源
@@ -104,7 +131,7 @@
 ### 升级说明
 
 - 从 8.7.6 升级可选「保留现有数据」，请一并更新模块内附的管理器。本版无需额外迁移配置。
-- 仍沿用旧版默认远程规则的用户，请参照 [8.7.6 的升级说明](https://github.com/Fanju6/NetProxy-Magisk/releases/tag/v8.7.6) 检查 `initial_path`。从 8.6.2 或更早版本直升，请先备份并遵循 [8.7.0 的升级说明](https://github.com/Fanju6/NetProxy-Magisk/releases/tag/v8.7.0)。
+- 仍沿用旧版默认远程规则的用户，请参照 [8.7.6 的升级说明](https://github.com/NetProxy-Project/NetProxy/releases/tag/v8.7.6) 检查 `initial_path`。从 8.6.2 或更早版本直升，请先备份并遵循 [8.7.0 的升级说明](https://github.com/NetProxy-Project/NetProxy/releases/tag/v8.7.0)。
 
 * * *
 
@@ -127,7 +154,7 @@
 
 - 从 8.7.x 升级可选「保留现有数据」，请一并更新模块内附的管理器。**保留现有数据不会自动修改旧配置。**
 - 沿用旧版默认规则的用户，请先备份配置，再将 `route.rule_set` 中指向 `./rules/remote/Ads_AWAvenue.json` 和 `./rules/remote/{tag}.srs` 的两处 `path` 改名为 `initial_path`，路径值不变。保留 `experimental.cache_file.enabled: true`，不要改动本地规则的 `path`，无需删除缓存。使用新版默认配置的用户无需操作。
-- 从 8.6.2 或更早版本直升，请先备份并遵循 [8.7.0 的升级说明](https://github.com/Fanju6/NetProxy-Magisk/releases/tag/v8.7.0)。
+- 从 8.6.2 或更早版本直升，请先备份并遵循 [8.7.0 的升级说明](https://github.com/NetProxy-Project/NetProxy/releases/tag/v8.7.0)。
 
 * * *
 
@@ -147,7 +174,7 @@
 ### 升级说明
 
 - 从 8.7.x 升级可选「保留现有数据」，建议一并更新模块内附的管理器。
-- 从 8.6.2 或更早版本直升，请先备份并遵循 [8.7.0 的升级说明](https://github.com/Fanju6/NetProxy-Magisk/releases/tag/v8.7.0)。
+- 从 8.6.2 或更早版本直升，请先备份并遵循 [8.7.0 的升级说明](https://github.com/NetProxy-Project/NetProxy/releases/tag/v8.7.0)。
 
 * * *
 
@@ -168,7 +195,7 @@
 ### 升级说明
 
 - 从 8.7.x 升级可选「保留现有数据」。建议一并更新模块内附的管理器，已有节点、策略组和路由无需重新配置。
-- 从 8.6.2 或更早版本直升，请先备份并遵循 [8.7.0 的升级说明](https://github.com/Fanju6/NetProxy-Magisk/releases/tag/v8.7.0)。
+- 从 8.6.2 或更早版本直升，请先备份并遵循 [8.7.0 的升级说明](https://github.com/NetProxy-Project/NetProxy/releases/tag/v8.7.0)。
 
 * * *
 
@@ -193,7 +220,7 @@
 ### 升级说明
 
 - 从 8.7.x 升级可选「保留现有数据」。建议使用模块包内附的管理器一并更新，本版不会用默认配置覆盖已保存的节点、策略组或路由。
-- 从 8.6.2 或更早版本直升，请先备份并遵循 [8.7.0 的升级说明](https://github.com/Fanju6/NetProxy-Magisk/releases/tag/v8.7.0)。
+- 从 8.6.2 或更早版本直升，请先备份并遵循 [8.7.0 的升级说明](https://github.com/NetProxy-Project/NetProxy/releases/tag/v8.7.0)。
 
 * * *
 
@@ -214,7 +241,7 @@
 ### 升级说明
 
 - 从 8.7.0 或 8.7.1 升级可选「保留现有数据」。已有策略组、默认成员和路由不会被新版默认配置替换；不必为使用新版而重置配置。
-- 从 8.6.2 或更早版本直升，请先备份并遵循 [8.7.0 的升级说明](https://github.com/Fanju6/NetProxy-Magisk/releases/tag/v8.7.0)。
+- 从 8.6.2 或更早版本直升，请先备份并遵循 [8.7.0 的升级说明](https://github.com/NetProxy-Project/NetProxy/releases/tag/v8.7.0)。
 
 * * *
 
@@ -234,7 +261,7 @@
 
 ### 升级说明
 
-- 从 8.7.0 升级可选「保留现有数据」。从 8.6.2 或更早版本直升，请先备份并遵循 [8.7.0 的升级说明](https://github.com/Fanju6/NetProxy-Magisk/releases/tag/v8.7.0)。
+- 从 8.7.0 升级可选「保留现有数据」。从 8.6.2 或更早版本直升，请先备份并遵循 [8.7.0 的升级说明](https://github.com/NetProxy-Project/NetProxy/releases/tag/v8.7.0)。
 
 * * *
 
@@ -1798,4 +1825,4 @@
 
 ## v1.0.0（2025-05-11）
 
-**Full Changelog**: https://github.com/Fanju6/NetProxy-Magisk/commits/v1.0.0
+**Full Changelog**: https://github.com/NetProxy-Project/NetProxy/commits/v1.0.0

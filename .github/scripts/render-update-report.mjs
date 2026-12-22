@@ -2,17 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const REPORT_FILES = {
-  rules: 'rules.json',
-  singBox: 'sing-box.json',
-  npm: 'npm.json',
-  android: 'android.json',
-  actions: 'actions.json',
-  verification: 'verification.json',
-}
-
 function readJson(reportDir, name, fallback) {
-  const file = path.join(reportDir, REPORT_FILES[name])
+  const file = path.join(reportDir, name + '.json')
   if (!fs.existsSync(file)) return fallback
   return JSON.parse(fs.readFileSync(file, 'utf8'))
 }
@@ -96,7 +87,7 @@ function renderRules(lines, rules) {
       lines.push(`  - 最新提交：${[message, date].filter(Boolean).join('，')}`)
     }
 
-    if (Number.isFinite(Number(item.oldRuleCount)) && Number.isFinite(Number(item.newRuleCount))) {
+    if (Number.isFinite(item.oldRuleCount) && Number.isFinite(item.newRuleCount)) {
       lines.push(`  - 规则条目：${item.oldRuleCount} → ${item.newRuleCount}`)
     }
 
@@ -185,6 +176,15 @@ function renderAndroid(lines, report) {
   }
 }
 
+function renderGo(lines, dependencies) {
+  if (dependencies.length === 0) return
+  lines.push('#### Go 依赖', '')
+  for (const dependency of dependencies) {
+    lines.push(`- \`${dependency.name}\`：\`${dependency.from}\` → \`${dependency.to}\``)
+  }
+  lines.push('')
+}
+
 function renderActions(lines, actions) {
   if (actions.length === 0) return
   lines.push('#### GitHub Actions（待人工升级）', '')
@@ -201,12 +201,12 @@ function renderActions(lines, actions) {
   lines.push('')
 }
 
-function reviewRequirements(data, npmProjects, androidUpdated, actions) {
+function reviewRequirements(data, npmProjects, androidUpdated, goDependencies, actions) {
   const requirements = []
   if (data.singBox) {
     requirements.push('**核心更新**：核对 sing-box 上游变更、Schema、Native 测试和必要的真机 eBPF 验证。')
   }
-  if (npmProjects.length > 0 || androidUpdated.length > 0) {
+  if (npmProjects.length > 0 || androidUpdated.length > 0 || goDependencies.length > 0) {
     requirements.push('**依赖更新**：核对锁文件与构建输出；Android 依赖还需完成单测、Lint 与构建。')
   }
   if (actions.length > 0) {
@@ -224,6 +224,7 @@ export function buildReport(data, context = {}) {
   const npmDirectChanges = npmProjects.reduce((total, project) => total + (project.changes?.length || 0), 0)
   const npmLockChanges = npmProjects.reduce((total, project) => total + (project.lockfileChangeCount || 0), 0)
   const actions = Array.isArray(data.actions) ? data.actions : []
+  const goDependencies = Array.isArray(data.go) ? data.go : []
   const android = data.android || {}
   const androidUpdated = Array.isArray(android.updated) ? android.updated : []
   const androidManual = Array.isArray(android.manual) ? android.manual : []
@@ -237,6 +238,12 @@ export function buildReport(data, context = {}) {
       label: 'npm 依赖',
       changed: npmProjects.length > 0,
       result: `${npmProjects.length} 个项目，${npmDirectChanges} 项直接依赖、${npmLockChanges} 项锁文件变化`,
+    },
+    {
+      id: 'go',
+      label: 'Go 依赖',
+      changed: goDependencies.length > 0,
+      result: goDependencies.length > 0 ? `${goDependencies.length} 项模块` : '无更新',
     },
     {
       id: 'android',
@@ -262,13 +269,14 @@ export function buildReport(data, context = {}) {
 
   const changedCategories = categories.filter((category) => category.changed)
   const npmItemCount = npmDirectChanges > 0 ? npmDirectChanges : npmProjects.length
-  const itemCount = rules.length + (data.singBox ? 1 : 0) + npmItemCount + androidUpdated.length
+  const itemCount = rules.length + (data.singBox ? 1 : 0) + npmItemCount + androidUpdated.length + goDependencies.length
   const titleParts = []
 
   if (rules.length === 1) titleParts.push(`${rules[0].name || path.basename(rules[0].path, '.srs')} 规则`)
   else if (rules.length > 1) titleParts.push(`${rules.length} 项规则资源`)
   if (data.singBox) titleParts.push('sing-box 内核')
   if (npmProjects.length > 0) titleParts.push('npm 依赖')
+  if (goDependencies.length > 0) titleParts.push('Go 依赖')
   if (androidUpdated.length > 0) titleParts.push('Android 依赖')
 
   let title = `chore(维护): 更新 ${joinChinese(titleParts)}`
@@ -277,7 +285,7 @@ export function buildReport(data, context = {}) {
   }
 
   const serverUrl = context.serverUrl || 'https://github.com'
-  const repository = context.repository || 'Fanju6/NetProxy-Magisk'
+  const repository = context.repository || 'NetProxy-Project/NetProxy'
   const workflowUrl = `${serverUrl}/${repository}/actions/workflows/update-resources.yml`
   const lines = [
     '## 每周自动更新',
@@ -302,6 +310,7 @@ export function buildReport(data, context = {}) {
     renderSingBox(lines, data.singBox)
     renderNpm(lines, npmProjects)
     renderAndroid(lines, android)
+    renderGo(lines, goDependencies)
     renderActions(lines, actions)
   } else if (androidManual.length > 0 || androidDiagnostics.length > 0 || actions.length > 0) {
     lines.push('### 检查详情', '')
@@ -309,7 +318,7 @@ export function buildReport(data, context = {}) {
     renderActions(lines, actions)
   }
 
-  const requirements = reviewRequirements(data, npmProjects, androidUpdated, actions)
+  const requirements = reviewRequirements(data, npmProjects, androidUpdated, goDependencies, actions)
   if (requirements.length > 0) {
     lines.push('### 审查要求', '')
     for (const requirement of requirements) lines.push(`- ${requirement}`)
@@ -329,10 +338,11 @@ export function buildReport(data, context = {}) {
 export function loadReport(reportDir) {
   return {
     rules: readJson(reportDir, 'rules', []),
-    singBox: readJson(reportDir, 'singBox', null),
+    singBox: readJson(reportDir, 'sing-box', null),
     npm: readJson(reportDir, 'npm', []),
     android: readJson(reportDir, 'android', null),
     actions: readJson(reportDir, 'actions', []),
+    go: readJson(reportDir, 'go', []),
     verification: readJson(reportDir, 'verification', []),
   }
 }

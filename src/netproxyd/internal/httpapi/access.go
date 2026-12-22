@@ -10,12 +10,12 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/apiconfig"
-	moduleapp "github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/module"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/paths"
+	moduleconfig "github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/config"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/host"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/paths"
 )
 
-func Probe(ctx context.Context, config apiconfig.Config) (map[string]any, error) {
+func Probe(ctx context.Context, config moduleconfig.APIConfig) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	data, err := LocalRequest(ctx, config, http.MethodGet, "/api/v1/info", "api.info")
@@ -29,7 +29,7 @@ func Probe(ctx context.Context, config apiconfig.Config) (map[string]any, error)
 }
 
 // LocalRequest 从回环地址调用本机管理接口，不使用环境代理或跟随重定向。
-func LocalRequest(ctx context.Context, config apiconfig.Config, method, path, code string) (map[string]any, error) {
+func LocalRequest(ctx context.Context, config moduleconfig.APIConfig, method, path, code string) (map[string]any, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
@@ -103,7 +103,7 @@ func (s *Server) exportDiagnostics(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r.Context(), busy())
 		return
 	}
-	directory, err := paths.New(s.options.ModuleDir).EnsureTemp()
+	directory, err := paths.New(s.options.Home).EnsureTemp()
 	if err != nil {
 		s.fail(w, r.Context(), err)
 		return
@@ -114,7 +114,7 @@ func (s *Server) exportDiagnostics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer os.Remove(file.Name())
-	err = moduleapp.ExportDiagnostics(options, contextWriter{ctx: ctx, Writer: file})
+	err = host.ExportDiagnostics(options, contextWriter{ctx: ctx, Writer: file})
 	err = errors.Join(err, file.Sync(), file.Close())
 	if err != nil {
 		s.fail(w, r.Context(), err)

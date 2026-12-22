@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/androidplatform"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/contract"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/paths"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/androidplatform"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/contract"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/paths"
 )
 
 type platformFunc func(context.Context, androidplatform.Request) (jsontext.Value, error)
@@ -44,7 +44,7 @@ func TestAndroidAppsPreparePrivateCacheAndRemainCancellable(t *testing.T) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if request.Operation != "apps" || request.IconCache != paths.New(s.options.ModuleDir).AndroidIcons() {
+		if request.Operation != "apps" || request.IconCache != paths.New(s.options.Home).AndroidIcons() {
 			t.Fatal(request)
 		}
 		info, err := os.Stat(request.IconCache)
@@ -144,7 +144,7 @@ func TestAndroidIconReadsCachedFileWithoutPlatformAndSupportsETag(t *testing.T) 
 		return nil, nil
 	})
 	key := strings.Repeat("a", 64)
-	cache := paths.New(s.options.ModuleDir).AndroidIcons()
+	cache := paths.New(s.options.Home).AndroidIcons()
 	if err := os.MkdirAll(cache, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestAndroidAppsIconKeyCanBeReadUnchanged(t *testing.T) {
 	key := strings.Repeat("a", 64)
 	png := "\x89PNG\r\n\x1a\nfixture"
 	s.platform = platformFunc(func(ctx context.Context, request androidplatform.Request) (jsontext.Value, error) {
-		if request.Operation != "apps" || request.IconCache != paths.New(s.options.ModuleDir).AndroidIcons() {
+		if request.Operation != "apps" || request.IconCache != paths.New(s.options.Home).AndroidIcons() {
 			t.Fatal(request)
 		}
 		if err := os.WriteFile(filepath.Join(request.IconCache, key+".png"), []byte(png), 0o600); err != nil {

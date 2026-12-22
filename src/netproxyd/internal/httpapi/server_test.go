@@ -19,11 +19,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/androidplatform"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/catalog"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/contract"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/paths"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/subscription"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/androidplatform"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/catalog"
+	moduleconfig "github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/config"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/contract"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/host"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/paths"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/platform"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/subscription"
 )
 
 func TestBrowserAccess(t *testing.T) {
@@ -68,10 +71,23 @@ func TestPreflightRejectsUnknownCapabilities(t *testing.T) {
 	}
 }
 
-func TestLANAccess(t *testing.T) {
-	s := resourceFixture(t)
-	s.config.Listen = "0.0.0.0:9090"
-	s.config.AllowOrigins = []string{"https://example.org"}
+func TestPlatformAccess(t *testing.T) {
+	for _, target := range []platform.OS{platform.Android, platform.Windows, platform.Linux} {
+		t.Run(string(target), func(t *testing.T) {
+			options := host.NewOptions(t.TempDir())
+			options.Platform = target
+			testLANAccess(t, options)
+			testOriginAndOptionalBearer(t, options)
+		})
+	}
+}
+
+func testLANAccess(t *testing.T, options host.Options) {
+	s, err := New(options, moduleconfig.APIConfig{Listen: "0.0.0.0:9090", Secret: moduleconfig.DefaultAPISecret, AllowOrigins: []string{"https://example.org"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.stopEvents()
 	for _, tc := range []struct {
 		peer, host, path string
 		code             int
@@ -103,8 +119,7 @@ func TestCredentialProvisioningRouteRemoved(t *testing.T) {
 	}
 }
 
-func TestOriginAndOptionalBearer(t *testing.T) {
-	s := resourceFixture(t)
+func testOriginAndOptionalBearer(t *testing.T, options host.Options) {
 	for _, tc := range []struct {
 		origins       []string
 		secret, allow string
@@ -116,7 +131,11 @@ func TestOriginAndOptionalBearer(t *testing.T) {
 		{[]string{"https://*.example.org"}, "", "https://panel.example.org", 200},
 		{[]string{"https://*.example.com"}, "", "", 403},
 	} {
-		s.config.AllowOrigins, s.config.Secret = tc.origins, tc.secret
+		s, err := New(options, moduleconfig.APIConfig{Listen: moduleconfig.DefaultAPIListen, Secret: tc.secret, AllowOrigins: tc.origins})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.stopEvents()
 		req := httptest.NewRequest("GET", "/api/v1/info", nil)
 		req.Host = s.config.Listen
 		req.Header.Set("Origin", "https://panel.example.org")
@@ -206,7 +225,7 @@ func TestHeadNeverEntersResourcesOrEvents(t *testing.T) {
 	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{}}
 	defer client.CloseIdleConnections()
 	for _, test := range []struct{ path, allowed string }{
-		{"/api/v1/info", "GET"}, {"/api/v1/configs/module", "GET, PUT"}, {"/api/v1/events", "GET"},
+		{"/api/v1/info", "GET"}, {"/api/v1/configs/netproxy", "GET, PUT"}, {"/api/v1/events", "GET"},
 	} {
 		request, err := http.NewRequestWithContext(t.Context(), http.MethodHead, server.config.LocalURL()+test.path, nil)
 		if err != nil {
@@ -355,12 +374,12 @@ func TestAcceptedWriteSurvivesDisconnectAndShutdownDrains(t *testing.T) {
 
 func TestInfoAndWholeConfigReadSurviveBrokenModule(t *testing.T) {
 	server := resourceFixture(t)
-	for _, path := range []string{server.options.ModuleConfig, server.options.InboundConfig} {
+	for _, path := range []string{server.options.HostConfig, server.options.InboundConfig} {
 		if err := os.WriteFile(path, []byte("{broken"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, path := range []string{"/api/v1/info", "/api/v1/configs/module", "/api/v1/configs/inbound"} {
+	for _, path := range []string{"/api/v1/info", "/api/v1/configs/netproxy", "/api/v1/configs/inbound"} {
 		request := httptest.NewRequest("GET", path, nil)
 		request.Host = server.config.Listen
 		request.Header.Set("Authorization", "Bearer "+server.config.Secret)
@@ -382,7 +401,7 @@ func TestDiagnosticDownloadIsCompleteAndOmitsCredentials(t *testing.T) {
 	if writer.Code != 200 || writer.Header().Get("Content-Type") != "application/gzip" {
 		t.Fatal(writer.Code, writer.Body.String())
 	}
-	if entries, err := os.ReadDir(paths.New(server.options.ModuleDir).Temp()); err != nil || len(entries) != 0 {
+	if entries, err := os.ReadDir(paths.New(server.options.Home).Temp()); err != nil || len(entries) != 0 {
 		t.Fatalf("诊断包未在模块工作区生成并清理: %v %v", entries, err)
 	}
 	archive, err := gzip.NewReader(bytes.NewReader(writer.Body.Bytes()))
@@ -391,6 +410,7 @@ func TestDiagnosticDownloadIsCompleteAndOmitsCredentials(t *testing.T) {
 	}
 	defer archive.Close()
 	reader := tar.NewReader(archive)
+	configFound := false
 	for {
 		header, err := reader.Next()
 		if err == io.EOF {
@@ -403,9 +423,13 @@ func TestDiagnosticDownloadIsCompleteAndOmitsCredentials(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(header.Name, "api.json") || bytes.Contains(content, []byte(server.config.Secret)) {
+		if bytes.Contains(content, []byte(server.config.Secret)) {
 			t.Fatal("诊断包包含管理凭据")
 		}
+		configFound = configFound || header.Name == "config/netproxy.json"
+	}
+	if !configFound {
+		t.Fatal("诊断包未包含脱敏后的统一模块配置")
 	}
 }
 
@@ -452,7 +476,7 @@ func TestShutdownCancelsSubscriptionTransferButPreservesProvider(t *testing.T) {
 	server, stopServer, done := serveFixture(t)
 	defer stopServer()
 	resourceSubscriptionFixture(t, server, "slow-subscription", upstream.URL)
-	provider := paths.New(server.options.ModuleDir).Catalog()
+	provider := paths.New(server.options.Home).Catalog()
 	provider = filepath.Join(provider, "slow-subscription", "provider.json")
 	before, err := os.ReadFile(provider)
 	if err != nil {
@@ -550,14 +574,13 @@ func TestHTTPStatusIsExplicitAndDoesNotChangeCLIExitStatus(t *testing.T) {
 
 func TestInfoCachesVersionAndPreservesMemoryFields(t *testing.T) {
 	fixture := resourceFixture(t)
-	file := paths.New(fixture.options.ModuleDir).ModuleProp()
-	resourceWriteFile(t, file, "version=v8.5.3\nversionCode=1084\n")
+	fixture.options.Version, fixture.options.Build = "v8.5.3", "1084"
 	server, err := New(fixture.options, fixture.config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer server.stopEvents()
-	resourceWriteFile(t, file, "version=changed\nversionCode=0\n")
+	fixture.options.Version = "changed"
 	_, response := resourceRequest(t, server, http.MethodGet, "/api/v1/info", "")
 	var info struct {
 		Version string            `json:"version"`

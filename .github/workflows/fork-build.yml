@@ -1,4 +1,4 @@
-name: Fork Build & Verify (Private DNS)
+name: Fork Build & Verify (Android Only)
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build-module:
-    name: Verify & Build NetProxy Module
+    name: Verify & Build Android Module
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -46,19 +46,25 @@ jobs:
         run: |
           set -euo pipefail
           sh tests/ci_verify.sh
-          install -m 0755 "$NETPROXY_CI_BUILD_DIR/netproxyd-android" src/module/bin/netproxyd
+          install -m 0755 "$NETPROXY_CI_BUILD_DIR/netproxyd-android" src/packaging/android/bin/netproxyd
 
       - name: Compute metadata
         id: meta
         run: sh .github/scripts/build-metadata.sh >> "$GITHUB_OUTPUT"
 
-      - name: Package base Magisk module zip
+      - name: Package base Android Magisk module zip
         env:
           MODULE_NAME: ${{ steps.meta.outputs.module_name }}
           COMMIT_COUNT: ${{ steps.meta.outputs.commit_count }}
         run: |
-          sed -i "s/^versionCode=.*/versionCode=$COMMIT_COUNT/" src/module/module.prop
-          sh .github/scripts/package-module.sh src/module "$GITHUB_WORKSPACE" "$MODULE_NAME"
+          set -euo pipefail
+          stage="$(mktemp -d "$RUNNER_TEMP/android-package.XXXXXX")"
+          trap 'rm -rf "$stage"' EXIT
+          cp -a src/packaging/android/. "$stage/"
+          cp -a src/defaults "$stage/defaults"
+          rm "$stage/defaults/inbound/windows.json" "$stage/defaults/inbound/linux.json"
+          sed -i "s/^version=.*/version=v$(cat VERSION)/;s/^versionCode=.*/versionCode=$COMMIT_COUNT/" "$stage/module.prop"
+          sh .github/scripts/package-module.sh "$stage" "$GITHUB_WORKSPACE" "$MODULE_NAME"
 
       - name: Upload base module content
         uses: actions/upload-artifact@v7
@@ -91,7 +97,7 @@ jobs:
           java-version: 25
 
       - name: Setup Gradle cache
-        uses: gradle/actions/setup-gradle@v5
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Ensure Android SDK components
         run: |
@@ -101,7 +107,7 @@ jobs:
               'platforms;android-37.2' 'build-tools;37.0.0' --channel=1
           fi
 
-      - name: Prepare signing keystore and pin manager certificate in platform dex
+      - name: Prepare signing keystore
         id: sign-prep
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -125,18 +131,18 @@ jobs:
           printf 'cert_sha256=%s\n' "$CERT_SHA256" >> "$GITHUB_OUTPUT"
 
       - name: Build Android manager APK and platform dex
-        working-directory: src/android
+        working-directory: src/manager
         env:
           MANAGER_VERSION: ${{ steps.meta.outputs.manager_version }}
           BUILD_ID: ${{ steps.meta.outputs.short_sha }}
         run: |
-          ./gradlew :app:assembleRelease :module-bridge:assembleDex \
+          ./gradlew :android:assembleRelease :android-platform:assembleDex \
             -PnetproxyManagerCi=true \
             -PnetproxyManagerBuildId="$BUILD_ID" \
             -PnetproxyManagerVersion="$MANAGER_VERSION" \
             --build-cache --parallel --no-daemon
 
-      - name: Sign APK and verify certificate pin
+      - name: Sign APK and verify certificate
         env:
           MANAGER_VERSION: ${{ steps.meta.outputs.manager_version }}
           BUILD_ID: ${{ steps.meta.outputs.short_sha }}
@@ -149,7 +155,7 @@ jobs:
           set -euo pipefail
           umask 077
           KEYSTORE="$RUNNER_TEMP/netproxy-signing.jks"
-          UNSIGNED_APK="src/android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          UNSIGNED_APK="src/manager/android/build/outputs/apk/release/android-release-unsigned.apk"
           OUT_DIR="$RUNNER_TEMP/manager-out"
           SIGNED_APK="$OUT_DIR/NetProxy.apk"
           mkdir -p "$OUT_DIR"
@@ -171,7 +177,7 @@ jobs:
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$SIGNED_APK" \
             | grep -F "certificate SHA-256 digest: $EXPECTED_SIGNER"
 
-          install -m 0644 src/android/module-bridge/build/dex/classes.dex "$OUT_DIR/classes.dex"
+          install -m 0644 src/manager/android-platform/build/dex/classes.dex "$OUT_DIR/classes.dex"
 
       - name: Upload signed manager binaries
         uses: actions/upload-artifact@v7
@@ -184,7 +190,7 @@ jobs:
           overwrite: true
 
   package:
-    name: Package & Publish Release
+    name: Package & Publish Android Release
     needs: [build-module, build-android]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -209,10 +215,19 @@ jobs:
           name: manager-binaries
           path: manager
 
-      - name: Complete module zip with self-built APK and platform dex
+      - name: Complete Android module zip with self-built APK and platform dex
         run: |
           set -euo pipefail
-          sh .github/scripts/complete-module.sh "$MODULE_NAME" manager/NetProxy.apk manager/classes.dex
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          mkdir "$stage/bin"
+          cp manager/NetProxy.apk "$stage/NetProxy.apk"
+          cp manager/classes.dex "$stage/bin/android-platform.dex"
+          (
+            cd "$stage"
+            7z a -tzip -mx=0 "$GITHUB_WORKSPACE/$MODULE_NAME" NetProxy.apk bin/android-platform.dex
+          )
+          7z t "$MODULE_NAME"
           7z l -slt "$MODULE_NAME" > "$RUNNER_TEMP/listing.txt"
           for required in "Path = module.prop" "Path = customize.sh" "Path = NetProxy.apk" "Path = bin/netproxyd" "Path = bin/sing-box" "Path = bin/android-platform.dex" "Path = META-INF/com/google/android/update-binary"; do
             grep -Fqx "$required" "$RUNNER_TEMP/listing.txt" || {
@@ -221,7 +236,7 @@ jobs:
             }
           done
 
-      - name: Publish direct module zip to GitHub Release
+      - name: Publish Android module zip to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -229,7 +244,7 @@ jobs:
           BUILD_TIME="$(TZ='Asia/Shanghai' date +'%Y-%m-%d %H:%M:%S')"
           NOTES_FILE="$RUNNER_TEMP/release-notes.md"
           {
-            echo "## NetProxy 增强版"
+            echo "## NetProxy 增强版（Android）"
             echo
             echo "- 版本：\`${VERSION}\`（构建 \`${COMMIT_COUNT}\`）"
             echo "- 构建时间：${BUILD_TIME} (UTC+8)"
@@ -237,11 +252,11 @@ jobs:
             echo
             echo "### 核心特性"
             echo
+            echo "- 首页仪表盘显示当前连接节点，点击直达节点页"
             echo "- 支持本地文件订阅源（\`file://\` 或本地绝对路径），支持独立分组原地覆盖更新、内容 SHA-256 变更检测与定时热重载"
-            echo "- 自动按订阅与本地配置生成 \`Select/<分组>\` 策略组并汇入 \`Proxy\`（仅保留 \`Proxy\` 与手动选节点分组，不生成冗余 \`Auto\` 分组，可在 \`module.json\` 开启 \`include_auto\`；兼容外部订阅 \`domain_resolver\` 标签并记住选中节点）"
+            echo "- 自动按订阅与本地配置生成 \`Select/<分组>\` 策略组并汇入 \`Proxy\`（仅保留 \`Proxy\` 与手动选节点分组，不生成冗余 \`Auto\` 分组，可在 \`netproxy.json\` 开启 \`include_auto\`；兼容外部订阅 \`domain_resolver\` 标签并记住选中节点）"
             echo "- 策略组测速改为后台并发逐节点测速（优先通过 Clash API，不可用时回退 Service API），单节点完成即实时写入历史并推送 SSE 刷新延迟，无需等待全组超时"
-            echo "- 默认配置（DNS 与入站双栈参数）对齐原项目 \`Fanju6/NetProxy-Magisk\`"
-            echo "- 内置本仓库源码构建并签名的管理器 APK 与配套 \`android-platform.dex\`，下载本页 \`.zip\` 即可直接在 KernelSU / Magisk 刷入（**首次从上游官方版切换时请先卸载旧版 NetProxy 管理器 App**）"
+            echo "- 仅构建并打包 Android 模块与本仓库自签名管理器 APK（不含桌面端与 WebUI）"
             echo
             echo "### 最近提交记录"
             echo

@@ -15,7 +15,6 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"runtime"
 	"runtime/metrics"
 	"slices"
 	"strconv"
@@ -24,13 +23,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/androidplatform"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/apiconfig"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/contract"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/inbound"
-	moduleapp "github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/module"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/paths"
-	"github.com/Fanju6/NetProxy-Magisk/src/netproxyd/internal/service"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/androidplatform"
+	moduleconfig "github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/config"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/contract"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/host"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/inbound"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/paths"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/platform"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/service"
 )
 
 const (
@@ -40,8 +40,8 @@ const (
 
 type Server struct {
 	onRoute      func(string)
-	options      moduleapp.Options
-	config       apiconfig.Config
+	options      host.Options
+	config       moduleconfig.APIConfig
 	mux          *http.ServeMux
 	instance     string
 	version      string
@@ -71,11 +71,11 @@ func (s *Server) handle(pattern string, handler http.HandlerFunc) {
 	s.mux.HandleFunc(pattern, handler)
 }
 
-func New(options moduleapp.Options, config apiconfig.Config) (*Server, error) {
+func New(options host.Options, config moduleconfig.APIConfig) (*Server, error) {
 	return newServer(options, config, nil)
 }
 
-func newServer(options moduleapp.Options, config apiconfig.Config, onRoute func(string)) (*Server, error) {
+func newServer(options host.Options, config moduleconfig.APIConfig, onRoute func(string)) (*Server, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
@@ -85,14 +85,16 @@ func newServer(options moduleapp.Options, config apiconfig.Config, onRoute func(
 	}
 	s := &Server{onRoute: onRoute, options: options, config: config, mux: http.NewServeMux(),
 		instance: hex.EncodeToString(identity[:]), expensive: make(chan struct{}, 4), writeSlots: make(chan struct{}, 8),
-		platform:     androidplatform.Client{DEX: paths.New(options.ModuleDir).AndroidPlatformDEX()}, appSlots: make(chan struct{}, 1),
+		platform:     androidplatform.Client{DEX: paths.New(options.InstallRoot).AndroidPlatformDEX()}, appSlots: make(chan struct{}, 1),
 		delayCancels: make(map[string]context.CancelFunc), delayRunIDs: make(map[string]uint64)}
 	s.lifetime, s.stopEvents = context.WithCancel(context.Background())
 	s.options.TransferContext = s.lifetime
-	s.version, s.versionCode = readModuleVersion(paths.New(options.ModuleDir).ModuleProp())
+	s.version, s.versionCode = options.Version, options.Build
 	s.route("GET /api/v1/info", 5*time.Second, false, s.info)
 	s.registerResources()
-	s.registerAndroid()
+	if options.Platform == platform.Android {
+		s.registerAndroid()
+	}
 	s.handle("GET /api/v1/events", s.streamEvents)
 	s.handle("GET /api/v1/diagnostics/export", s.exportDiagnostics)
 	s.handle("/", s.unmatched)
@@ -310,7 +312,7 @@ func (s *Server) route(pattern string, budget time.Duration, expensive bool, han
 			return
 		}
 		if pattern != "GET /api/v1/info" && !strings.Contains(pattern, "/android/") {
-			moduleapp.RecordActivity(ctx, s.options)
+			host.RecordActivity(ctx, s.options)
 		}
 		status := http.StatusOK
 		switch pattern {
@@ -430,39 +432,42 @@ func busy() error {
 }
 
 func (s *Server) controlOptions() service.Options {
-	return service.Options{CatalogRoot: s.options.CatalogRoot, ModuleConfig: s.options.ModuleConfig,
+	return service.Options{Platform: s.options.Platform, CatalogRoot: s.options.CatalogRoot, HostConfig: s.options.HostConfig,
 		SingBoxConfig: paths.SingBoxConfig(s.options.SingBoxDir), InboundConfig: s.options.InboundConfig,
 		StateFile: s.options.StateFile, ProgressDir: s.options.ProgressDir,
 		WorkerPIDFile: s.options.WorkerPIDFile, SingBoxPath: s.options.SingBoxPath,
 		ServiceAPI: s.options.ServiceAPI, RequestTimeout: s.options.RequestTimeout}
 }
 
-func (s *Server) info(_ context.Context, r *http.Request) (contract.Result, error) {
+func (s *Server) info(ctx context.Context, r *http.Request) (contract.Result, error) {
 	if _, err := resourceQuery(r); err != nil {
 		return contract.Result{}, err
 	}
 	memory := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}, {Name: "/memory/classes/heap/unused:bytes"},
 		{Name: "/memory/classes/heap/released:bytes"}, {Name: "/memory/classes/heap/stacks:bytes"}}
 	metrics.Read(memory)
-	return contract.Success("api.info", "模块管理接口", map[string]any{"api_version": 1, "version": s.version,
+	android := s.options.Platform == platform.Android
+	backends := []string{"tun"}
+	capabilities := map[string]any{"app_proxy": android, "network_matching": android, "auto_start": true,
+		"tun_auto_redirect": s.options.Platform.AutoRedirect()}
+	if android {
+		backends = []string{"ebpf", "tun"}
+	} else {
+		capabilities["tun_fields"] = inbound.TUNFields(s.options.Platform)
+	}
+	capabilities["inbound_backends"] = backends
+	data := map[string]any{"api_version": 1, "version": s.version,
 		"memory": map[string]uint64{"heap_alloc_bytes": memory[0].Value.Uint64(), "heap_inuse_bytes": memory[0].Value.Uint64() + memory[1].Value.Uint64(),
 			"heap_released_bytes": memory[2].Value.Uint64(), "stack_inuse_bytes": memory[3].Value.Uint64()},
-		"version_code": s.versionCode, "instance_id": s.instance, "pid": os.Getpid(), "platform": runtime.GOOS,
-		"capabilities": []string{"module", "catalog", "subscriptions", "offline_delay", "events"}}), nil
-}
-
-func readModuleVersion(path string) (string, string) {
-	version, build := "unknown", "unknown"
-	if content, err := os.ReadFile(path); err == nil {
-		for line := range strings.SplitSeq(string(content), "\n") {
-			key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
-			switch key {
-			case "version":
-				version = value
-			case "versionCode":
-				build = value
-			}
-		}
+		"version_code": s.versionCode, "instance_id": s.instance, "pid": os.Getpid(), "platform": s.options.Platform,
+		"capabilities": capabilities}
+	ip, interfaces := deviceNetwork(ctx)
+	if android && len(interfaces) != 0 {
+		slices.Sort(interfaces)
+		data["interfaces"] = interfaces
 	}
-	return version, build
+	if ip != "" {
+		data["device_ipv4"] = ip
+	}
+	return contract.Success("api.info", "NetProxy 管理接口", data), nil
 }

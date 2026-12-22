@@ -1,132 +1,126 @@
 <p align="center">
-  <img src="docs/public/N.svg" alt="NetProxy Logo" width="120" />
+  <img src="https://raw.githubusercontent.com/NetProxy-Project/NetProxy/main/docs/public/N.svg" alt="NetProxy Logo" width="120" />
 </p>
 
 <h1 align="center">NetProxy</h1>
 
 <p align="center">
-  <strong>Android 系统级 sing-box 透明代理模块</strong><br>
-  eBPF / TUN · 节点与订阅 · 分应用代理 · 共享网络
+  <strong>基于 sing-box 的跨平台透明代理工具</strong><br>
+  Android · Windows · Linux · Web
 </p>
 
 <p align="center">
-  <a href="https://github.com/Fanju6/NetProxy-Magisk/releases">
-    <img src="https://img.shields.io/github/v/release/Fanju6/NetProxy-Magisk?style=flat-square&label=Release&color=blue" alt="Latest Release" />
+  <a href="https://github.com/NetProxy-Project/NetProxy/releases">
+    <img src="https://img.shields.io/github/v/release/NetProxy-Project/NetProxy?style=flat-square&label=Release&color=blue" alt="Latest Release" />
   </a>
-  <a href="https://github.com/Fanju6/NetProxy-Magisk/releases">
-    <img src="https://img.shields.io/github/downloads/Fanju6/NetProxy-Magisk/total?style=flat-square&color=green" alt="Downloads" />
+  <a href="https://github.com/NetProxy-Project/NetProxy/releases">
+    <img src="https://img.shields.io/github/downloads/NetProxy-Project/NetProxy/total?style=flat-square&color=green" alt="Downloads" />
   </a>
   <img src="https://img.shields.io/badge/Core-sing--box-blueviolet?style=flat-square" alt="sing-box Core" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/Fanju6/NetProxy-Magisk/releases">下载模块与管理器</a> ·
+  <a href="https://github.com/NetProxy-Project/NetProxy/releases">下载模块与管理器</a> ·
   <a href="https://www.netproxy.store/">使用文档</a> ·
-  <a href="src/android/">管理器源码</a> ·
+  <a href="https://www.netproxy.store/panel/">在线管理面板</a> ·
+  <a href="https://github.com/NetProxy-Project/NetProxy/tree/main/src/manager">管理器源码</a> ·
   <a href="https://t.me/NetProxy_Magisk">Telegram</a>
 </p>
 
 <p align="center">
-  中文 | <a href="README_EN.md">English</a>
+  中文 | <a href="https://github.com/NetProxy-Project/NetProxy/blob/main/README_EN.md">English</a>
 </p>
 
 ---
 
 ## 项目简介
 
-NetProxy 是面向已 Root Android 设备的系统级透明代理模块，支持 **Magisk、KernelSU 与 APatch**。使用 sing-box，通过 eBPF 或 TUN + auto_redirect 接管流量。
-
-日常操作可使用随模块提供的 Android 管理器。节点与订阅在服务停止时仍可浏览和编辑。
+NetProxy 是基于 sing-box 的跨平台透明代理工具，支持 Android、Windows、Linux 和 Web 面板。
 
 ## 界面预览
 
 <div align="center">
-  <img src="docs/public/Screenshot.jpg" width="60%" alt="NetProxy Android 管理器界面预览" />
+  <img src="https://raw.githubusercontent.com/NetProxy-Project/NetProxy/main/docs/public/Screenshot.jpg" width="60%" alt="NetProxy Android 管理器界面预览" />
 </div>
 
 ## 主要功能
 
-- **透明代理**：eBPF 或 TUN 接管 TCP、UDP 与 DNS，支持热点和 USB 共享网络。
-- **节点与订阅**：导入节点链接、节点文本、Clash YAML 和 sing-box JSON；支持订阅筛选、请求头、流量信息与自动更新。
-- **节点选择与测速**：停服时可设置下次启动的默认节点；运行时可切换节点、按组测速或使用自动选择。
-- **分应用代理**：黑名单 / 白名单，按 Android 用户分别配置，支持应用分身。
-- **网络策略**：规则、代理、直连三种默认模式，按 Wi-Fi 名称和实际出口自动切换。
-- **配置与诊断**：编辑 sing-box 配置、本地规则，查看运行时配置与日志，导出脱敏诊断包。
+- **透明代理**：Android 支持 eBPF 和 TUN；Windows、Linux 使用 TUN。Android eBPF 也支持热点和 USB 共享网络。
+- **节点与订阅**：导入节点链接、文本、Clash YAML 或 sing-box JSON，管理订阅筛选、请求头和自动更新。
+- **策略组与测速**：切换节点、测试延迟，使用自动选择或自定义策略组。
+- **分应用代理**：Android 支持黑名单、白名单和多用户应用。
+- **配置与诊断**：编辑 sing-box 配置和代理规则，查看日志并导出诊断信息。
 
 ## 安装与开始使用
 
-运行环境为 `arm64-v8a` Android 11（API 30）及以上设备与 Magisk、KernelSU 或 APatch，使用 Root 权限接管流量。
+[隐私政策](https://www.netproxy.store/privacy)
 
-全新安装默认使用 TUN 接管本机流量，可在“设置 → 入站设置”中切换至 eBPF。保留数据升级沿用所选后端。设备能力要求与安装选项见[安装与升级](https://www.netproxy.store/guide/installation)。
+### Windows 11 x64
 
-1. 从 [Releases](https://github.com/Fanju6/NetProxy-Magisk/releases) 下载 `NetProxy_<版本>_<构建号>.zip`，内含模块和 Android 管理器。
-2. 在 Root 管理器中刷入，按提示选择数据保留方式及是否安装管理器；等待安装完成。
-3. 打开 Android 管理器，自动连接模块，在“资源”页导入节点或添加订阅。
-4. 在“代理”页保留自动选择或指定默认节点，返回“仪表盘”启动服务。
+从 [Releases](https://github.com/NetProxy-Project/NetProxy/releases) 下载 Windows x64 安装包。安装并打开 NetProxy，添加节点后即可启动代理。详见 [Windows 使用说明](https://github.com/NetProxy-Project/NetProxy/blob/main/src/manager/desktop/README.md)。
 
-服务默认手动启动，开机自启可在“设置”中开启。首次配置参阅[快速开始](https://www.netproxy.store/guide/quick-start)。
+### Linux x64
+
+Debian / Ubuntu 下载并安装 Linux x64 `.deb`，打开 NetProxy，添加节点后启动服务。详见[安装说明](https://www.netproxy.store/guide/installation)。
+
+### Android
+
+从 [Releases](https://github.com/NetProxy-Project/NetProxy/releases) 下载模块包，在 Magisk、KernelSU 或 APatch 中刷入。打开管理器，在“资源”中添加节点或订阅，再到“仪表盘”启动服务。详见[安装说明](https://www.netproxy.store/guide/installation)。
 
 ## 使用文档
 
 | 内容 | 文档 |
 |---|---|
-| 安装与首次配置 | [安装与升级](https://www.netproxy.store/guide/installation) · [快速开始](https://www.netproxy.store/guide/quick-start) |
+| 安装与首次使用 | [安装说明](https://www.netproxy.store/guide/installation) · [快速开始](https://www.netproxy.store/guide/quick-start) |
 | 节点、订阅与测速 | [节点与订阅](https://www.netproxy.store/guide/nodes-subscriptions) |
-| 入站、分应用与共享网络 | [入站配置](https://www.netproxy.store/config/inbound) · [eBPF](https://www.netproxy.store/config/ebpf) · [TUN](https://www.netproxy.store/config/tun) |
-| 网络自动切换 | [Wi-Fi 自动策略](https://www.netproxy.store/guide/wifi-policy) |
-| 路由、DNS 与策略组 | [配置参考](https://www.netproxy.store/config/singbox) · [策略分组](https://www.netproxy.store/config/policy-groups) |
-| 故障排查与问题反馈 | [常见问题与诊断](https://www.netproxy.store/guide/faq) |
+| 入站与网络设置 | [入站配置](https://www.netproxy.store/config/inbound) · [Wi-Fi 自动策略](https://www.netproxy.store/guide/wifi-policy) |
+| 代理规则与配置 | [配置参考](https://www.netproxy.store/config/singbox) · [策略组](https://www.netproxy.store/config/policy-groups) |
+| 故障排查 | [常见问题](https://www.netproxy.store/guide/faq) |
 
 [更新日志](https://www.netproxy.store/changelog) · [隐私政策](https://www.netproxy.store/privacy)
 
 ## 奶屁伙伴
 
 <p align="center">
-  <a href="https://www.netproxy.store/mascot/dragon"><img src="docs/public/mascots/dragon/base.svg" width="144" alt="薄荷色像素奶屁龙" /></a>
-  <a href="https://www.netproxy.store/mascot/niang"><img src="docs/public/mascots/niang/stickers/16-leave-it.png" width="144" alt="长发蓝蝴蝶结的奶屁娘：交给我" /></a>
+  <a href="https://www.netproxy.store/mascot/dragon"><img src="https://raw.githubusercontent.com/NetProxy-Project/NetProxy/main/docs/public/mascots/dragon/base.svg" width="120" alt="奶屁龙" /></a>
+  <a href="https://www.netproxy.store/mascot/niang"><img src="https://raw.githubusercontent.com/NetProxy-Project/NetProxy/main/docs/public/mascots/niang/stickers/16-leave-it.png" width="120" alt="奶屁娘" /></a>
 </p>
 
-**奶屁龙**，通路工坊的开路员。爱挖洞，也爱打盹，偶尔会把出口挖到饼干柜里。
-
-**奶屁娘**，通路工坊的主人。讲究、有点傲娇，嘴上问着“日志呢？”，手里已经递来一杯热饮。
-
-[工坊故事](https://www.netproxy.store/mascot/) · [表情包](https://www.netproxy.store/mascot/stickers) · [股东名册](https://www.netproxy.store/mascot/supporters)
+奶屁龙是通路工坊的开路员，奶屁娘是工坊主人。看看[工坊故事](https://www.netproxy.store/mascot/)和[表情包](https://www.netproxy.store/mascot/stickers)。
 
 ## 源码结构
 
 ```text
-src/module/          模块安装与运行文件
-src/netproxyd/        Go 后台服务
-src/android/app/     Android 管理器
-src/android/module-bridge/  模块调用的 Android 平台桥接 DEX
-docs/                用户文档站
-tests/               契约与回归测试
+VERSION                    全平台版本号
+src/defaults/              默认配置与规则
+src/packaging/             Android、Windows、Linux 安装包
+src/netproxyd/              Go 后台服务
+src/manager/shared/         多端共用的管理界面
+src/manager/android/        Android 应用
+src/manager/web/            Web 面板
+src/manager/desktop/        Windows 与 Linux 应用
+docs/                       使用文档站
+tests/                      自动化测试
 ```
-
-开发流程与验证方法见[贡献指南](CONTRIBUTING.md)，架构和跨组件契约见 [ARCHITECTURE.md](ARCHITECTURE.md)，管理器构建见 [Android 说明](src/android/README.md)。
 
 ## 鸣谢
 
 | 项目 | 用途 |
 |------|------|
-| [reF1nd/sing-box](https://github.com/reF1nd/sing-box) | 当前代理核心 |
-| [SagerNet/sing-box](https://github.com/SagerNet/sing-box) | 上游 sing-box 项目 |
-| [Proxylink](https://github.com/Fanju6/Proxylink) | NetProxy 内部节点转换能力的原始项目 |
-| [AsteriskNG](https://github.com/Asterisk4Magisk/AsteriskNG) | Android eBPF 实现参考 |
-| [v2rayNG](https://github.com/2dust/v2rayNG) | 节点解析实现参考 |
+| [reF1nd/sing-box](https://github.com/reF1nd/sing-box) | sing-box 核心与 eBPF 上游 |
 
-同时感谢曾为早期版本提供核心能力或实现参考的 [CHIZI-0618/sing-box](https://github.com/CHIZI-0618/sing-box)、[Xray-core](https://github.com/XTLS/Xray-core)、[AndroidTProxyShell](https://github.com/CHIZI-0618/AndroidTProxyShell)、[IPSET_LKM](https://github.com/TanakaLun/IPSET_LKM) 与 [KsuWebUIStandalone](https://github.com/KOWX712/KsuWebUIStandalone)。
+也感谢 [Proxylink](https://github.com/Fanju6/Proxylink)、[CHIZI-0618/sing-box](https://github.com/CHIZI-0618/sing-box)、[Xray-core](https://github.com/XTLS/Xray-core)、[AndroidTProxyShell](https://github.com/CHIZI-0618/AndroidTProxyShell)、[IPSET_LKM](https://github.com/TanakaLun/IPSET_LKM) 与 [KsuWebUIStandalone](https://github.com/KOWX712/KsuWebUIStandalone) 曾为早期版本提供核心能力或实现参考。
 
 ## 交流与贡献
 
 - [Telegram 群组](https://t.me/NetProxy_Magisk)
-- [提交 Issue](https://github.com/Fanju6/NetProxy-Magisk/issues)
-- [提交 Pull Request](https://github.com/Fanju6/NetProxy-Magisk/pulls)
+- [提交 Issue](https://github.com/NetProxy-Project/NetProxy/issues)
+- [提交 Pull Request](https://github.com/NetProxy-Project/NetProxy/pulls)
 
 ## 许可证
 
-[GPL-3.0 License](LICENSE)
+[GPL-3.0 License](https://github.com/NetProxy-Project/NetProxy/blob/main/LICENSE)
 
 ## Star
 
-[![Star History Chart](https://star-history.dera.page/svg?repos=Fanju6/NetProxy-Magisk&type=date&legend=top-left)](https://star-history.dera.page/#Fanju6/NetProxy-Magisk&type=date&legend=top-left)
+[![Star History Chart](https://star-history.dera.page/svg?repos=NetProxy-Project/NetProxy&type=date&legend=top-left)](https://star-history.dera.page/#NetProxy-Project/NetProxy&type=date&legend=top-left)
