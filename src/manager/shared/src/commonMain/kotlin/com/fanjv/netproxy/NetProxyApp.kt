@@ -63,6 +63,7 @@ import com.fanjv.netproxy.feature.logs.presentation.LogsScreen
 import com.fanjv.netproxy.feature.proxy.presentation.PolicyDisplayPreferences
 import com.fanjv.netproxy.feature.proxy.presentation.PolicyGroupEditorScreen
 import com.fanjv.netproxy.feature.proxy.presentation.PolicyScreen
+import com.fanjv.netproxy.feature.proxy.presentation.PolicyViewModel
 import com.fanjv.netproxy.feature.routing.presentation.RoutingRulesScreen
 import com.fanjv.netproxy.feature.settings.presentation.NetworkMatchingScreen
 import com.fanjv.netproxy.feature.settings.presentation.SettingsScreen
