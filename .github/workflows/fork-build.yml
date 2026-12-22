@@ -177,7 +177,7 @@ jobs:
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$SIGNED_APK" \
             | grep -F "certificate SHA-256 digest: $EXPECTED_SIGNER"
 
-          install -m 0644 src/manager/android-platform/build/dex/classes.dex "$OUT_DIR/classes.dex"
+          install -m 0644 src/netproxyd/android-platform/build/dex/classes.dex "$OUT_DIR/classes.dex"
 
       - name: Upload signed manager binaries
         uses: actions/upload-artifact@v7
