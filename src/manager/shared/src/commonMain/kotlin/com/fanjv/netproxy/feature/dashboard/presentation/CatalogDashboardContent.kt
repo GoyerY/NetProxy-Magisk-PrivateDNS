@@ -31,6 +31,7 @@ import com.fanjv.netproxy.core.ui.component.BlurredBar
 import com.fanjv.netproxy.core.ui.component.SnackbarNoticeEffect
 import com.fanjv.netproxy.core.ui.component.WarningCard
 import com.fanjv.netproxy.core.ui.component.rememberAppSnackbarHostState
+import com.fanjv.netproxy.core.ui.component.pageListPadding
 import com.fanjv.netproxy.core.ui.component.rememberBlurBackdrop
 import com.fanjv.netproxy.core.ui.component.appBarOverscroll
 import com.fanjv.netproxy.core.ui.formatOneDecimal
@@ -105,7 +106,7 @@ fun CatalogDashboardContent(
                     .appBarOverscroll(scrollBehavior)
                     .nestedScroll(scrollBehavior.nestedScrollConnection)
                     .padding(horizontal = 12.dp),
-                contentPadding = innerPadding,
+                contentPadding = innerPadding.pageListPadding(bottomPadding),
                 overscrollEffect = null
             ) {
                 if (state.connection != null && !state.connected) {
@@ -188,22 +189,14 @@ fun CatalogDashboardContent(
                             onClick = { onOpenNodes?.invoke() },
                         )
                         val modeValues = state.availableOutboundModes
-                        val modeLabels = modeValues.map { mode ->
-                            when (mode) {
-                                "Rule" -> stringResource(Res.string.dashboard_mode_rule)
-                                "Proxy" -> stringResource(Res.string.dashboard_mode_proxy)
-                                "Direct" -> stringResource(Res.string.dashboard_mode_direct)
-                                else -> mode
-                            }
-                        }
                         val selectedModeIndex = modeValues.indexOf(state.outboundMode)
                         val modeItems = if (selectedModeIndex >= 0) {
-                            modeLabels
+                            modeValues
                         } else {
                             listOf(
                                 if (state.outboundMode == "unknown") stringResource(Res.string.dashboard_mode_unknown)
                                 else state.outboundMode
-                            ) + modeLabels
+                            ) + modeValues
                         }
                         OverlayDropdownPreference(
                             title = stringResource(Res.string.dashboard_outbound_mode),
@@ -218,7 +211,6 @@ fun CatalogDashboardContent(
                         )
                     }
                 }
-                item { Spacer(Modifier.height(80.dp + bottomPadding)) }
             }
         }
     }

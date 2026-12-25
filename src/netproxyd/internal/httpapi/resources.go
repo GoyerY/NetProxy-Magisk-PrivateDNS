@@ -23,6 +23,7 @@ const (
 )
 
 func (s *Server) registerResources() {
+	s.route("GET /api/v1/updates/latest", resourceReadTimeout, true, s.latestRelease)
 	s.route("GET /api/v1/service", resourceReadTimeout, false, s.readService)
 	for _, action := range []string{"start", "stop", "restart", "reload", "check"} {
 		s.route("POST /api/v1/service/"+action, resourceWriteTimeout, action != "stop", func(ctx context.Context, r *http.Request) (contract.Result, error) {
@@ -60,9 +61,13 @@ func (s *Server) registerResources() {
 	s.route("GET /api/v1/configs/{target}", resourceReadTimeout, false, s.readConfig)
 	s.route("PUT /api/v1/configs/{target}", resourceWriteTimeout, true, s.saveConfig)
 	s.route("POST /api/v1/configs/{target}/validate", resourceWriteTimeout, true, s.validateConfig)
-	if s.options.Platform == platform.Android {
+	if s.options.Platform == platform.Android || s.options.Platform == platform.Windows {
 		s.route("GET /api/v1/network/wifi", resourceReadTimeout, false, s.listWiFi)
+	}
+	if s.options.Platform == platform.Android {
 		s.route("GET /api/v1/app-policy", resourceReadTimeout, false, s.readAppPolicy)
+	}
+	if s.options.Platform != platform.Windows {
 		s.route("POST /api/v1/diagnostics/ebpf", resourceWriteTimeout, true, s.probeEBPF)
 	}
 	s.route("GET /api/v1/logs", resourceReadTimeout, false, s.readLogs)

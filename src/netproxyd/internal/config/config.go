@@ -23,6 +23,7 @@ import (
 
 type HostConfig struct {
 	AutoStart                bool                           `json:"auto_start"`
+	TrafficStatistics        bool                           `json:"traffic_statistics"`
 	API                      APIConfig                      `json:"api"`
 	SubscriptionPolicyGroups SubscriptionPolicyGroupsPolicy `json:"subscription_policy_groups"`
 	WiFi                     WiFiPolicy                     `json:"wifi"`
@@ -108,6 +109,7 @@ func (policy WiFiPolicy) Equal(other WiFiPolicy) bool {
 // DefaultModule 返回全新配置使用的唯一默认值集合。
 func DefaultModule() HostConfig {
 	return HostConfig{
+		TrafficStatistics:        true,
 		API:                      APIConfig{Listen: DefaultAPIListen, Secret: DefaultAPISecret, AllowOrigins: []string{}},
 		SubscriptionPolicyGroups: SubscriptionPolicyGroupsPolicy{Enabled: true, IncludeAuto: false},
 		WiFi:                     WiFiPolicy{Mode: "blacklist", Blacklist: []string{}, Whitelist: []string{}, ProxyOnNonWiFi: true},

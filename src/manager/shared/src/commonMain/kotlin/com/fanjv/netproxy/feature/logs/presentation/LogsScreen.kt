@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,7 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -38,10 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -50,11 +46,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fanjv.netproxy.shared.resources.*
+import com.fanjv.netproxy.core.ui.component.AppBadge
 import com.fanjv.netproxy.core.ui.component.AppContentCard
 import com.fanjv.netproxy.core.ui.component.AppDialog
 import com.fanjv.netproxy.core.ui.component.AppDialogButton
 import com.fanjv.netproxy.core.ui.component.AppSnackbarHost
 import com.fanjv.netproxy.core.ui.component.BackIconButton
+import com.fanjv.netproxy.core.ui.component.BadgeTone
 import com.fanjv.netproxy.core.ui.component.ContentStatus
 import com.fanjv.netproxy.core.ui.component.BlurredBar
 import com.fanjv.netproxy.core.ui.component.CardItem
@@ -64,8 +62,8 @@ import com.fanjv.netproxy.core.ui.component.appBarOverscroll
 import com.fanjv.netproxy.core.ui.component.deferredTopPadding
 import com.fanjv.netproxy.core.ui.component.groupedCardItems
 import com.fanjv.netproxy.core.ui.component.rememberAppSnackbarHostState
+import com.fanjv.netproxy.core.ui.component.pageListPadding
 import com.fanjv.netproxy.core.ui.component.rememberBlurBackdrop
-import com.fanjv.netproxy.core.ui.theme.isInDarkTheme
 import com.fanjv.netproxy.feature.logs.data.LogItem
 import com.fanjv.netproxy.feature.logs.data.LogLevel
 import com.fanjv.netproxy.feature.logs.data.LogType
@@ -280,7 +278,6 @@ fun LogsScreen(
                 }
             },
         ) { innerPadding ->
-            val layoutDirection = LocalLayoutDirection.current
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -289,12 +286,7 @@ fun LogsScreen(
                     .scrollEndHaptic()
                     .appBarOverscroll(scrollBehavior)
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
-                contentPadding = PaddingValues(
-                    top = innerPadding.calculateTopPadding() + 6.dp,
-                    start = innerPadding.calculateStartPadding(layoutDirection) + 12.dp,
-                    end = innerPadding.calculateEndPadding(layoutDirection) + 12.dp,
-                    bottom = innerPadding.calculateBottomPadding()
-                ),
+                contentPadding = innerPadding.pageListPadding(top = 6.dp, horizontal = 12.dp),
                 overscrollEffect = null
             ) {
                 if (logs.isEmpty()) {
@@ -308,15 +300,15 @@ fun LogsScreen(
                     }
                 } else {
                     if (isCardView) {
-                        items(logs) { item ->
+                        itemsIndexed(logs) { index, item ->
+                            if (index > 0) Spacer(Modifier.height(12.dp))
                             LogItemCard(item = item, type = currentType)
                         }
                     } else {
                         rawLogItems(logs = logs)
                     }
-                    item {
-                        Spacer(modifier = Modifier.height(16.dp))
-                    }
+                    // 保留跳转锚点，最后一条日志可能超过一屏。
+                    item("end") {}
                 }
             }
         }
@@ -358,9 +350,7 @@ fun LogsScreen(
 fun LogItemCard(item: LogItem, type: LogType) {
     val service = type == LogType.SERVICE
     AppContentCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 12.dp),
+        modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(12.dp)
     ) {
         Column {
@@ -383,10 +373,10 @@ fun LogItemCard(item: LogItem, type: LogType) {
                         val component = nativeComponentLabel(item.tag)
                         val event = nativeEventLabel(item.event)
                         if (component.isNotEmpty()) {
-                            LogBadge(component, LogBadgeTone.NEUTRAL, Modifier.weight(1f, fill = false))
+                            AppBadge(component, BadgeTone.NEUTRAL, Modifier.weight(1f, fill = false))
                         }
                         if (event.isNotEmpty() && event != component) {
-                            LogBadge(event, LogBadgeTone.NEUTRAL, Modifier.weight(2f, fill = false))
+                            AppBadge(event, BadgeTone.NEUTRAL, Modifier.weight(2f, fill = false))
                         }
                     } else if (item.tag.isNotEmpty()) {
                         Text(
@@ -417,7 +407,7 @@ fun LogItemCard(item: LogItem, type: LogType) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    LogBadge(text = "#${item.connectionId}", tone = LogBadgeTone.CONNECTION)
+                    AppBadge(text = "#${item.connectionId}", tone = BadgeTone.CONNECTION)
                     if (item.latency != null) {
                         LatencyBadge(latency = item.latency, latencyMs = item.latencyMs)
                     }
@@ -498,102 +488,41 @@ private fun nativeEventLabel(event: String): String =
 @Composable
 private fun NativeResultBadge(result: String) {
     val (label, tone) = when (result) {
-        "success", "recovered" -> stringResource(Res.string.log_result_success) to LogBadgeTone.SUCCESS
-        "failed", "forced" -> stringResource(Res.string.log_result_failed) to LogBadgeTone.ERROR
-        "persisted" -> stringResource(Res.string.log_result_persisted) to LogBadgeTone.WARNING
-        "fallback" -> stringResource(Res.string.log_result_fallback) to LogBadgeTone.WARNING
-        "partial" -> stringResource(Res.string.log_result_partial) to LogBadgeTone.WARNING
-        "started" -> stringResource(Res.string.log_result_started) to LogBadgeTone.NEUTRAL
-        "already-running" -> stringResource(Res.string.log_result_running) to LogBadgeTone.INFO
-        "stopped" -> stringResource(Res.string.log_result_stopped) to LogBadgeTone.NEUTRAL
-        "skipped" -> stringResource(Res.string.log_result_skipped) to LogBadgeTone.NEUTRAL
-        else -> result to LogBadgeTone.NEUTRAL
+        "success", "recovered" -> stringResource(Res.string.log_result_success) to BadgeTone.SUCCESS
+        "failed", "forced" -> stringResource(Res.string.log_result_failed) to BadgeTone.ERROR
+        "persisted" -> stringResource(Res.string.log_result_persisted) to BadgeTone.WARNING
+        "fallback" -> stringResource(Res.string.log_result_fallback) to BadgeTone.WARNING
+        "partial" -> stringResource(Res.string.log_result_partial) to BadgeTone.WARNING
+        "started" -> stringResource(Res.string.log_result_started) to BadgeTone.NEUTRAL
+        "already-running" -> stringResource(Res.string.log_result_running) to BadgeTone.INFO
+        "stopped" -> stringResource(Res.string.log_result_stopped) to BadgeTone.NEUTRAL
+        "skipped" -> stringResource(Res.string.log_result_skipped) to BadgeTone.NEUTRAL
+        else -> result to BadgeTone.NEUTRAL
     }
-    LogBadge(text = label, tone = tone)
-}
-
-private enum class LogBadgeTone {
-    INFO, SUCCESS, WARNING, ERROR, NEUTRAL, CONNECTION, PRIMARY
-}
-
-@Composable
-private fun logBadgeColors(tone: LogBadgeTone): Pair<Color, Color> {
-    val isDark = isInDarkTheme()
-    return when (tone) {
-        LogBadgeTone.INFO -> if (isDark) {
-            Color(0xFF0D47A1).copy(alpha = 0.3f) to Color(0xFF64B5F6)
-        } else {
-            Color(0xFFE3F2FD) to Color(0xFF1976D2)
-        }
-        LogBadgeTone.SUCCESS -> if (isDark) {
-            Color(0xFF1B5E20).copy(alpha = 0.3f) to Color(0xFF81C784)
-        } else {
-            Color(0xFFE8F5E9) to Color(0xFF2E7D32)
-        }
-        LogBadgeTone.WARNING -> if (isDark) {
-            Color(0xFFE65100).copy(alpha = 0.3f) to Color(0xFFFFB74D)
-        } else {
-            Color(0xFFFFF3E0) to Color(0xFFE65100)
-        }
-        LogBadgeTone.ERROR -> if (isDark) {
-            Color(0xFFB71C1C).copy(alpha = 0.3f) to Color(0xFFE57373)
-        } else {
-            Color(0xFFFFEBEE) to Color(0xFFC62828)
-        }
-        LogBadgeTone.NEUTRAL -> MiuixTheme.colorScheme.run {
-            onSurface.copy(alpha = 0.08f) to onSurfaceVariantSummary
-        }
-        LogBadgeTone.CONNECTION -> if (isDark) {
-            Color(0xFF4A148C).copy(alpha = 0.3f) to Color(0xFFBA68C8)
-        } else {
-            Color(0xFFF3E5F5) to Color(0xFF7B1FA2)
-        }
-        LogBadgeTone.PRIMARY -> MiuixTheme.colorScheme.primary.let { color ->
-            color.copy(alpha = if (isDark) 0.3f else 0.1f) to color
-        }
-    }
-}
-
-@Composable
-private fun LogBadge(text: String, tone: LogBadgeTone, modifier: Modifier = Modifier) {
-    val (backgroundColor, textColor) = logBadgeColors(tone)
-    Box(
-        modifier = modifier
-            .background(backgroundColor, RoundedCornerShape(4.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-    ) {
-        Text(
-            text = text,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = textColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
+    AppBadge(text = label, tone = tone)
 }
 
 @Composable
 private fun LatencyBadge(latency: String, latencyMs: Int?) {
     val tone = when {
-        latencyMs == null -> LogBadgeTone.NEUTRAL
-        latencyMs < 800 -> LogBadgeTone.SUCCESS
-        latencyMs < 1500 -> LogBadgeTone.WARNING
-        else -> LogBadgeTone.ERROR
+        latencyMs == null -> BadgeTone.NEUTRAL
+        latencyMs < 800 -> BadgeTone.SUCCESS
+        latencyMs < 1500 -> BadgeTone.WARNING
+        else -> BadgeTone.ERROR
     }
-    LogBadge(text = latency, tone = tone)
+    AppBadge(text = latency, tone = tone)
 }
 
 @Composable
 fun LogLevelBadge(level: LogLevel) {
     val tone = when (level) {
-        LogLevel.INFO -> LogBadgeTone.INFO
-        LogLevel.WARN -> LogBadgeTone.WARNING
-        LogLevel.ERROR -> LogBadgeTone.ERROR
-        LogLevel.DEBUG -> LogBadgeTone.SUCCESS
-        LogLevel.UNKNOWN -> LogBadgeTone.NEUTRAL
+        LogLevel.INFO -> BadgeTone.INFO
+        LogLevel.WARN -> BadgeTone.WARNING
+        LogLevel.ERROR -> BadgeTone.ERROR
+        LogLevel.DEBUG -> BadgeTone.SUCCESS
+        LogLevel.UNKNOWN -> BadgeTone.NEUTRAL
     }
-    LogBadge(text = level.name, tone = tone)
+    AppBadge(text = level.name, tone = tone)
 }
 
 @Composable
@@ -659,16 +588,16 @@ fun OutboundFlowView(flow: OutboundFlow) {
 
         Spacer(modifier = Modifier.height(6.dp))
         val outboundTone = when (flow.outbound.lowercase()) {
-            "direct" -> LogBadgeTone.SUCCESS
-            "block", "reject" -> LogBadgeTone.ERROR
-            else -> LogBadgeTone.PRIMARY
+            "direct" -> BadgeTone.SUCCESS
+            "block", "reject" -> BadgeTone.ERROR
+            else -> BadgeTone.PRIMARY
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End
         ) {
-            LogBadge(text = flow.outbound.uppercase(), tone = outboundTone)
+            AppBadge(text = flow.outbound.uppercase(), tone = outboundTone)
         }
     }
 }

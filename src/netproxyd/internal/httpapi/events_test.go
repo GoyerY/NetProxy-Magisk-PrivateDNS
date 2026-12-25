@@ -48,6 +48,32 @@ func BenchmarkEventIdentityGate(b *testing.B) {
 	}
 }
 
+func BenchmarkEventBroadcast(b *testing.B) {
+	for _, count := range []int{1, 8} {
+		b.Run(fmt.Sprintf("clients=%d", count), func(b *testing.B) {
+			h := &eventHub{clients: make(map[*eventSubscriber]struct{}), latest: make(map[string]eventMessage)}
+			for range count {
+				h.clients[testSubscriber()] = struct{}{}
+			}
+			items := make([]serviceapi.GroupItem, 2048)
+			for i := range items {
+				items[i] = serviceapi.GroupItem{Tag: fmt.Sprintf("fixture/node-%d", i), Type: "socks", URLTestDelay: 100}
+			}
+			response := contract.Success("groups", "", []serviceapi.Group{{Tag: "Auto", Items: items}})
+			b.ReportAllocs()
+			for b.Loop() {
+				items[0].URLTestDelay ^= 1
+				h.emit(topicGroups, "groups", response)
+				for client := range h.clients {
+					if err := (<-client.messages).write(io.Discard); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkEventGroupsBurst(b *testing.B) {
 	for _, coalesced := range []bool{false, true} {
 		b.Run(fmt.Sprintf("coalesced=%t", coalesced), func(b *testing.B) {
@@ -361,15 +387,16 @@ func TestCoreGroupsFixedWindowPublishesLatestWithoutRPC(t *testing.T) {
 			}
 			begin := time.Now()
 			send("first")
-			tick := time.NewTicker(30 * time.Millisecond)
+			send("latest")
+			tick := time.NewTicker(groupCoalesceInterval / 4)
 			defer tick.Stop()
 			deadline := time.NewTimer(2 * time.Second)
 			defer deadline.Stop()
 			for {
 				select {
 				case <-f.groupFlush:
-					if time.Since(begin) < 230*time.Millisecond {
-						t.Fatal("未遵循 250ms 固定窗口")
+					if time.Since(begin) < groupCoalesceInterval-time.Millisecond {
+						t.Fatal("未遵循策略组固定窗口")
 					}
 					f.flushGroups()
 					goto published

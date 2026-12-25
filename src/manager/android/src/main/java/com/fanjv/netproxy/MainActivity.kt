@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -48,8 +49,9 @@ class MainActivity : ComponentActivity() {
                 models = app.viewModelFactory,
                 access = access,
                 appearance = app.appearance,
-                display = app.display,
+                preferences = app.managerPreferences,
                 version = BuildConfig.VERSION_NAME,
+                installer = remember { moduleInstaller() },
                 readConnection = app::readConnection,
                 filePicker = { rememberNodePicker(it) },
                 reportActions = { androidReportActions(app.logRepository, it) },

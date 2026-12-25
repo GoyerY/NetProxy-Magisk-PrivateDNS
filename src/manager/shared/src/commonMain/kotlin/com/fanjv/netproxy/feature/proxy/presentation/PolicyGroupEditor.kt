@@ -5,14 +5,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
@@ -48,6 +46,7 @@ import com.fanjv.netproxy.core.ui.component.BackIconButton
 import com.fanjv.netproxy.core.ui.component.BlurredBar
 import com.fanjv.netproxy.core.ui.component.CardItem
 import com.fanjv.netproxy.core.ui.component.groupedCardSection
+import com.fanjv.netproxy.core.ui.component.pageListPadding
 import com.fanjv.netproxy.core.ui.component.rememberBlurBackdrop
 import com.fanjv.netproxy.core.ui.resolve
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -133,7 +132,7 @@ fun PolicyGroupEditorScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize().imePadding().scrollEndHaptic().overScrollVertical()
                     .nestedScroll(scroll.nestedScrollConnection).padding(horizontal = 12.dp),
-                contentPadding = padding,
+                contentPadding = padding.pageListPadding(),
                 overscrollEffect = null,
             ) {
                 if (state?.loading != false) {
@@ -174,7 +173,7 @@ fun PolicyGroupEditorScreen(
                         val types = document.typeChoices
                         OverlayDropdownPreference(
                             title = stringResource(Res.string.policy_group_type),
-                            items = types.map(::policyTypeLabel),
+                            items = types.map { policyTypeLabel(it) },
                             selectedIndex = types.indexOf(draft.type).coerceAtLeast(0),
                             enabled = enabled,
                             onSelectedIndexChange = { index ->
@@ -274,7 +273,6 @@ fun PolicyGroupEditorScreen(
                         }
                     })
                 }
-                item("bottom") { Spacer(Modifier.height(16.dp)) }
             }
         }
     }
@@ -443,9 +441,10 @@ private fun DefaultMemberDialog(
     }
 }
 
+@Composable
 private fun policyTypeLabel(type: String): String = when (type) {
-    "selector" -> "Selector"
-    "urltest" -> "URLTest"
-    "loadbalance" -> "LoadBalance"
+    "selector" -> stringResource(Res.string.policy_type_selector)
+    "urltest" -> stringResource(Res.string.policy_type_urltest)
+    "loadbalance" -> stringResource(Res.string.policy_type_loadbalance)
     else -> type
 }

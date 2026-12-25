@@ -39,6 +39,9 @@ assert_contains "$BUILD_ACTION" 'sh .github/scripts/package-module.sh'
 assert_contains "$ROOT/.github/scripts/package-module.sh" '7z a -tzip -mm=XZ:d=64m -mx=9'
 assert_contains "$BUILD_ACTION" 'sh tests/ci_verify.sh'
 assert_contains "$BUILD_ACTION" 'install -m 0755 "$NETPROXY_CI_BUILD_DIR/netproxyd-android" src/packaging/android/bin/netproxyd'
+assert_contains "$BUILD_ACTION" 'node .github/scripts/build-core.mjs android src/packaging/android/bin/sing-box'
+assert_contains "$ROOT/src/packaging/windows/package.ps1" 'build-core.mjs'
+assert_contains "$ROOT/src/packaging/linux/package.sh" 'build-core.mjs'
 assert_not_contains "$BUILD_ACTION" 'gradlew|setup-java|setup-gradle|keytool'
 assert_contains "$ANDROID_ACTION" 'set -- :android:assembleRelease :android-platform:assembleDex'
 assert_contains "$ANDROID_ACTION" 'set -- "$@" :android:testDebugUnitTest :shared:testAndroidHostTest :android:lintDebug'
@@ -59,6 +62,10 @@ assert_contains "$VERIFY_SCRIPT" './cmd/netproxyd'
 assert_contains "$DEVELOPER_VERIFY_SCRIPT" 'quick|android|docs|full'
 assert_contains "$PR_VERIFY_WORKFLOW" 'pull_request:'
 assert_contains "$BUILD_ACTION" 'sh tests/verify.sh quick'
+assert_contains "$BUILD_ACTION" 'NETPROXY_VERIFY_API=1'
+assert_contains "$ROOT/tests/ci_verify.sh" 'check-api.mjs" --go-all'
+assert_contains "$CI_WORKFLOW" 'test -s "${LINUX_NAME%.deb}.rpm"'
+assert_contains "$RELEASE_WORKFLOW" 'test -s "$RPM_NAME"'
 assert_contains "$PR_VERIFY_WORKFLOW" "verify-only: 'true'"
 assert_contains "$PR_VERIFY_WORKFLOW" 'uses: ./.github/actions/build-web'
 assert_contains "$PR_VERIFY_WORKFLOW" "build-manager: 'false'"
@@ -115,10 +122,12 @@ assert_contains "$RELEASE_WORKFLOW" 'releases/download/${TAG}/${MODULE_NAME}'
 assert_contains "$RELEASE_WORKFLOW" 'extract-release-notes.mjs'
 assert_contains "$RELEASE_WORKFLOW" 'body_path: ${{ runner.temp }}/release-notes.md'
 assert_contains "$RELEASE_WORKFLOW" '>查看更新日志并下载</a>'
-assert_contains "$RELEASE_WORKFLOW" '>直接下载模块包</a>'
-assert_contains "$RELEASE_WORKFLOW" 'dry-run: true'
-assert_contains "$RELEASE_WORKFLOW" 'uses: ./.github/workflows/publish-kernelsu.yml'
-assert_not_contains "$RELEASE_WORKFLOW" 'sync-kernelsu|actions: write'
+assert_contains "$RELEASE_WORKFLOW" '${{ env.MODULE_NAME }}">下载 Android ARM64 安装包（ZIP）</a>'
+assert_contains "$RELEASE_WORKFLOW" '${{ env.WINDOWS_NAME }}">下载 Windows x64 安装包（MSI）</a>'
+assert_contains "$RELEASE_WORKFLOW" '${{ env.LINUX_NAME }}">下载 Linux x64 安装包（DEB）</a>'
+assert_contains "$RELEASE_WORKFLOW" '${{ env.RPM_NAME }}">下载 Linux x64 安装包（RPM）</a>'
+assert_contains "$RELEASE_WORKFLOW" 'prepare-kernelsu.mjs check "$TAG" "$MODULE_NAME" "$COMMIT_COUNT"'
+assert_not_contains "$RELEASE_WORKFLOW" 'sync-kernelsu|actions: write|DIST_REPO_TOKEN|publish-kernelsu|module-release@'
 [ ! -e "$ROOT/netproxy.json" ]
 [ ! -e "$ROOT/.github/workflows/sync-kernelsu.yml" ]
 assert_contains "$ROOT/module.yaml" 'id: netproxy'
@@ -165,8 +174,11 @@ assert_not_contains "$CI_WORKFLOW" 'compare/.*\.\.\.nightly|持续集成构建�
 assert_contains "$CI_WORKFLOW" '<b>测试版构建成功</b>'
 assert_contains "$CI_WORKFLOW" 'parse-mode: html'
 assert_contains "$CI_WORKFLOW" 'disable-web-page-preview: true'
+assert_contains "$CI_WORKFLOW" '<b>测试版构建或发布失败</b>'
 for label in 下载开发包 提交记录 构建日志; do
-  grep -Eq "^[[:space:]]+<a href=\"[^\"]+\">$label</a>$" "$CI_WORKFLOW"
+  expected=2
+  [ "$label" != 下载开发包 ] || expected=1
+  test "$(grep -Ec "^[[:space:]]+<a href=\"[^\"]+\">$label</a>$" "$CI_WORKFLOW")" -eq "$expected"
 done
 assert_contains "$RELEASE_WORKFLOW" '<b>${{ github.ref_name }} 正式发布</b>'
 sed -n '/      - name: Telegram 构建成功通知/,/        with:/p' "$CI_WORKFLOW" |
@@ -183,9 +195,9 @@ assert_not_contains "$CI_WORKFLOW" 'github.event.head_commit.message'
 assert_not_contains "$CI_WORKFLOW" 'full_name|lite_name'
 for workflow in "$CI_WORKFLOW" "$RELEASE_WORKFLOW"; do
   assert_contains "$workflow" 'uses: ./.github/workflows/build-module.yml'
-  assert_contains "$workflow" 'name: module-package'
-  assert_contains "$workflow" 'name: windows-package'
-  assert_contains "$workflow" 'name: linux-package'
+  assert_contains "$workflow" "pattern: '{module,windows,linux}-package'"
+  assert_contains "$workflow" 'merge-multiple: true'
+  assert_contains "$workflow" 'test -s "$MODULE_NAME"'
   assert_contains "$workflow" 'test -s "$WINDOWS_NAME"'
   assert_contains "$workflow" 'test -s "$LINUX_NAME"'
   for secret in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
@@ -206,7 +218,7 @@ trap 'rm -rf "$TEMP"' EXIT HUP INT TERM
 version="v$(tr -d '\r\n' < "$ROOT/VERSION")"
 commit_count="$(git -C "$ROOT" rev-list --count HEAD)"
 short_sha="$(git -C "$ROOT" rev-parse HEAD | cut -c1-7)"
-assert_contains "$TEMP/metadata" "module_name=NetProxy_${version}_${commit_count}.zip"
+assert_contains "$TEMP/metadata" "module_name=NetProxy_${version}_${commit_count}_android_arm64.zip"
 assert_contains "$TEMP/metadata" "manager_version=${version#v}"
 assert_contains "$TEMP/metadata" "short_sha=$short_sha"
 assert_contains "$TEMP/metadata" "commit_count=$commit_count"
@@ -226,9 +238,10 @@ cp "$ROOT/src/defaults/config/netproxy.json" "$TEMP/module/defaults/config/"
 cp "$ROOT/src/defaults/config/schema.json" "$TEMP/module/defaults/config/"
 web="$TEMP/web"
 mkdir -p "$web/licenses" "$web/composeResources/catalog"
-printf '%s\n' '<script defer src="./netproxy.js"></script>' > "$web/index.html"
-printf '%s\n' 'anonymous JS fixture' > "$web/netproxy.js"
-printf '%s\n' 'anonymous source map fixture' > "$web/netproxy.js.map"
+web_js=netproxy.0123456789abcdefabcd.js
+printf '<script defer src="./%s"></script>\n' "$web_js" > "$web/index.html"
+printf '%s\n' 'anonymous JS fixture' > "$web/${web_js}"
+printf '%s\n' 'anonymous source map fixture' > "$web/${web_js}.map"
 printf '%s\n' 'anonymous Wasm fixture' > "$web/panel.wasm"
 printf '%s\n' 'anonymous Compose resource fixture' > "$web/composeResources/catalog/strings.cvr"
 cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$web/licenses/"
@@ -238,8 +251,15 @@ if sh "$ROOT/.github/scripts/stage-web-panel.sh" "$web" "$TEMP/unlicensed"; then
 fi
 cp "$ROOT/src/manager/android/src/main/assets/licenses/Scripta-LICENSE.txt" "$web/licenses/"
 
+mv "$web/${web_js}" "$web/netproxy.00000000000000000000.js"
+if sh "$ROOT/.github/scripts/stage-web-panel.sh" "$web" "$TEMP/mismatch"; then
+  printf '%s\n' '入口与脚本指纹不匹配时不能分发面板' >&2
+  exit 1
+fi
+mv "$web/netproxy.00000000000000000000.js" "$web/${web_js}"
+
 sh "$ROOT/.github/scripts/stage-web-panel.sh" "$web" "$TEMP/panel"
-test ! -e "$TEMP/panel/netproxy.js.map"
+test ! -e "$TEMP/panel/${web_js}.map"
 
 sh "$ROOT/.github/scripts/package-module.sh" "$TEMP/module" "$TEMP/output" module.zip > "$TEMP/package.log"
 cp "$TEMP/output/module.zip" "$TEMP/before.zip"
@@ -283,7 +303,7 @@ assert_contains "$TEMP/module.list" 'Path = defaults/config/schema.json'
 assert_not_contains "$TEMP/module.list" 'Path = runtime/'
 assert_contains "$TEMP/module.list" 'Path = NetProxy.apk'
 assert_not_contains "$TEMP/module.list" 'Path = webroot/.*\.map$'
-for file in index.html netproxy.js panel.wasm licenses/LICENSE licenses/NOTICE licenses/Scripta-LICENSE.txt composeResources/catalog/strings.cvr; do
+for file in index.html "$web_js" panel.wasm licenses/LICENSE licenses/NOTICE licenses/Scripta-LICENSE.txt composeResources/catalog/strings.cvr; do
   assert_contains "$TEMP/module.list" "Path = webroot/$file"
   7z x -so "$TEMP/output/module.zip" "webroot/$file" > "$TEMP/extracted"
   cmp "$web/$file" "$TEMP/extracted"

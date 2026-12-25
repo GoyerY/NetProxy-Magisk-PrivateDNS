@@ -898,6 +898,7 @@ internal fun CodeEditor(
             lastTick = tick
             lastVh = liveRevealedHeight
             lastVw = viewportWidth
+            if (engine.selectAllOrigin != null) return@collect
             if (!explicit) {
                 if (!shrank) return@collect
                 val scrolling = draggingHolder[0] ||
@@ -1950,7 +1951,8 @@ internal fun CodeEditor(
                     result = result,
                     selectedIndex = completionSelectedIndex,
                     caret = engine.caret,
-                    colors = colors,
+                    topInset = topContentInsetPx,
+                    bottomInset = with(density) { bottomContentInset.toPx() },
                     posRect = { caretRectLive.value(it) },
                     onSelect = { completionSelectedIndex = it },
                     onAccept = acceptCompletion,
@@ -1967,7 +1969,12 @@ internal fun CodeEditor(
                 },
                 readOnly = readOnly,
                 posRect = { caretRectLive.value(it) },
-                onPerform = { clipboardActions.perform(it); showTouchMenu = false },
+                topInset = topContentInsetPx,
+                bottomInset = with(density) { bottomContentInset.toPx() },
+                onPerform = {
+                    clipboardActions.perform(it)
+                    showTouchMenu = it == EditorContextAction.SelectAll
+                },
             )
             // 桌面右键上下文菜单：锚在右键按下点（编辑器局部）。
             EditorContextMenu(

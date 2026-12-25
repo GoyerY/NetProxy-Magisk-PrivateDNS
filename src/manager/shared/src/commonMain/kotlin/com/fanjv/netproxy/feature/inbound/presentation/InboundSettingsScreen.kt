@@ -20,7 +20,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -67,7 +66,6 @@ private data class FieldEdit(
 @Composable
 fun InboundSettingsScreen(
     onBack: () -> Unit,
-    bottomPadding: Dp = 0.dp,
     viewModel: InboundViewModel
 ) {
     val capabilities = LocalHostAvailability.current?.capabilities
@@ -138,7 +136,7 @@ fun InboundSettingsScreen(
             } else LazyColumn(
                 modifier = Modifier.fillMaxHeight().scrollEndHaptic().overScrollVertical()
                     .nestedScroll(scrollBehavior.nestedScrollConnection).padding(horizontal = 12.dp),
-                contentPadding = padding,
+                contentPadding = padding.pageListPadding(),
                 overscrollEffect = null
             ) {
                 if (state.error.isNotBlank() || state.errorCode.isNotBlank()) item("error") {
@@ -169,12 +167,10 @@ fun InboundSettingsScreen(
                     }
                 ))
                 if (state.snapshot != null) {
-                    if (tunOnly) groupedCardSection("general", { stringResource(Res.string.inbound_general) }, listOf(
-                        CardItem("backend") { BasicComponent(title = stringResource(Res.string.inbound_backend), summary = "TUN") },
-                    ), titleTopPadding = firstSectionTitleTopPadding)
-                    else groupedCardSection("general", { stringResource(Res.string.inbound_general) }, (listOfNotNull(
+                    groupedCardSection("general", { stringResource(Res.string.inbound_general) }, (listOfNotNull(
                         CardItem("backend") {
-                            OverlayDropdownPreference(
+                            if (tunOnly) BasicComponent(title = stringResource(Res.string.inbound_backend), summary = "TUN")
+                            else OverlayDropdownPreference(
                                 title = stringResource(Res.string.inbound_backend),
                                 items = listOf("eBPF", "TUN"),
                                 selectedIndex = if (state.backend == "tun") 1 else 0,
@@ -182,7 +178,7 @@ fun InboundSettingsScreen(
                                 onSelectedIndexChange = { viewModel.requestBackend(if (it == 1) "tun" else "ebpf") }
                             )
                         },
-                        CardItem("root_policy") {
+                        if (capabilities?.appProxy != true) null else CardItem("root_policy") {
                             val policies = listOf("default", "include", "exclude")
                             OverlayDropdownPreference(
                                 title = stringResource(Res.string.inbound_root_processes),
@@ -193,7 +189,7 @@ fun InboundSettingsScreen(
                                 onSelectedIndexChange = { viewModel.setRootPolicy(policies[it]) }
                             )
                         },
-                        if (capabilities?.appProxy != true) null else CardItem("apps") {
+                        if (capabilities?.appProxy != true && capabilities?.processProxy != true) null else CardItem("apps") {
                             ArrowPreference(
                                 title = stringResource(Res.string.proxy_apps),
                                 enabled = enabled,
@@ -219,7 +215,6 @@ fun InboundSettingsScreen(
                         Text(stringResource(Res.string.inbound_choices_failed), Modifier.padding(14.dp))
                     }
                 }
-                item { Spacer(Modifier.height(80.dp + bottomPadding)) }
             }
         }
     }
@@ -348,11 +343,11 @@ private fun LazyListScope.ebpfForm(
         groupedCardSection("ebpf_$path", { stringResource(title) }, items.withProgress(applyingField))
     }
     groupedCardSection("ebpf_advanced", { stringResource(Res.string.inbound_advanced) }, listOf(
-        CardItem("shared.default_interface") {
+        CardItem("shared.allow_default_upstream_interface") {
             SwitchPreference(title = stringResource(Res.string.ebpf_shared_default_interface),
                 summary = stringResource(Res.string.ebpf_shared_default_interface_hint),
-                checked = shared.flagAt("default_interface"), enabled = enabled,
-                onCheckedChange = { vm.setField("shared.default_interface", JsonPrimitive(it)) })
+                checked = shared.flagAt("allow_default_upstream_interface"), enabled = enabled,
+                onCheckedChange = { vm.setField("shared.allow_default_upstream_interface", JsonPrimitive(it)) })
         }
     ).withProgress(applyingField))
 }
@@ -376,6 +371,12 @@ private fun LazyListScope.tunForm(
         filterItem("include_interface", "exclude_interface", Res.string.tun_interfaces, native, enabled, InputKind.Interface, edit),
         textItem("route_exclude_address", Res.string.tun_exclude_addresses, native, enabled, InputKind.Cidr, edit),
         textItem("route_exclude_address_set", Res.string.tun_exclude_rule_sets, native, enabled, InputKind.RuleSet, edit),
+        CardItem("auto_redirect") {
+            SwitchPreference(title = stringResource(Res.string.tun_auto_redirect),
+                summary = stringResource(Res.string.tun_auto_redirect_hint),
+                checked = native.flagAt("auto_redirect"), enabled = enabled,
+                onCheckedChange = { vm.setField("auto_redirect", JsonPrimitive(it)) })
+        },
         CardItem("strict_route") {
             SwitchPreference(title = stringResource(Res.string.tun_strict_route), summary = stringResource(Res.string.tun_strict_route_hint),
                 checked = native.flagAt("strict_route"), enabled = enabled,
@@ -496,7 +497,8 @@ private fun FieldDialog(field: FieldEdit, state: InboundUiState, show: Boolean, 
                     invalid = false
                 },
                     label = stringResource(Res.string.value_label),
-                    maxLines = if (compact) 1 else if (candidates.isNotEmpty()) 3 else 6,
+                    singleLine = !isList,
+                    maxLines = if (!isList) 1 else if (compact || candidates.isNotEmpty()) 3 else 6,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp))
                 if (hint != Res.string.value_label) {
                     val help = stringResource(hint) + if (field.kind == InputKind.RuleSet) "\n" + stringResource(Res.string.tun_rule_set_hint) else ""

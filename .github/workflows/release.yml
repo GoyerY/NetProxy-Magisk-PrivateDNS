@@ -69,6 +69,7 @@ jobs:
       MODULE_NAME: ${{ needs.build.outputs.module_name }}
       WINDOWS_NAME: NetProxy_${{ needs.build.outputs.version }}_${{ needs.build.outputs.commit_count }}_windows_x64.msi
       LINUX_NAME: NetProxy_${{ needs.build.outputs.version }}_${{ needs.build.outputs.commit_count }}_linux_amd64.deb
+      RPM_NAME: NetProxy_${{ needs.build.outputs.version }}_${{ needs.build.outputs.commit_count }}_linux_amd64.rpm
     steps:
       - name: 拉取发布脚本与更新日志
         uses: actions/checkout@v7
@@ -76,46 +77,29 @@ jobs:
           sparse-checkout: |
             .github/scripts
             docs
-            .github/kernelsu
 
       - name: 配置发布脚本 Node
         uses: actions/setup-node@v7
         with:
           node-version: 24
 
-      - name: 下载本次运行的完整模块包
+      - name: 下载本次构建的全部安装包
         uses: actions/download-artifact@v8
         with:
-          name: module-package
+          pattern: '{module,windows,linux}-package'
+          merge-multiple: true
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: windows-package
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: linux-package
-
-      - name: 核对桌面安装包版本与构建号
+      - name: 核对安装包版本与构建号
         run: |
+          test -s "$MODULE_NAME"
           test -s "$WINDOWS_NAME"
           test -s "$LINUX_NAME"
+          test -s "$RPM_NAME"
 
       - name: 校验模块包与发布身份
         env:
           TAG: ${{ github.ref_name }}
         run: node .github/scripts/prepare-kernelsu.mjs check "$TAG" "$MODULE_NAME" "$COMMIT_COUNT"
-
-      - name: KernelSU 分发预检
-        if: env.PRERELEASE == 'false'
-        uses: KernelSU-Modules/tools/actions/module-release@ca1187c92135b3c31e48d37e008d61153120a08b
-        with:
-          zip: ${{ env.MODULE_NAME }}
-          tag: ${{ github.ref_name }}
-          repository: NetProxy-Project/NetProxy-KernelSU
-          token: ${{ secrets.DIST_REPO_TOKEN }}
-          require-immutable: true
-          dry-run: true
 
       - name: 生成模块自更新清单
         if: env.PRERELEASE == 'false'
@@ -149,6 +133,7 @@ jobs:
             ${{ env.MODULE_NAME }}
             ${{ env.WINDOWS_NAME }}
             ${{ env.LINUX_NAME }}
+            ${{ env.RPM_NAME }}
             ${{ env.PRERELEASE == 'false' && 'update.json' || '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -167,37 +152,10 @@ jobs:
             <b>${{ github.ref_name }} 正式发布</b>
 
             <a href="${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}">查看更新日志并下载</a>
-            <a href="${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}/${{ env.MODULE_NAME }}">直接下载模块包</a>
-            <a href="${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}/${{ env.WINDOWS_NAME }}">下载 Windows x64 安装包</a>
-            <a href="${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}/${{ env.LINUX_NAME }}">下载 Linux x64 安装包</a>
-
-  kernelsu:
-    name: 分发至 KernelSU Modules
-    if: ${{ !contains(github.ref_name, '-') }}
-    needs: release
-    uses: ./.github/workflows/publish-kernelsu.yml
-    with:
-      tag: ${{ github.ref_name }}
-    secrets:
-      DIST_REPO_TOKEN: ${{ secrets.DIST_REPO_TOKEN }}
-
-  distribution-failure:
-    name: 通知独立分发失败
-    needs: [release, kernelsu]
-    if: always() && needs.release.result == 'success' && needs.kernelsu.result == 'failure'
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - name: 分发失败通知
-        uses: cbrgm/telegram-github-action@v1
-        with:
-          token: ${{ secrets.TG_BOT_TOKEN }}
-          to: ${{ secrets.TG_CHAT_ID }}
-          thread-id: 2275
-          message: |
-            主仓库 ${{ github.ref_name }} 已发布，KernelSU 分发失败。
-            请单独重试 KernelSU 正式版分发工作流，无需重新构建或发布主仓库。
-            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            <a href="${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}/${{ env.MODULE_NAME }}">下载 Android ARM64 安装包（ZIP）</a>
+            <a href="${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}/${{ env.WINDOWS_NAME }}">下载 Windows x64 安装包（MSI）</a>
+            <a href="${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}/${{ env.LINUX_NAME }}">下载 Linux x64 安装包（DEB）</a>
+            <a href="${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}/${{ env.RPM_NAME }}">下载 Linux x64 安装包（RPM）</a>
 
   failure:
     name: 通知构建或发布失败

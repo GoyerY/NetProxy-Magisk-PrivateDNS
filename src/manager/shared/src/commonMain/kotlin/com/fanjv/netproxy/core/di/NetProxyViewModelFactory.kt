@@ -1,9 +1,13 @@
 package com.fanjv.netproxy.core.di
 
+import com.fanjv.netproxy.core.module.HostCapabilities
 import com.fanjv.netproxy.core.api.NetProxyApiClient
 import com.fanjv.netproxy.core.config.ConfigRepository
 import com.fanjv.netproxy.core.config.ConfigurationWrites
 import com.fanjv.netproxy.core.module.ServiceRepository
+import com.fanjv.netproxy.feature.activity.data.ActivityRepository
+import com.fanjv.netproxy.feature.activity.presentation.RequestsViewModel
+import com.fanjv.netproxy.feature.activity.presentation.UsageViewModel
 import com.fanjv.netproxy.feature.apps.data.AppPackageRepository
 import com.fanjv.netproxy.feature.apps.data.AppPolicyRepository
 import com.fanjv.netproxy.feature.apps.presentation.AppsViewModel
@@ -35,15 +39,16 @@ class NetProxyViewModelFactory(
     scope: CoroutineScope,
     private val delays: PolicyDelayStore? = null,
     internal val logs: ModuleLogRepository = ModuleLogRepository(api),
+    val service: ServiceRepository = ServiceRepository(api),
 ) {
     private val failures = Channel<Exception>(Channel.CONFLATED)
     internal val saveFailures = failures.receiveAsFlow()
     private val writes = ConfigurationWrites(scope) { failures.trySend(it) }
-    val service = ServiceRepository(api)
     private val config = ConfigRepository(api, awaitPendingWrites = writes::await)
     private val nodes = NodeRepository(api)
     private val subscriptions = SubscriptionRepository(api)
     private val policy = PolicyRepository(api, config)
+    private val activity = ActivityRepository(api, config)
     private val packages = AppPackageRepository(api)
 
     internal fun dashboard() = CatalogDashboardViewModel(service)
@@ -53,11 +58,13 @@ class NetProxyViewModelFactory(
     internal fun subscriptions() = SubscriptionsViewModel(subscriptions)
     internal fun details() = SubscriptionDetailsViewModel(subscriptions, nodes)
     internal fun subscriptionEditor() = SubscriptionEditorViewModel(subscriptions)
-    internal fun apps() = AppsViewModel(AppPolicyRepository(config), packages, writes = writes)
+    internal fun apps(desktop: Boolean) = AppsViewModel(AppPolicyRepository(config), packages, writes = writes, desktop = desktop)
     internal fun settings() = SettingsViewModel(config, writes = writes)
-    private fun inboundRepository(tunOnly: Boolean) = InboundRepository(config, service, tunOnly)
-    internal fun inbound(tunOnly: Boolean) = InboundViewModel(inboundRepository(tunOnly), writes = writes)
+    private fun inboundRepository(capabilities: HostCapabilities?) = InboundRepository(config, service, capabilities)
+    internal fun inbound(capabilities: HostCapabilities?) = InboundViewModel(inboundRepository(capabilities), writes = writes)
     internal fun rules() = RoutingRulesViewModel(config, packages)
-    internal fun kernel(tunOnly: Boolean) = SingBoxConfigViewModel(config, service, inboundRepository(tunOnly))
+    internal fun kernel(capabilities: HostCapabilities?) = SingBoxConfigViewModel(config, service, inboundRepository(capabilities))
+    internal fun requests() = RequestsViewModel(activity)
+    internal fun usage() = UsageViewModel(activity)
     internal fun logs() = LogsViewModel(logs)
 }

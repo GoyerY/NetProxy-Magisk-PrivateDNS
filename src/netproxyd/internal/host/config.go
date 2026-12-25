@@ -18,6 +18,7 @@ import (
 	moduleconfig "github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/config"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/inbound"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/paths"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/platform"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/service"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/worker"
 	"github.com/sagernet/sing-box/option"
@@ -51,7 +52,7 @@ var configSections = []string{
 }
 
 func configSection(target string) string {
-	if section, found := strings.CutPrefix(target, "netproxy/"); found && (section == "wifi" || section == "auto_start" || section == "subscription_policy_groups") {
+	if section, found := strings.CutPrefix(target, "netproxy/"); found && (section == "api" || section == "wifi" || section == "auto_start" || section == "traffic_statistics" || section == "subscription_policy_groups") {
 		return section
 	}
 	if section, found := strings.CutPrefix(target, "inbound/"); found && (section == "backend" || section == "root_policy" || section == "app" || section == "ebpf" || section == "tun") {
@@ -72,8 +73,10 @@ func ListConfigs(options Options) ([]ConfigDocument, error) {
 	result := make([]ConfigDocument, 0)
 	result = append(result, ConfigDocument{ID: "inbound", Filename: "inbound.json", Category: "inbound", Editable: true})
 	sections := []string{"backend", "root_policy", "app", "ebpf", "tun"}
-	if options.Platform.Desktop() {
-		sections = []string{"tun"}
+	if options.Platform == platform.Linux {
+		sections = []string{"backend", "app", "ebpf", "tun"}
+	} else if options.Platform == platform.Windows {
+		sections = []string{"app", "tun"}
 	}
 	for _, section := range sections {
 		result = append(result, ConfigDocument{ID: "inbound/" + section, Filename: section, Category: "inbound", Editable: true, Section: section})
@@ -435,7 +438,7 @@ func applyConfigLocked(ctx context.Context, options Options, target, destination
 			return "", errors.Join(fmt.Errorf("提交配置事务失败: %w", err), transaction.rollback())
 		}
 		if hostTarget {
-			_ = worker.Wake(WorkerOptions(options))
+			options.moduleApplied(moduleConfig)
 		}
 		return revision, nil
 	}
@@ -484,9 +487,17 @@ func applyConfigLocked(ctx context.Context, options Options, target, destination
 		return "", rollbackAfterCommitFailure(ctx, options, transaction, err)
 	}
 	if hostTarget {
-		_ = worker.Wake(WorkerOptions(options))
+		options.moduleApplied(moduleConfig)
 	}
 	return revision, nil
+}
+
+// 在配置锁内按提交顺序更新宿主，不因统计开关变更重载内核。
+func (options Options) moduleApplied(config moduleconfig.HostConfig) {
+	if options.SetTrafficStatistics != nil {
+		options.SetTrafficStatistics(config.TrafficStatistics)
+	}
+	_ = worker.Wake(WorkerOptions(options))
 }
 
 func confirmedConfigBackend(ctx context.Context, options Options) (string, error) {
@@ -583,6 +594,9 @@ func validateManagedConfig(options Options, config inbound.Config) error {
 	}
 	if !route.AutoDetectInterface && route.DefaultInterface == "" {
 		return &inbound.ValidationError{Diagnostics: []inbound.Diagnostic{{Level: "error", Code: "tun.interface_required", Field: "route", Message: "TUN 需要 route.auto_detect_interface 或 route.default_interface 防止出口回环"}}}
+	}
+	if !config.RedirectEnabled() {
+		return nil
 	}
 	if route.DefaultMark != 0 {
 		return tunRoutingMarkConflict("route.default_mark")
@@ -697,12 +711,16 @@ func copyDirectory(source, destination string) error {
 func ResolveConfig(options Options, target string) (string, error) {
 	if options.Platform.Desktop() {
 		switch target {
-		case "inbound/backend", "inbound/root_policy", "inbound/app", "inbound/ebpf", "netproxy/wifi":
+		case "inbound/backend", "inbound/ebpf":
+			if options.Platform == platform.Windows {
+				return "", errors.New("Windows 仅支持 TUN")
+			}
+		case "inbound/root_policy":
 			return "", errors.New("桌面端不支持此配置分区")
 		}
 	}
 	switch target {
-	case "netproxy", "netproxy/wifi", "netproxy/auto_start":
+	case "netproxy", "netproxy/api", "netproxy/wifi", "netproxy/auto_start", "netproxy/traffic_statistics":
 		return options.HostConfig, nil
 	case "inbound", "inbound/backend", "inbound/root_policy", "inbound/app", "inbound/ebpf", "inbound/tun":
 		return options.InboundConfig, nil

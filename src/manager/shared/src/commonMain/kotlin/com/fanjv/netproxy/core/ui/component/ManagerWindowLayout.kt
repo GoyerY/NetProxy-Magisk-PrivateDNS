@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -44,6 +45,19 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 enum class ManagerWindow { Compact, Medium, Expanded }
 
+class WindowChrome(
+    val buttons: @Composable () -> Modifier,
+    val dragArea: (overNavigation: (Dp) -> Boolean) -> Modifier,
+)
+
+internal val LocalWindowChrome = staticCompositionLocalOf<WindowChrome?> { null }
+
+@Composable
+internal fun Modifier.windowControls(enabled: Boolean = true): Modifier {
+    val chrome = LocalWindowChrome.current
+    return if (enabled && chrome != null) then(chrome.buttons()) else this
+}
+
 val LocalManagerWindow = staticCompositionLocalOf { ManagerWindow.Compact }
 internal val LocalPrimaryTitleAlpha = staticCompositionLocalOf<() -> Float> { { 1f } }
 private val LocalOverlayRail = staticCompositionLocalOf<GlassNavigationRailState?> { null }
@@ -66,6 +80,7 @@ fun ManagerWindowLayout(
     pager: MainPagerState,
     navigator: Navigator,
     showNavigation: Boolean,
+    chrome: WindowChrome? = null,
     railExpanded: Boolean = LocalManagerWindow.current == ManagerWindow.Expanded,
     content: @Composable (primaryTitleAlpha: () -> Float) -> Unit,
 ) {
@@ -77,13 +92,23 @@ fun ManagerWindowLayout(
     LaunchedEffect(window, railExpanded) { rail.expanded = railExpanded }
     val backdrop = if (wide) rememberBlurBackdrop() else null
     val titleAlpha = remember(wide, rail) { { if (wide) rail.progress else 1f } }
-    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+    val overNavigation: (Dp) -> Boolean = remember(rail, wide) {
+        { x ->
+            when {
+                !wide -> false
+                rail.progress == 1f -> x <= GlassNavigationRailDefaults.Margin + GlassNavigationRailDefaults.ExpandedWidth
+                rail.progress != 0f -> true
+                else -> x - rail.collapsedStart in 0.dp..rail.collapsedWidth
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize().then(chrome?.dragArea(overNavigation) ?: Modifier).background(MiuixTheme.colorScheme.surface)) {
         Box(Modifier.fillMaxSize().then(if (backdrop == null) Modifier else Modifier.layerBackdrop(backdrop))) {
-            CompositionLocalProvider(LocalOverlayRail provides rail.takeIf { wide }) {
+            CompositionLocalProvider(LocalOverlayRail provides rail.takeIf { wide }, LocalWindowChrome provides chrome) {
                 content(titleAlpha)
             }
         }
-        if (wide) {
+        if (wide) key(destinations) {
             GlassNavigationRail(
                 items = destinations.map {
                     val label = stringResource(it.labelRes)

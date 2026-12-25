@@ -22,7 +22,7 @@
 <p align="center">
   <a href="https://github.com/NetProxy-Project/NetProxy/releases">下载模块与管理器</a> ·
   <a href="https://www.netproxy.store/">使用文档</a> ·
-  <a href="https://www.netproxy.store/panel/">在线管理面板</a> ·
+  <a href="https://netproxy.store/panel/">在线管理面板</a> ·
   <a href="https://github.com/NetProxy-Project/NetProxy/tree/main/src/manager">管理器源码</a> ·
   <a href="https://t.me/NetProxy_Magisk">Telegram</a>
 </p>
@@ -45,7 +45,7 @@ NetProxy 是基于 sing-box 的跨平台透明代理工具，支持 Android、Wi
 
 ## 主要功能
 
-- **透明代理**：Android 支持 eBPF 和 TUN；Windows、Linux 使用 TUN。Android eBPF 也支持热点和 USB 共享网络。
+- **透明代理**：Android、Linux 支持 TUN 和 eBPF，Windows 使用 TUN。Android eBPF 也支持热点和 USB 共享网络。
 - **节点与订阅**：导入节点链接、文本、Clash YAML 或 sing-box JSON，管理订阅筛选、请求头和自动更新。
 - **策略组与测速**：切换节点、测试延迟，使用自动选择或自定义策略组。
 - **分应用代理**：Android 支持黑名单、白名单和多用户应用。
@@ -61,7 +61,7 @@ NetProxy 是基于 sing-box 的跨平台透明代理工具，支持 Android、Wi
 
 ### Linux x64
 
-Debian / Ubuntu 下载并安装 Linux x64 `.deb`，打开 NetProxy，添加节点后启动服务。详见[安装说明](https://www.netproxy.store/guide/installation)。
+Linux x64 根据发行版安装 `.deb` 或 `.rpm`，打开 NetProxy，添加节点后启动服务。详见[安装说明](https://www.netproxy.store/guide/installation)。
 
 ### Android
 

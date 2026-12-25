@@ -19,6 +19,7 @@ import (
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/catalog"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/inbound"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/paths"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/platform"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/provider"
 	"github.com/sagernet/sing-box/option"
 )
@@ -431,7 +432,7 @@ func assertTargetCoreRuntime(t *testing.T, options Options, prepared PrepareResu
 				t.Fatal(err)
 			}
 			vless, ok := document.Outbounds[0].Options.(*option.VLESSOutboundOptions)
-			if !ok || vless.RoutingMark != 0 || vless.BindInterface != "" || vless.Detour != "" ||
+			if !ok || vless.RoutingMark != 0 || vless.BindInterface != "" || vless.Detour.Tag != "" || len(vless.Detour.Parameters) != 0 ||
 				vless.Inet4BindAddress != nil || vless.Inet6BindAddress != nil || vless.NetNs != "" || vless.ProtectPath != "" {
 				t.Fatalf("Provider 序列化改变了匿名 VLESS 的默认拨号条件: %+v", document.Outbounds[0].Options)
 			}
@@ -456,7 +457,7 @@ func assertTargetCoreRuntime(t *testing.T, options Options, prepared PrepareResu
 		t.Fatalf("受管入站身份不符: %+v", identity)
 	}
 	if backend == "tun" {
-		config, err := inbound.Load(options.InboundConfig)
+		config, err := inbound.LoadFor(options.InboundConfig, options.Platform)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -477,6 +478,49 @@ func assertTargetCoreRuntime(t *testing.T, options Options, prepared PrepareResu
 			generated.IPRoute2TableIndex != template.IPRoute2TableIndex || generated.IPRoute2RuleIndex != template.IPRoute2RuleIndex || generated.NetNs != template.NetNs {
 			t.Fatalf("TUN 生成物丢失 auto-redirect 或路由字段: template=%+v generated=%+v", template, generated)
 		}
+	}
+}
+
+func TestLinuxDesktopTargetCoreCheck(t *testing.T) {
+	core := targetCoreBinary(t)
+	defaults := filepath.Join("..", "..", "..", "defaults")
+	stock, err := DefaultConfig(defaults, platform.Linux, "inbound")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, backend := range []string{"tun", "ebpf"} {
+		t.Run(backend, func(t *testing.T) {
+			content := bytes.Replace(stock, []byte(`"backend": "tun"`), []byte(`"backend": "`+backend+`"`), 1)
+			options, _ := targetCoreFixture(t, core, content)
+			options.Platform = platform.Linux
+			main := strings.Replace(targetCoreStaticConfig, `"rules": [`, `"rules": [
+                {"process_name":["example.exe","firefox"], "action":"route","outbound":"Proxy"},
+                {"process_path":["/opt/example/bin/program"], "action":"route","outbound":"direct"},`, 1)
+			if err := os.WriteFile(paths.SingBoxConfig(options.SingBoxDir), []byte(main), 0600); err != nil {
+				t.Fatal(err)
+			}
+			prepared, err := Check(t.Context(), options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertTargetCoreRuntime(t, options, prepared, backend)
+		})
+	}
+}
+
+func TestUpgradeAddsOnlyMissingLinuxEBPF(t *testing.T) {
+	defaults := filepath.Join("..", "..", "..", "defaults")
+	old := []byte(`{"backend":"tun","tun":{"mtu":1399}}`)
+	next, err := addLinuxEBPF(old, defaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, err := configObject(next)
+	if err != nil || obj["ebpf"] == nil || string(obj["backend"]) != `"tun"` || !targetCoreJSONEqual(t, obj["tun"], []byte(`{"mtu":1399}`)) {
+		t.Fatal("补充分区覆盖了原配置", err)
+	}
+	if changed, err := addLinuxEBPF(next, defaults); err != nil || changed != nil {
+		t.Fatal("重复升级覆盖了用户配置", err)
 	}
 }
 
@@ -653,6 +697,18 @@ func assertTargetCoreRoutingMarkConflict(t *testing.T, err error, field string) 
 		}
 	}
 	t.Fatalf("缺少带字段定位的 tun.routing_mark_conflict: %+v", validation.Diagnostics)
+}
+
+func TestTUNWithoutRedirectAcceptsRoutingMarks(t *testing.T) {
+	core := targetCoreBinary(t)
+	content := strings.Replace(testInboundConfig, `"backend": "ebpf"`, `"backend": "tun"`, 1)
+	content = strings.Replace(content, `"auto_redirect": true`, `"auto_redirect": false`, 1)
+	options, _ := targetCoreFixture(t, core, []byte(content))
+	targetCoreSetRoutingMark(t, options, "route", jsontext.Value("123"))
+	targetCoreSetRoutingMark(t, options, "catalog-default", jsontext.Value("123"))
+	if _, err := Prepare(t.Context(), options); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func targetCoreRoutingMarkCases(t *testing.T, core string) {

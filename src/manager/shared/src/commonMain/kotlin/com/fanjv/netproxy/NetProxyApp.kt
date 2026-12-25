@@ -26,6 +26,7 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.fanjv.netproxy.core.api.ApiConnection
+import com.fanjv.netproxy.core.config.ReleaseInstaller
 import com.fanjv.netproxy.core.di.NetProxyViewModelFactory
 import com.fanjv.netproxy.core.module.HostAccessViewModel
 import com.fanjv.netproxy.core.ui.component.AppSnackbarHost
@@ -39,6 +40,7 @@ import com.fanjv.netproxy.core.ui.component.LocalPrimaryTitleAlpha
 import com.fanjv.netproxy.core.ui.component.ManagerPageFrame
 import com.fanjv.netproxy.core.ui.component.ManagerReadablePane
 import com.fanjv.netproxy.core.ui.component.ManagerWindowLayout
+import com.fanjv.netproxy.core.ui.component.WindowChrome
 import com.fanjv.netproxy.core.ui.component.ApiConnectionDialog
 import com.fanjv.netproxy.core.ui.component.HostPage
 import com.fanjv.netproxy.core.ui.component.managerWindow
@@ -59,14 +61,17 @@ import com.fanjv.netproxy.feature.inbound.presentation.InboundSettingsScreen
 import com.fanjv.netproxy.feature.kernel.editor.SingBoxJsonEditScreen
 import com.fanjv.netproxy.feature.kernel.presentation.SingBoxKernelSettingsScreen
 import com.fanjv.netproxy.feature.logs.presentation.LogReportActions
+import com.fanjv.netproxy.feature.activity.presentation.RequestsScreen
+import com.fanjv.netproxy.feature.activity.presentation.UsageScreen
 import com.fanjv.netproxy.feature.logs.presentation.LogsScreen
-import com.fanjv.netproxy.feature.proxy.presentation.PolicyDisplayPreferences
+import com.fanjv.netproxy.core.config.ManagerPreferences
 import com.fanjv.netproxy.feature.proxy.presentation.PolicyGroupEditorScreen
 import com.fanjv.netproxy.feature.proxy.presentation.PolicyScreen
 import com.fanjv.netproxy.feature.proxy.presentation.PolicyViewModel
 import com.fanjv.netproxy.feature.routing.presentation.RoutingRulesScreen
 import com.fanjv.netproxy.feature.settings.presentation.NetworkMatchingScreen
 import com.fanjv.netproxy.feature.settings.presentation.SettingsScreen
+import com.fanjv.netproxy.feature.settings.presentation.ModuleSettingsScreen
 import com.fanjv.netproxy.feature.theme.presentation.ThemeControls
 import com.fanjv.netproxy.feature.theme.presentation.ThemeSettingsScreen
 import com.fanjv.netproxy.navigation.AppDestination
@@ -109,7 +114,7 @@ fun NetProxyApp(
     models: NetProxyViewModelFactory,
     access: HostAccessViewModel,
     appearance: ThemeControls,
-    display: PolicyDisplayPreferences,
+    preferences: ManagerPreferences,
     version: String,
     readConnection: suspend () -> ApiConnection,
     filePicker: @Composable (CatalogNodesViewModel) -> (String) -> Unit,
@@ -117,6 +122,8 @@ fun NetProxyApp(
     textStyles: TextStyles = MiuixTheme.textStyles,
     remote: Boolean = false,
     keepActiveInBackground: Boolean = false,
+    installer: ReleaseInstaller? = null,
+    windowChrome: @Composable () -> WindowChrome? = { null },
 ) {
     val theme by appearance.state.collectAsStateWithLifecycle()
     val system = LocalDensity.current
@@ -124,6 +131,7 @@ fun NetProxyApp(
     val density = remember(system, theme.pageScale) { Density(system.density * theme.pageScale, system.fontScale) }
     val availability by access.state.collectAsStateWithLifecycle()
     var reconnect by rememberSaveable { mutableStateOf(false) }
+    var pendingConnection by remember { mutableStateOf<ApiConnection?>(null) }
     var firstProbe by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(availability) {
         if (firstProbe && availability != null) {
@@ -143,7 +151,8 @@ fun NetProxyApp(
             colorSpec = ThemeColorSpec.entries.firstOrNull { it.name == theme.colorSpec } ?: AppThemeDefaults.colorSpec,
             textStyles = textStyles,
         ) {
-            val tunOnly = availability?.capabilities?.tunOnly == true
+            val chrome = windowChrome()
+            val capabilities = availability?.capabilities
             val navigator = rememberNavigator(Route.Main)
             val backdrop = rememberBlurBackdrop()
             val nodes = viewModel { models.nodes() }
@@ -157,7 +166,7 @@ fun NetProxyApp(
                     models.saveFailures.collect { snackbar.showSnackbar("$failed: ${it.userMessage()}", withDismissAction = true) }
                 }
                 Scaffold(snackbarHost = { AppSnackbarHost(snackbar) }) {
-                    ManagerWindowLayout(pages, pager, navigator, availability != null) { titleAlpha ->
+                    ManagerWindowLayout(pages, pager, navigator, availability != null, chrome = chrome) { titleAlpha ->
                         NavDisplay(
                             modifier = Modifier.fillMaxSize().then(if (backdrop == null) Modifier else Modifier.layerBackdrop(backdrop)),
                             backStack = navigator.backStack,
@@ -166,7 +175,7 @@ fun NetProxyApp(
                             entry<Route.Main> {
                                 CompositionLocalProvider(LocalPrimaryTitleAlpha provides titleAlpha) {
                                     ManagerPageFrame(primary = true) {
-                                        ManagerHome(models, nodes, pages, pager, display, filePicker, remote, keepActiveInBackground) { reconnect = true }
+                                        ManagerHome(models, nodes, pages, pager, preferences, filePicker, remote, keepActiveInBackground) { reconnect = true }
                                     }
                                 }
                             }
@@ -201,13 +210,31 @@ fun NetProxyApp(
                             }
                             entry<Route.KernelSettings> {
                                 HostPage(Res.string.kernel_settings, Res.string.singbox_documents_load_failed, back) {
-                                    SingBoxKernelSettingsScreen(viewModel = viewModel(key = "kernel-$tunOnly") { models.kernel(tunOnly) }, onBack = back)
+                                    SingBoxKernelSettingsScreen(viewModel = viewModel(key = "kernel-$capabilities") { models.kernel(capabilities) }, onBack = back)
                                 }
                             }
                             entry<Route.JsonEdit> { route ->
                                 HostPage(Res.string.kernel_settings, Res.string.singbox_documents_load_failed, back, Dp.Infinity) {
-                                    SingBoxJsonEditScreen(viewModel = viewModel(key = "kernel-$tunOnly") { models.kernel(tunOnly) }, route = route,
+                                    SingBoxJsonEditScreen(viewModel = viewModel(key = "kernel-$capabilities") { models.kernel(capabilities) }, route = route,
                                         onBack = { navigator.popIfCurrent(route) })
+                                }
+                            }
+                            entry<Route.ModuleSettings> {
+                                ManagerPageFrame {
+                                    ManagerReadablePane {
+                                        var address by remember { mutableStateOf("") }
+                                        LaunchedEffect(reconnect, availability) {
+                                            if (!reconnect) address = readConnection().address
+                                        }
+                                        ModuleSettingsScreen(viewModel { models.settings() }, back, preferences, installer,
+                                            address, readConnection, access::disconnect, reconnect = {
+                                                access.reconnect(it)
+                                                address = it.address
+                                            }) { candidate ->
+                                            pendingConnection = candidate
+                                            reconnect = true
+                                        }
+                                    }
                                 }
                             }
                             entry<Route.NetworkMatching> {
@@ -218,12 +245,14 @@ fun NetProxyApp(
                             entry<Route.InboundSettings> {
                                 HostPage(Res.string.inbound_settings, Res.string.inbound_read_failed, back) {
                                     InboundSettingsScreen(onBack = back,
-                                        viewModel = viewModel(key = "inbound-$tunOnly") { models.inbound(tunOnly) })
+                                        viewModel = viewModel(key = "inbound-$capabilities") { models.inbound(capabilities) })
                                 }
                             }
                             entry<Route.Apps> {
                                 HostPage(Res.string.proxy_apps, Res.string.apps_read_failed, back) {
-                                    AppsScreen(onBack = back, viewModel = viewModel { models.apps() })
+                                    AppsScreen(onBack = back, viewModel = viewModel(key = "apps-$capabilities") {
+                                        models.apps(capabilities?.processProxy == true)
+                                    })
                                 }
                             }
                             entry<Route.RoutingRules> {
@@ -234,6 +263,16 @@ fun NetProxyApp(
                             entry<Route.ThemeSettings> {
                                 ManagerPageFrame {
                                     ManagerReadablePane { ThemeSettingsScreen(viewModel = appearance) }
+                                }
+                            }
+                            entry<Route.Requests> {
+                                HostPage(Res.string.activity_requests, Res.string.activity_failed, back, 1120.dp) {
+                                    RequestsScreen(viewModel { models.requests() }, back)
+                                }
+                            }
+                            entry<Route.Usage> {
+                                HostPage(Res.string.activity_usage, Res.string.activity_failed, back) {
+                                    UsageScreen(viewModel { models.usage() }, back)
                                 }
                             }
                             entry<Route.Logs> {
@@ -248,7 +287,15 @@ fun NetProxyApp(
                             }
                         }
                     }
-                    ApiConnectionDialog(reconnect, readConnection, access::reconnect, remote) { reconnect = false }
+                    val notice = when {
+                        pendingConnection == null -> null
+                        availability?.available == false -> stringResource(Res.string.module_clear_reconnect)
+                        else -> stringResource(Res.string.api_saved_reconnect)
+                    }
+                    ApiConnectionDialog(reconnect, { pendingConnection ?: readConnection() }, access::reconnect, remote, notice) {
+                        reconnect = false
+                        pendingConnection = null
+                    }
                 }
             }
         }
@@ -272,7 +319,7 @@ private fun ManagerHome(
     nodes: CatalogNodesViewModel,
     pages: List<AppDestination>,
     pager: MainPagerState,
-    display: PolicyDisplayPreferences,
+    preferences: ManagerPreferences,
     filePicker: @Composable (CatalogNodesViewModel) -> (String) -> Unit,
     remote: Boolean,
     keepActiveInBackground: Boolean,
@@ -315,11 +362,11 @@ private fun ManagerHome(
                     } else null,
                 )
             }
-            AppDestination.Nodes -> PolicyScreen(padding, active, checkNotNull(policy), display)
+            AppDestination.Nodes -> PolicyScreen(padding, active, checkNotNull(policy), preferences)
             AppDestination.Subscriptions -> SubscriptionsScreen(
                 padding, active, nodes, viewModel { models.subscriptions() }, filePicker(nodes),
             )
-            AppDestination.Settings -> SettingsScreen(padding, active, viewModel { models.settings() })
+            AppDestination.Settings -> SettingsScreen(padding)
         }
     }
 }

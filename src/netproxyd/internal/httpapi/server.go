@@ -23,11 +23,13 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/activity"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/androidplatform"
 	moduleconfig "github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/config"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/contract"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/host"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/inbound"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/logfile"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/paths"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/platform"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/service"
@@ -38,7 +40,13 @@ const (
 	maxOperationTime = 10 * time.Minute
 )
 
+const resetRoute = "POST /api/v1/service/reset"
+
+var ErrReload = errors.New("重新加载管理接口")
+
 type Server struct {
+	ResetData    func(context.Context) error
+	resets       sync.WaitGroup
 	onRoute      func(string)
 	options      host.Options
 	config       moduleconfig.APIConfig
@@ -51,11 +59,14 @@ type Server struct {
 	stopping     atomic.Bool
 	eventMu      sync.Mutex
 	events       *eventHub
+	activity     *activity.Monitor
 	admissionMu  sync.Mutex
 	inFlight     sync.WaitGroup
 	lifetime     context.Context
 	stopEvents   context.CancelFunc
 	platform     platformQuerier
+	processes    func(context.Context) ([]desktopApp, error)
+	iconPaths    atomic.Pointer[map[string]string]
 	appSlots     chan struct{}
 	delayMu      sync.Mutex
 	delayCancels map[string]context.CancelFunc
@@ -83,7 +94,7 @@ func newServer(options host.Options, config moduleconfig.APIConfig, onRoute func
 	if _, err := rand.Read(identity[:]); err != nil {
 		return nil, err
 	}
-	s := &Server{onRoute: onRoute, options: options, config: config, mux: http.NewServeMux(),
+	s := &Server{processes: desktopApps, onRoute: onRoute, options: options, config: config, mux: http.NewServeMux(),
 		instance: hex.EncodeToString(identity[:]), expensive: make(chan struct{}, 4), writeSlots: make(chan struct{}, 8),
 		platform:     androidplatform.Client{DEX: paths.New(options.InstallRoot).AndroidPlatformDEX()}, appSlots: make(chan struct{}, 1),
 		delayCancels: make(map[string]context.CancelFunc), delayRunIDs: make(map[string]uint64)}
@@ -91,10 +102,10 @@ func newServer(options host.Options, config moduleconfig.APIConfig, onRoute func
 	s.options.TransferContext = s.lifetime
 	s.version, s.versionCode = options.Version, options.Build
 	s.route("GET /api/v1/info", 5*time.Second, false, s.info)
+	s.route(resetRoute, time.Minute, false, s.reset)
 	s.registerResources()
-	if options.Platform == platform.Android {
-		s.registerAndroid()
-	}
+	s.registerApps()
+	s.registerActivity()
 	s.handle("GET /api/v1/events", s.streamEvents)
 	s.handle("GET /api/v1/diagnostics/export", s.exportDiagnostics)
 	s.handle("/", s.unmatched)
@@ -140,15 +151,18 @@ func (s *Server) Serve(ctx context.Context) error {
 }
 
 func (s *Server) serveListener(ctx context.Context, listener net.Listener) error {
+	s.inFlight.Go(func() { s.activity.Run(s.lifetime) })
 	server := &http.Server{Handler: s, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	var serveErr error
-	finished := false
+	finished, reload := false, false
 	select {
 	case serveErr = <-done:
 		finished = true
 	case <-ctx.Done():
+	case <-s.lifetime.Done():
+		reload = true
 	}
 	s.admissionMu.Lock()
 	s.stopping.Store(true)
@@ -164,18 +178,61 @@ func (s *Server) serveListener(ctx context.Context, listener net.Listener) error
 	if !finished {
 		serveErr = <-done
 	}
+	s.resets.Wait()
+	s.drain()
+	if !errors.Is(serveErr, http.ErrServerClosed) {
+		err = errors.Join(err, serveErr)
+	}
+	if reload && err == nil && ctx.Err() == nil {
+		return ErrReload
+	}
+	return err
+}
+
+func (s *Server) drain() {
 	s.inFlight.Wait()
 	s.delayWG.Wait()
+	if err := s.activity.Close(); err != nil {
+		_ = logfile.AppendEntry(s.options.WorkerLogFile, logfile.Entry{Level: "ERROR", Component: "api", Event: "traffic.flush", Result: "failed", Message: "流量统计写入失败: " + err.Error()})
+	}
 	s.eventMu.Lock()
 	hub := s.events
 	s.eventMu.Unlock()
 	if hub != nil {
 		<-hub.done
 	}
-	if !errors.Is(serveErr, http.ErrServerClosed) {
-		err = errors.Join(err, serveErr)
+}
+
+func (s *Server) reset(ctx context.Context, r *http.Request) (contract.Result, error) {
+	if _, err := resourceQuery(r); err != nil {
+		return contract.Result{}, err
 	}
-	return err
+	var request struct {
+		Confirm  bool   `json:"confirm"`
+		Instance string `json:"instance_id"`
+	}
+	if err := decodeRequest(r, &request); err != nil {
+		return contract.Result{}, err
+	}
+	if !request.Confirm || request.Instance == "" {
+		return contract.Result{}, invalid("需要明确确认清除当前设备的全部数据")
+	}
+	if request.Instance != s.instance {
+		return contract.Result{}, &contract.Error{Code: "config.conflict", Message: "服务实例已更换，请重新确认"}
+	}
+	// 封闭旧实例并排空读写和事件流；无论结果如何都用磁盘上的配置重新监听。
+	s.admissionMu.Lock()
+	busyNow := s.ResetData == nil || s.stopping.Swap(true)
+	s.admissionMu.Unlock()
+	if busyNow {
+		return contract.Result{}, busy()
+	}
+	s.stopEvents()
+	s.drain()
+	if err := s.ResetData(ctx); err != nil {
+		return contract.Result{}, err
+	}
+	return contract.Success("service.reset", "已清除全部数据", map[string]bool{"reset": true}), nil
 }
 
 func (s *Server) allowBrowser(w http.ResponseWriter, r *http.Request) bool {
@@ -201,7 +258,7 @@ func (s *Server) allowBrowser(w http.ResponseWriter, r *http.Request) bool {
 		writeResult(w, http.StatusForbidden, contract.Result{Schema: 1, Code: "api.forbidden", Message: "访问被拒绝"})
 		return false
 	}
-	for _, key := range strings.Split(strings.ToLower(r.Header.Get("Access-Control-Request-Headers")), ",") {
+	for key := range strings.SplitSeq(strings.ToLower(r.Header.Get("Access-Control-Request-Headers")), ",") {
 		if !slices.Contains([]string{"", "authorization", "content-type"}, strings.TrimSpace(key)) {
 			writeResult(w, http.StatusForbidden, contract.Result{Schema: 1, Code: "api.forbidden", Message: "访问被拒绝"})
 			return false
@@ -269,9 +326,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeResult(w, http.StatusServiceUnavailable, contract.Result{Schema: 1, Code: "api.stopping", Message: "后台管理服务正在停止"})
 		return
 	}
-	s.inFlight.Add(1)
+	group := &s.inFlight
+	if r.Method+" "+r.URL.Path == resetRoute {
+		group = &s.resets
+	}
+	group.Add(1)
 	s.admissionMu.Unlock()
-	defer s.inFlight.Done()
+	defer group.Done()
 	s.mux.ServeHTTP(w, r)
 }
 
@@ -311,7 +372,7 @@ func (s *Server) route(pattern string, budget time.Duration, expensive bool, han
 			s.fail(w, ctx, err)
 			return
 		}
-		if pattern != "GET /api/v1/info" && !strings.Contains(pattern, "/android/") {
+		if pattern != resetRoute && pattern != "GET /api/v1/info" && !strings.Contains(pattern, "/android/") {
 			host.RecordActivity(ctx, s.options)
 		}
 		status := http.StatusOK
@@ -342,13 +403,13 @@ func failureStatus(code string, err error) int {
 		return http.StatusBadRequest
 	case "config.conflict", "subscription.conflict", "subscription.busy", "api.busy", "catalog.provider_in_use", "catalog.provider_conflict", "policy.core_changed":
 		return http.StatusConflict
-	case "android.icon.not_found", "policy.group_not_found", "policy.member_not_found":
+	case "app.icon.not_found", "policy.group_not_found", "policy.member_not_found":
 		return http.StatusNotFound
 	case "api.timeout":
 		return http.StatusGatewayTimeout
 	case "api.canceled", "subscription.canceled":
 		return http.StatusRequestTimeout
-	case "node.runtime_sync_failed", "mode.runtime_sync_failed", "subscription.runtime_sync_failed", "policy.api_failed", "policy.outcome_unknown":
+	case "connections.unavailable", "update.unavailable", "node.runtime_sync_failed", "mode.runtime_sync_failed", "subscription.runtime_sync_failed", "policy.api_failed", "policy.outcome_unknown":
 		return http.StatusBadGateway
 	case "subscription.invalid_target", "subscription.invalid_group", "subscription.read_only", "subscription.interval_too_short",
 		"subscription.edit_invalid", "subscription.proxy_mode_invalid", "subscription.timeout_invalid", "subscription.text_invalid", "mode.invalid", "mode.unavailable",
@@ -448,11 +509,12 @@ func (s *Server) info(ctx context.Context, r *http.Request) (contract.Result, er
 	metrics.Read(memory)
 	android := s.options.Platform == platform.Android
 	backends := []string{"tun"}
-	capabilities := map[string]any{"app_proxy": android, "network_matching": android, "auto_start": true,
+	capabilities := map[string]any{"app_proxy": android, "process_proxy": s.options.Platform.Desktop(), "network_matching": true, "auto_start": true,
 		"tun_auto_redirect": s.options.Platform.AutoRedirect()}
-	if android {
+	if android || s.options.Platform == platform.Linux {
 		backends = []string{"ebpf", "tun"}
-	} else {
+	}
+	if !android {
 		capabilities["tun_fields"] = inbound.TUNFields(s.options.Platform)
 	}
 	capabilities["inbound_backends"] = backends
@@ -462,7 +524,7 @@ func (s *Server) info(ctx context.Context, r *http.Request) (contract.Result, er
 		"version_code": s.versionCode, "instance_id": s.instance, "pid": os.Getpid(), "platform": s.options.Platform,
 		"capabilities": capabilities}
 	ip, interfaces := deviceNetwork(ctx)
-	if android && len(interfaces) != 0 {
+	if len(interfaces) != 0 {
 		slices.Sort(interfaces)
 		data["interfaces"] = interfaces
 	}

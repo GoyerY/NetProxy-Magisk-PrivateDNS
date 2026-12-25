@@ -43,10 +43,19 @@ sealed interface Route : NavKey {
     data object RoutingRules : Route
 
     @Serializable
+    data object ModuleSettings : Route
+
+    @Serializable
     data object ThemeSettings : Route
 
     @Serializable
     data object KernelSettings : Route
+
+    @Serializable
+    data object Requests : Route
+
+    @Serializable
+    data object Usage : Route
 
     @Serializable
     data object Logs : Route
@@ -68,7 +77,8 @@ class Navigator(
     private val sidebarExitHandlers = mutableMapOf<NavKey, (() -> Unit) -> Unit>()
 
     fun push(key: NavKey) {
-        backStack.add(key)
+        // Miuix Nav 默认以路由值作为 contentKey，转场期间的重复点击不能再次入栈。
+        if (key !in backStack) backStack.add(key)
     }
 
     fun pop() {

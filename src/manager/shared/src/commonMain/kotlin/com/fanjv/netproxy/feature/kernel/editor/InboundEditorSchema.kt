@@ -33,7 +33,6 @@ fun editorSchema(root: JsonObject, documentId: String, capabilities: HostCapabil
                         put("tag", buildJsonObject { put("const", "netproxy-in") })
                         if (type == "tun") {
                             put("auto_route", buildJsonObject { put("const", true) })
-                            if (capabilities?.tunAutoRedirect != false) put("auto_redirect", buildJsonObject { put("const", true) })
                         }
                     })
                     val required = buildList {
@@ -42,7 +41,6 @@ fun editorSchema(root: JsonObject, documentId: String, capabilities: HostCapabil
                         if (type == "tun") {
                             add("auto_route")
                             add("address")
-                            if (capabilities?.tunAutoRedirect != false) add("auto_redirect")
                         }
                     }
                     put("required", JsonArray(required.map(::JsonPrimitive)))
@@ -71,7 +69,7 @@ fun editorSchema(root: JsonObject, documentId: String, capabilities: HostCapabil
                     put("type", "array")
                     put("items", buildJsonObject {
                         put("type", "string")
-                        put("pattern", "^[0-9]+:[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*$")
+                        if (capabilities?.processProxy != true) put("pattern", "^[0-9]+:[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*$")
                     })
                 })
             })
@@ -81,12 +79,18 @@ fun editorSchema(root: JsonObject, documentId: String, capabilities: HostCapabil
         put("ebpf", nativeReference("ebpf"))
         put("tun", nativeReference("tun"))
     }
-    val fields = if (documentId == "inbound") if (capabilities?.tunOnly == true) listOf("backend", "tun") else properties.keys.toList() else listOf(documentId.substringAfter('/'))
-    require(fields.all { it in properties })
+    val fields = when {
+        documentId != "inbound" -> listOf(documentId.substringAfter('/'))
+        capabilities?.tunOnly == true -> listOf("backend", "tun")
+        capabilities?.appProxy == false -> listOf("backend", "ebpf", "tun")
+        else -> properties.keys.toList()
+    }
+    val editable = if (capabilities?.processProxy == true && documentId == "inbound") fields + "app" else fields
+    require(editable.all { it in properties })
     return buildJsonObject {
         put("\$defs", definitions)
         put("type", "object")
-        put("properties", JsonObject(properties.filterKeys { it in fields }))
+        put("properties", JsonObject(properties.filterKeys { it in editable }))
         put("required", JsonArray(fields.map(::JsonPrimitive)))
         put("additionalProperties", false)
     }

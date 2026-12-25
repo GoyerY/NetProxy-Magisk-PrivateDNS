@@ -1,10 +1,15 @@
 package httpapi
 
 import (
+	"bytes"
+	"context"
 	json "encoding/json/v2"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	moduleconfig "github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/config"
@@ -24,10 +29,19 @@ func testDesktopHostScope(t *testing.T, target platform.OS) {
 	if _, err := host.ResolveConfig(options, "netproxy/auto_start"); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"netproxy/wifi", "inbound/ebpf", "inbound/app", "inbound/root_policy"} {
-		if _, err := host.ResolveConfig(options, name); err == nil {
-			t.Fatal(name)
+	if _, err := host.ResolveConfig(options, "netproxy/wifi"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"inbound/ebpf", "inbound/backend"} {
+		if _, err := host.ResolveConfig(options, name); (err == nil) != (target == platform.Linux) {
+			t.Fatal(name, err)
 		}
+	}
+	if _, err := host.ResolveConfig(options, "inbound/app"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.ResolveConfig(options, "inbound/root_policy"); err == nil {
+		t.Fatal("unexpected root_policy")
 	}
 	config := moduleconfig.DefaultModule().API
 	server, err := New(options, config)
@@ -38,12 +52,13 @@ func testDesktopHostScope(t *testing.T, target platform.OS) {
 	_, response := resourceRequest(t, server, "GET", "/api/v1/info", "")
 	var info struct {
 		Capabilities struct {
-			Backends []string `json:"inbound_backends"`
-			Fields   []string `json:"tun_fields"`
-			Redirect bool     `json:"tun_auto_redirect"`
-			Apps     bool     `json:"app_proxy"`
-			Network  bool     `json:"network_matching"`
-			Start    bool     `json:"auto_start"`
+			Backends  []string `json:"inbound_backends"`
+			Fields    []string `json:"tun_fields"`
+			Redirect  bool     `json:"tun_auto_redirect"`
+			Apps      bool     `json:"app_proxy"`
+			Processes bool     `json:"process_proxy"`
+			Network   bool     `json:"network_matching"`
+			Start     bool     `json:"auto_start"`
 		} `json:"capabilities"`
 	}
 	if err := json.Unmarshal(response.Data, &info); err != nil {
@@ -55,7 +70,7 @@ func testDesktopHostScope(t *testing.T, target platform.OS) {
 		slices.Contains(c.Fields, "auto_redirect") != c.Redirect {
 		t.Fatal("受管 TUN 字段与平台不一致", c)
 	}
-	if len(c.Backends) != 1 || c.Backends[0] != "tun" || c.Apps || c.Network || !c.Start {
+	if !slices.Contains(c.Backends, "tun") || slices.Contains(c.Backends, "ebpf") != (target == platform.Linux) || c.Apps || !c.Processes || !c.Network || !c.Start {
 		t.Fatal("桌面端能力声明与路由不一致", c)
 	}
 	for _, test := range []struct {
@@ -65,6 +80,7 @@ func testDesktopHostScope(t *testing.T, target platform.OS) {
 		{"/api/v1/info", "", http.StatusOK},
 		{"/api/v1/info", "https://example.test", http.StatusOK},
 		{"/api/v1/app-policy", "", http.StatusNotFound},
+		{"/api/v1/apps", "", http.StatusOK},
 	} {
 		r := httptest.NewRequest("GET", "http://"+config.Listen+test.path, nil)
 		r.Header.Set("Authorization", "Bearer "+config.Secret)
@@ -76,6 +92,45 @@ func testDesktopHostScope(t *testing.T, target platform.OS) {
 		if w.Code != test.status {
 			t.Errorf("%s: status=%d want=%d", test.path, w.Code, test.status)
 		}
+	}
+}
+
+func checkDesktopIcon(t *testing.T, target platform.OS, path string) {
+	t.Helper()
+	s := resourceFixture(t)
+	s.options.Platform = target
+	s.processes = func(context.Context) ([]desktopApp, error) {
+		return []desktopApp{{Identifier: "test", iconPath: path}}, nil
+	}
+	read := func(path string) *httptest.ResponseRecorder {
+		return appResourceRequest(s, "GET", "/api/v1/apps"+path, "")
+	}
+	if read("?smart=true").Code != http.StatusBadRequest {
+		t.Fatal("桌面不支持智能选择")
+	}
+	key := iconKey(path)
+	list := read("")
+	if list.Code != 200 || key == "" || !strings.Contains(list.Body.String(), key) || strings.Contains(list.Body.String(), filepath.Base(path)) {
+		t.Fatal("应用清单没有返回版本化图标键或泄露了路径", list.Code)
+	}
+	icon := read("/icons/" + key)
+	img, err := png.Decode(bytes.NewReader(icon.Body.Bytes()))
+	if icon.Code != 200 || icon.Header().Get("Content-Type") != "image/png" || err != nil {
+		t.Fatal("无法读取应用图标", icon.Code, err)
+	}
+	visible := false
+	for p := range img.Bounds().Dx() {
+		for q := range img.Bounds().Dy() {
+			_, _, _, a := img.At(p, q).RGBA()
+			visible = visible || a != 0
+		}
+	}
+	if !visible {
+		t.Fatal("图标完全透明")
+	}
+	s.processes = func(context.Context) ([]desktopApp, error) { return []desktopApp{}, nil }
+	if read("").Code != 200 || read("/icons/"+key).Code != http.StatusNotFound {
+		t.Fatal("已移除的图标仍可访问")
 	}
 }
 

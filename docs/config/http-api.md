@@ -1,62 +1,48 @@
-# HTTP API
+# 管理地址与密钥
 
-第三方接入请参见[开发者 API](/api/)及[实时事件](/api/events)。
+**管理 NetProxy 请连接 9090。** 停止代理后管理 API 仍可用，内核接口则随代理停止。下表列出全新安装的默认监听，均在本机。
 
-Android、Windows 和 Linux 共用 netproxyd 的 HTTP API 管理持久配置、Catalog、订阅和服务生命周期，核心停止时仍可读取、编辑和修复配置。
+| 本机端口 | 用途 |
+| --- | --- |
+| `9090` | NetProxy 管理 API，供管理器、Web 和第三方客户端使用 |
+| `9091` | sing-box Service API，由主配置的 `services` 控制 |
+| `9092` | Clash API，由主配置的 `experimental.clash_api` 控制 |
+| `7080` | mixed 代理入口，位于 `inbounds`，不是管理 API |
 
-sing-box Service API 默认位于 9091，负责核心运行时；模块 HTTP API 默认位于 9090，两者的凭据与生命周期独立。
+三个 API 的初始密钥都是 `NETPROXY`，但分别配置。修改管理密钥不会同时修改内核密钥。已有安装请以实际配置为准。
 
-## 连接与升级
+## 在本机连接
 
-默认地址 `http://127.0.0.1:9090`，默认密钥 `NETPROXY`。原生管理器直接使用管理 API，不读取后台凭据文件。自定义端口或密钥后，点击仪表盘的「重新连接」填写回环 HTTP 地址和密钥；验证成功后保存到应用，下次直接使用。模块与第三方客户端也可独立使用。
+打开 **设置 → 服务与更新 → API 管理**。两项设置的方向相反：
 
-API 设置与模块设置统一保存在 `config/netproxy.json` 的 `api` 对象中，首次启动从安装包默认文件创建，后续保留用户配置。Windows 通过系统 ACL 保护数据目录，Linux 和 Android 使用文件权限 0600。使用管理员权限编辑后重启宿主。示意如下：
+- **连接设置**：当前客户端连接哪里。填完整地址（如 `http://127.0.0.1:9090`）和密钥。Web 仅持久保存验证过的地址，不保存密钥。
+- **服务端设置**：后台允许谁连接。分别填写监听地址、端口、密钥和跨域来源，保存到 [netproxy.json](/config/module)。
 
-```json
-{
-  "auto_start": false,
-  "api": {
-    "listen": "127.0.0.1:9090",
-    "secret": "NETPROXY",
-    "allow_origins": []
-  },
-  "wifi": {
-    "enabled": false,
-    "mode": "blacklist",
-    "blacklist": [],
-    "whitelist": [],
-    "proxy_on_non_wifi": true
-  }
-}
-```
+原生管理器使用本机回环地址。服务端更换端口或密钥后，如果没有自动恢复连接，请用新值重新连接。客户端不从后台文件读取密钥。
 
-- 默认密钥公开，同机其他应用也能调用管理接口。建议立即更换独立强密钥（8–256 位英文字母、数字或 `._~+/-`）。监听地址与跨域来源可独立设置。使用公开密钥开放局域网时，能访问接口的其他设备也能控制模块。
-- 本机可用 127.0.0.1 或 [::1]。显式改为 `0.0.0.0:9090` 开放所有 IPv4 接口，仅允许回环或私网到私网的访问。三端原生管理器仍使用回环地址。远端 Web 面板或第三方客户端填写设备私网 IP 和端口，Host 必须与目标一致。
-- 仅在可信网络开启。私网可能包括 VPN、热点等，不等于可信 Wi-Fi。HTTP 无加密和服务端身份验证，链路监听者或抢占本机端口的应用可能取得完整管理权限。不要映射公网；疑似泄露时更换随机密钥并重启。
-- `allow_origins` 省略、空数组或包含 `"*"` 时允许任意来源。可用 `["https://panel.example.org"]` 限定来源，也支持单个通配符，如 `["https://*.example.org"]`。CORS 不是鉴权。
-- 显式设置 `"secret": ""` 会关闭 REST 和 SSE 的鉴权，缺失或 null 则拒绝加载。空密钥或公开默认密钥配合通配 CORS 时，能访问接口的网页可以控制模块，即使只监听本机也有风险。
-- 允许匹配来源的 OPTIONS 预检和私网访问预检。浏览器仍可能要求本地网络权限，或因 HTTPS 页面访问 HTTP 的混合内容策略阻止请求。授权来源不能绕过浏览器限制。
+## 从另一台设备连接
 
-在线管理面板位于 [www.netproxy.store/panel/](https://www.netproxy.store/panel/)，KernelSU 也可从模块内置 WebUI 打开。两者都直连设备，不经网站服务器转发。使用来源白名单时填完整 Origin，不带路径：在线面板为 `https://www.netproxy.store`，官方 KernelSU WebUI 为 `https://mui.kernelsu.org`（其他管理器请核对实际来源）。文档与在线面板共用 Origin，白名单不能只授权 `/panel/`。只在可信网络使用非默认密钥，不将管理 API 映射到公网。
+以电脑浏览器管理手机为例，假设手机在可信局域网中的地址是 `192.168.1.20`。
 
-## REST 与事件流
+1. 在手机的「服务端设置」中更换独立密钥。密钥使用 8 至 256 位英文字母、数字或 `._~+/-`。
+2. 监听地址填 `0.0.0.0`，端口保留 `9090`，在「跨域访问来源」逐行填入允许打开面板的网页来源，然后保存。
+3. 电脑打开 [Web 面板](https://netproxy.store/panel/)，连接地址填 `http://192.168.1.20:9090`，输入新密钥。按浏览器提示允许本地网络访问。
+4. 不再需要远程管理时，在目标设备上把监听地址改回 `127.0.0.1`。
 
-密钥非空时，业务请求使用 `Authorization: Bearer <secret>`，不用 Cookie，不在 URL、日志或公开脚本保存密钥。模块不会向客户端返回连接密钥。
+`0.0.0.0` 表示监听所有 IPv4 接口，**不能作为连接地址**。后台只接受回环或符合私网地址限制的连接，Host 要与访问目标一致。私网也可能包括 VPN 和热点。
 
-```js
-const headers = secret ? { Authorization: 'Bearer ' + secret } : {}
-const options = { headers, redirect: 'error', credentials: 'omit' }
-const info = await fetch(address + '/api/v1/info', options)
-if (!info.ok) throw new Error(String(info.status))
-const stream = await fetch(address + '/api/v1/events?topics=status,traffic', options)
-if (!stream.ok) throw new Error(String(stream.status))
-// 按 SSE 帧解析 stream.body，跨数据块保留未完成的帧。
-```
+## 跨域访问来源
 
-浏览器原生 EventSource 不能附加 Bearer，请用 fetch 流。重连后等待完整快照；写入结果未知时回读核对，不自动重发。配置保存沿用 revision。
+填写浏览器地址栏中的协议、主机和非默认端口，**不含路径**。例如面板最终地址为 `https://netproxy.store/panel/`，就填 `https://netproxy.store`。KernelSU 内置 WebUI 的来源为 `https://mui.kernelsu.org`。有跳转时以最终来源为准。
 
-`GET /api/v1/info` 会在可用时返回 `device_ipv4`，表示模块宿主网卡的私网或链路本地 IPv4，优先选系统默认网络接口。通过回环地址或局域网地址连接使用同一规则；没有可用地址时省略。
+- `allow_origins` 省略、空数组或包含 `"*"` 都表示允许任意来源。也支持单个通配符，如 `https://*.example.org`。
+- 允许某个来源会同时允许该来源下的其他页面，不能只授权 `/panel/`。来源限制不能代替密钥鉴权。
+- 后台接受符合策略的跨域与私网预检。浏览器仍可能因本地网络权限或 HTTPS 页面访问 HTTP 的限制而拦截请求。
 
-`GET /api/v1/service` 和 SSE `traffic` 的 `status` 直接返回 `memory_percent`，表示 sing-box 已用内存占设备总内存的百分比，缺少采样时为 `null`。这与 `/info` 中的 netproxyd 自身运行时内存诊断指标无关。
+::: warning 管理权限与明文传输
+默认密钥公开，默认允许任意网页来源。即使只监听本机，能访问接口的应用或网页也可能取得管理权限，读取订阅或更改代理。请更换默认密钥、限制来源，不要将端口映射到公网。
 
-`service` 与 `status` 事件中的 `core_started_at_millis` 是已验证核心身份；未确认时为 `0`。合并实时流量时须与 `traffic.started_at_millis` 一致，不能把旧核心的流量带到新实例。
+HTTP 不加密，也不验证服务端身份。不要在不可信网络使用，或把密钥写入 URL、日志和截图。显式设置 `"secret": ""` 会关闭 REST 与 SSE 鉴权；缺失密钥字段或填 `null` 则无法加载。
+:::
+
+开发者请看 [API 快速开始](/api/)、[实时事件](/api/events)和[错误恢复](/api/errors)。

@@ -4,6 +4,7 @@ import com.fanjv.netproxy.core.api.*
 
 import com.fanjv.netproxy.core.config.*
 import com.fanjv.netproxy.core.config.ConfigRepository
+import com.fanjv.netproxy.feature.settings.model.HostApi
 import com.fanjv.netproxy.feature.settings.model.HostAutoStartConfig
 import com.fanjv.netproxy.feature.settings.model.HostWifiConfig
 import com.fanjv.netproxy.feature.settings.model.WifiPolicySettings
@@ -31,6 +32,60 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 class SettingsViewModelTest {
     @get:Rule val folder = TemporaryFolder()
+
+    @Test fun serverSettingsPreserveOriginsAndUseTheirOwnRevision() = runBlocking {
+        val client = NetProxyApiClient(transport = TestApiTransport { request ->
+            assertEquals("netproxy/api", request.target)
+            if (request.method == "GET") {
+                val content = """{"api":{"listen":"127.0.0.1:9090","secret":"","allow_origins":["https://panel.example"]}}"""
+                apiSuccess("""{"revision":"prev","content":${Json.encodeToString(content)}}""")
+            } else {
+                assertEquals("prev", request.text("revision"))
+                val api = Json.parseToJsonElement(request.text("content")).jsonObject.getValue("api").jsonObject
+                assertEquals(JsonPrimitive("127.0.0.1:19090"), api["listen"])
+                assertEquals(JsonPrimitive("new-token"), api["secret"])
+                assertEquals("""["https://panel.example"]""", api["allow_origins"].toString())
+                apiSuccess("""{"revision":"changed"}""")
+            }
+        })
+        val vm = SettingsViewModel(ConfigRepository(client), this)
+        val previous = vm.readApi()
+        assertEquals("", previous.initial.secret)
+        vm.saveApi(previous, previous.initial.copy(port = "19090", secret = "new-token"))
+    }
+
+    @Test fun serverSettingsDistinguishListeningAndConnecting() {
+        val saved = HostApi(Json.parseToJsonElement("""{"listen":"[::1]:9090","secret":""}""").jsonObject, "rev")
+        assertEquals("::1", saved.initial.address)
+        val changed = saved.initial.copy(port = "9092", secret = "new-token")
+        val local = ApiConnection("http://[::1]:9090", "")
+        assertTrue(saved.content(changed).contains("[::1]:9092"))
+        assertEquals(ApiConnection("http://[::1]:9092", "new-token"), saved.connectionAfterSave(local, changed))
+        val lan = changed.copy(address = "0.0.0.0")
+        assertTrue(saved.content(lan).contains("0.0.0.0:9092"))
+        assertEquals("http://127.0.0.1:9092", saved.connectionAfterSave(local, lan)?.address)
+        val ipv4 = changed.copy(address = "127.0.0.1")
+        assertEquals("http://127.0.0.1:9092", saved.connectionAfterSave(local, ipv4)?.address)
+        assertEquals(saved.content(changed), saved.content(changed.copy(address = " [::1] ")))
+        for (invalid in listOf("", "localhost", "127.0.0.1:9090", "http://127.0.0.1", "192.0.2.1", "::")) {
+            assertThrows(IllegalArgumentException::class.java) { saved.content(changed.copy(address = invalid)) }
+        }
+        assertFalse(changed.toString().contains("new-token"))
+        for (invalid in listOf("0", "65536", "-1", "", "+80")) assertFalse(changed.copy(port = invalid).validPort)
+    }
+
+    @Test fun remoteApiKeepsDeviceHostAndNeverRedirectsToBrowserLoopback() {
+        val saved = HostApi(Json.parseToJsonElement("""{"listen":"0.0.0.0:9090","allow_origins":["*"]}""").jsonObject, "rev")
+        val next = saved.initial.copy(port = "9092", origins = "https://example.org\n https://example.org \n")
+        val remote = ApiConnection("http://192.0.2.8:9090/", "")
+        assertEquals("http://192.0.2.8:9092", saved.connectionAfterSave(remote, next)?.address)
+        assertNull(saved.connectionAfterSave(remote, next.copy(address = "127.0.0.1")))
+        assertNull(saved.connectionAfterSave(remote, next.copy(address = "::1")))
+        val proxy = remote.copy(address = "https://proxy.example.org")
+        assertEquals(proxy.address, saved.connectionAfterSave(proxy, next)?.address)
+        assertTrue(saved.content(next).contains("""["https://example.org"]"""))
+        assertTrue(saved.content(next.copy(origins = "")).contains(""""allow_origins":[]"""))
+    }
 
     private inner class Network {
         var wifi = WifiPolicySettings()

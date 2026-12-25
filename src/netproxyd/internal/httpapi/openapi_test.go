@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/contract"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/platform"
 )
 
 func TestPublicContract(t *testing.T) {
@@ -28,15 +29,24 @@ func TestPublicContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := resourceFixture(t)
-	_, err = newServer(f.options, f.config, func(pattern string) {
-		method, path, found := strings.Cut(pattern, " /api/v1")
-		if !found || spec.Paths[path][strings.ToLower(method)] == nil {
-			t.Errorf("missing operation %s", pattern)
+	registered := make(map[string]bool)
+	for _, target := range []platform.OS{platform.Android, platform.Windows, platform.Linux} {
+		f.options.Platform = target
+		s, err := newServer(f.options, f.config, func(pattern string) {
+			if registered[pattern] {
+				return
+			}
+			registered[pattern] = true
+			method, path, found := strings.Cut(pattern, " /api/v1")
+			if !found || spec.Paths[path][strings.ToLower(method)] == nil {
+				t.Errorf("missing operation %s", pattern)
+			}
+			delete(spec.Paths[path], strings.ToLower(method))
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		delete(spec.Paths[path], strings.ToLower(method))
-	})
-	if err != nil {
-		t.Fatal(err)
+		s.stopEvents()
 	}
 	for path, methods := range spec.Paths {
 		for method := range methods {
@@ -66,7 +76,7 @@ func TestPublicSSE(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	for _, topics := range []string{"status,traffic", "traffic", "status", "groups", "subscriptions"} {
+	for _, topics := range []string{"status,traffic", "traffic", "status", "groups", "subscriptions", "connections"} {
 		t.Run(topics, func(t *testing.T) {
 			ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
 			defer stop()
@@ -138,6 +148,32 @@ func recordExchange(t *testing.T, pattern string, query map[string][]string, sta
 	}
 	if err := json.MarshalWrite(file, sample); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPublicDesktopApps(t *testing.T) {
+	f := resourceFixture(t)
+	options := f.options
+	options.Platform = platform.Windows
+	s, err := New(options, f.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.stopEvents()
+	s.processes = func(context.Context) ([]desktopApp, error) {
+		return []desktopApp{{Identifier: "browser.exe", Label: "Browser"}}, nil
+	}
+	_, response := resourceRequest(t, s, "GET", "/api/v1/apps", "")
+	var listing struct {
+		Users []struct {
+			Apps []desktopApp `json:"apps"`
+		} `json:"users"`
+	}
+	if json.Unmarshal(response.Data, &listing) != nil || len(listing.Users) != 1 || len(listing.Users[0].Apps) != 1 || listing.Users[0].Apps[0] != (desktopApp{Identifier: "browser.exe", Label: "Browser"}) {
+		t.Fatal(string(response.Data))
+	}
+	if w, _ := resourceRequest(t, s, "GET", "/api/v1/apps?smart=true", ""); w.Code != 400 {
+		t.Fatal(w.Code)
 	}
 }
 

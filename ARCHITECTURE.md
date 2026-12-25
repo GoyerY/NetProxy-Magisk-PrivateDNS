@@ -7,8 +7,8 @@
 ```text
 Android / Windows / Linux / Web 管理器 → HTTP REST + SSE → netproxyd → sing-box
 Go 领域函数 → sing-box Service API（核心状态与控制）
-service.sh → bin/netproxyd → 初始化、调度与 HTTP 监听
-action.sh → bin/netproxyd → 启动宿主及核心，或仅切换核心
+Android service.sh / Windows 系统服务 / Linux systemd → netproxyd → 初始化、调度与 HTTP 监听
+Android action.sh → bin/netproxyd → 启动宿主及核心，或仅切换核心
 ```
 
 `netproxyd` 是唯一长期 Go 宿主，负责订阅调度、网络事件、厂商联网修复、统计与 HTTP。停止代理核心不关闭宿主；代理配置错误不应阻断修复入口。
@@ -31,7 +31,7 @@ action.sh → bin/netproxyd → 启动宿主及核心，或仅切换核心
 | 数据 | 唯一事实源 | 说明 |
 |---|---|---|
 | 项目版本 | `VERSION` | 打包时派生客户端、宿主和 Android 模块版本；构建号为提交数 |
-| 模块设置 | `Home/config/netproxy.json` | `auto_start` 与 `wifi` |
+| 模块设置 | `Home/config/netproxy.json` | `auto_start`、`traffic_statistics`、`api` 与 `wifi` |
 | 配置版本 | `Home/config/schema.json` | 由安装包内置的 `defaults/config/schema.json` 初始化，独立于软件版本 |
 | 默认出站模式 | `config/singbox/config.json` 的 `experimental.clash_api.default_mode` | 可选模式来自 route/DNS 规则与默认模式；API 报告运行时实际模式 |
 | 设备统计队列 | `data/telemetry/state.json` | 每日去重和离线队列；设备身份由 Worker 从系统派生，不作为用户配置展示 |
@@ -41,6 +41,7 @@ action.sh → bin/netproxyd → 启动宿主及核心，或仅切换核心
 | sing-box 运行时配置 | `Home/runtime/` | config.json；可重建，不由客户端编辑或安装保留 |
 | 配置恢复 | `Home/data/transactions/config/` | journal 和回滚快照；恢复完成前禁止保留式升级，不能按缓存清理 |
 | 内核状态 | `Home/data/singbox/cache.db` | sing-box 管理，保留配置升级时保留，不属于可清理缓存 |
+| 流量统计 | `Home/data/usage.db` | 仅保存 netproxyd 按小时聚合的统计数据，保留当月及之前两个月，不保存请求列表 |
 | 可重建缓存 | `Home/cache/android-icons/` | Android 应用图标，不随升级复制 |
 | 私有工作区 | `Home/tmp/` | 校验、诊断及安装使用各自随机名称，任务结束立即清理，不随升级复制 |
 | 服务状态 | `/dev/netproxy/service.json` | 本次启动周期的状态快照；缺失时按 stopped 处理 |
@@ -55,6 +56,7 @@ Android 不建立另一份节点数据库，也不直接修改这些文件。核
 - `scripts/` 不承载运行时业务；配置、Catalog、状态和 Service API 业务统一由 Go 实现。
 - `/dev/netproxy/daemon.pid` 标识宿主，`.flock` 覆盖整个进程生命周期，`.ready` 标识监听已建立，不代表代理已启动。
 - 桌面 MSI 与 Debian 安装器负责收集数据处置选择，随后调用 Go 安装子命令。Android 模块脚本也将安装模式交给 Go；Go 先准备 `.home.pending`，脚本校验通过后再晋升为 `.home`，失败时保留上一个候选。`preserve` 不改动用户数据；`nodes` 重置配置并保留 Catalog 与日志；`fresh` 用平台默认配置和默认分组替换全部用户数据。最终目录通过校验后同卷原子切换，失败时恢复旧目录。
+- 在线清除全部数据复用 `fresh` 候选生成和校验。排空请求、暂停调度、在生命周期锁内停止核心并替换受管目录，不动宿主 PID 和锁。启动时先回滚未提交的 `Home/.reset`，已提交的 `Home/.reset-done` 只继续清理。管理 API 重读配置并更换实例 ID。
 - V9 正式版是配置版本 1 的起点。首次初始化、全新安装或重置配置时复制内置版本文件；保留升级只读校验。已有 `config/` 或 `data/` 时，版本缺失、损坏或不受支持均拒绝启动，不自动补写，不迁移 V8 或预发布版。sing-box 原生配置不加私有字段。
 - 后续破坏性配置变更须在 Go 中加入逐版迁移和回归测试，在事务恢复后、API 开放前迁移。先备份并校验，成功后再提交版本，失败时恢复原配置。
 
@@ -189,7 +191,7 @@ app 关闭时保留原生 UID 筛选；开启时合并去重同向 UID/range，�
 
 ### eBPF 与 TUN
 
-- eBPF 数据路径由 `ebpf.local.enabled` 与 `ebpf.shared.enabled` 独立启用，选择 eBPF 时至少开启一条；本机 `data_plane` 只允许 `socket_assign/cgroup`，共享网络只允许 `socket_assign/packet_rewrite`。模块两路径缺省均显式投影为 `socket_assign`，不依赖核心的不同默认值；`cgroup` 和 `packet_rewrite` 为手动兼容选择，不接受旧 `tc` 别名或静默回退。禁用路径可保存全部偏好，但运行时只输出 `enabled: false`；`shared.default_interface` 默认关闭，仅按用户配置允许同一上游接口接管。
+- eBPF 数据路径由 `ebpf.local.enabled` 与 `ebpf.shared.enabled` 独立启用，选择 eBPF 时至少开启一条；本机 `data_plane` 只允许 `socket_assign/cgroup`，共享网络只允许 `socket_assign/packet_rewrite`。模块两路径缺省均显式投影为 `socket_assign`，不依赖核心的不同默认值；`cgroup` 和 `packet_rewrite` 为手动兼容选择，不接受旧 `tc` 别名或静默回退。禁用路径可保存全部偏好，但运行时只输出 `enabled: false`；`shared.allow_default_upstream_interface` 默认关闭，仅按用户配置允许同一上游接口接管。
 - 受管 TUN 固定 `auto_route=true` 与 `auto_redirect=true`，地址必须有效；不额外固定 MTU、stack、strict_route、marks 或 NFQUEUE 默认值。端口 bypass 使用主配置 route 的原生 pre-match 规则，不伪装成 TUN 字段或自动注入第四个 runtime。
 
 eBPF 本机与热点下游接管分别由 `local.enabled`、`shared.enabled` 控制。模板的两条路径都选 `socket_assign`；本机启用并使用 `respect_policy` DNS，共享路径关闭并保存 `hijack` DNS 与 `wlan2` 接口偏好。启用共享网络时必须配置至少一个下游接口。
@@ -204,10 +206,10 @@ Go 生命周期控制器只将 `runtime/config.json` 传给核心。该只读文
 
 `config read` 返回 `content` 和 `revision`；`config apply/validate --revision <值> <目标> <候选文件>` 检测并发修改。`singbox/dns` 等分区使用带顶层键的 JSON，空对象删除该字段；`singbox/config.json` 替换整份主配置。保存后的 revision 对应本次实际写入内容，不通过无锁重新读取生成。
 
-- 模块设置唯一事实源是 `config/netproxy.json`，顶层固定为 `auto_start/wifi`，开关使用 JSON boolean，名单使用字符串数组；不读取、迁移或兼容旧格式，缺失或损坏不得回退默认配置。
+- 模块设置唯一事实源是 `config/netproxy.json`，顶层固定为 `auto_start`、`traffic_statistics`、`api`、`wifi`，开关使用 JSON boolean，名单使用字符串数组；不读取、迁移或兼容旧格式，缺失或损坏不得回退默认配置。
 - sing-box 静态事实源只有 `config/singbox/config.json`。分区编辑由 Go 在配置事务锁内替换指定顶层字段，保留其他字段和数组顺序；客户端使用读取时的 `revision`，同分区冲突返回 `config.conflict`。不能在 Android 中把整份旧快照合并写回。
 
-宿主目标 `netproxy` 读取或替换完整 `auto_start/wifi` JSON；`netproxy/wifi` 与 `netproxy/auto_start` 分别使用 `{"wifi": {...}}`、`{"auto_start": true}`。完整 revision 跟踪整个文件，分区 revision 只跟踪所属分区，不受其他分区变更影响。同分区冲突返回 `config.conflict`；分区不能删除或包含其他顶层字段，写入只在 `netproxy.json.lock` 内合并最新文件，不维护第二份配置或旧格式别名。
+宿主目标 `netproxy` 读取或替换完整配置。`netproxy/api`、`netproxy/wifi`、`netproxy/auto_start`、`netproxy/traffic_statistics` 只读写各自的同名顶层字段。完整 revision 跟踪整个文件，分区 revision 只跟踪所属分区，不受其他分区变更影响。同分区冲突返回 `config.conflict`；分区不能删除或包含其他顶层字段，写入只在 `netproxy.json.lock` 内合并最新文件，不维护第二份配置或旧格式别名。
 
 入站目标 `inbound` 替换完整五字段包装；`inbound/backend`、`inbound/root_policy`、`inbound/app`、`inbound/ebpf`、`inbound/tun` 分别使用对应顶层键。分区 revision 只跟踪该分区，完整 revision 跟踪整个文件；入站分区不支持空对象删除，所有写入在同一个配置文件锁内合并最新其他字段。
 
@@ -224,11 +226,12 @@ Go 生命周期控制器只将 `runtime/config.json` 传给核心。该只读文
 
 ## 安装与热更新
 
+- V9 内核字段升级为已有的 `route` 对象补齐缺失的 `find_process: true`，保留显式的 `false`；同时转换 `route.rules[].match_only` → `route_only` 和 `ebpf.shared.default_interface` → `allow_default_upstream_interface`。预检使用临时副本，宿主恢复事务后持锁逐文件原子写入；无变化不写，新旧字段共存时拒绝覆盖。
 - `customize.sh` 在已开机安装时不得提前覆盖 live 模块目录；必须等待管理器写入 `update` 标记后再由脱离安装器 cgroup 的 Shell 完成目录切换。任何校验或切换失败都保留 `modules_update`，交回管理器下次开机处理。保留现有独立数据时不复制用户目录，停服后用新程序复验原配置。
 - Google 联网兼容在冷启动或成功热激活后执行一次，不依赖代理自启或管理器。热激活只在新目录切换并释放安装锁后从后台调用，失败不影响安装，不在回滚、代理启停或重载时执行。红魔等只按完整规格删除 `zte_fw_gms` 精确 UID 规则；ColorOS 16 和 17 只处理已确认的厂商 BPF 程序绑定表、系统标记的自动限制和目标应用独占 UID。保留手动策略、不清空链表、不改共享规则或 DNS。
-- 模块包必须包含 `NetProxy.apk`，由独立 Android 任务通过共享 Action 从当前源码构建，并使用 GitHub Secrets 中的固定密钥签名；不得提交签名材料或手工维护该生成物。安装器不检查已安装版本，两处安装选择共用音量加循环、音量减确认；10 秒无操作默认执行 `pm install -r`，操作后 20 秒未确认取消安装；APK 安装失败不卸载应用或清除数据，也不阻塞模块安装。
+- 模块包必须包含 `NetProxy.apk`，由独立 Android 任务通过共享 Action 从当前源码构建，并使用 GitHub Secrets 中的固定密钥签名；不得提交签名材料或手工维护该生成物。安装器自动执行 `pm install -r`，APK 安装失败不卸载应用或清除数据，也不阻塞模块安装。
 
-V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程序目录内存在配置或数据时拒绝覆盖。普通更新不替换 Home；仅保留节点模式复制 Catalog 与日志，重置已有数据需二次确认。候选数据位于暂存程序的私有 `.home`，新宿主首次启动时持锁移入 Home，重置前的独立目录保留为备份。
+V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程序目录内存在配置或数据时拒绝覆盖。普通更新保留 Home，安装器不提供破坏性重置选项。管理页单项重置复用带 revision 的配置写入事务；禁止重置管理 API 和 Catalog。候选数据位于暂存程序的私有 `.home`，新宿主首次启动时持锁移入 Home，重置前的独立目录保留为备份。
 
 安装快照与目录切换使用 Go 的生命周期、配置文件和 Catalog OS 锁，分组锁先于根锁；任一锁忙立即中止。Android mksh 调用外部 `flock` 时必须显式传递锁描述符（如 `9>&9`），否则会因 `Bad file descriptor` 回退。目录切换必须保留锁文件 inode，否则等待中的 Go 命令会与新命令使用两套锁。前台准备不停止服务，后台停服或切换失败尝试恢复提交前的 Worker 与服务；原先停止的服务不得自动开启。
 
@@ -262,8 +265,9 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 - 公开接口以 [OpenAPI 3.1](docs/public/openapi.json) 为准。JSON 响应固定返回 `schema=1`、`ok`、`code`、`message`、`data`，二进制下载和 SSE 独立编码。配置保存校验 revision。客户端断线不取消已接受写入；服务关闭停止准入，并等待有界事务收尾。上传与下载仅使用服务端私有临时文件或内容接口，不接受设备路径。SSE 只在有订阅者时共享核心流，先发完整快照；旧核心启动身份的帧必须丢弃，慢客户端不得无限缓存。
 - HTTP 的 `HEAD` 不进入领域函数或 SSE。节点添加、编辑与导入直接传内容，复用领域事务，不落临时输入文件。SSE 文件事件按相关主题合并刷新，溢出必须重新校准快照；监听失效必须断开，不能保持连接却静默漏报。
 - HTTP 请求体统一上限 4 MiB，超限返回 `api.body_too_large` 与 413；API 监听失败或意外退出按 1–30 秒退避恢复，不需要重启核心。
-- 事件流的服务状态缓存每次发送仍核对当前文件身份与修改时间，不能只信内存 epoch；核心流按启动身份隔离。groups 更新在固定 250ms 窗口合并，实际模式消费原生 SubscribeClashMode，不能从节点分组猜测或遗漏模式变化。
-- 仪表盘内网 IPv4 统一读取 Go 在 `GET /api/v1/info` 返回的 `device_ipv4`。Go 优先选择系统默认网络接口；不使用客户端连接地址推断。Android 与 Web 都不自行枚举网卡来显示此字段。
+- 事件流的服务状态缓存每次发送仍核对当前文件身份与修改时间，不能只信内存 epoch；核心流按启动身份隔离。groups 更新在固定 40ms 窗口合并，实际模式消费原生 SubscribeClashMode，不能从节点分组猜测或遗漏模式变化。
+- `traffic_statistics` 默认开启，仅由宿主配置决定，事务提交后在锁内同步到统计服务，不重载核心。请求与流量统计共用一条原生 `SubscribeConnections`。有连接订阅者或已开启记录时才建立，核对 PID、启动时间与状态文件；后端独立于界面生命周期。初始存量只作基线，按增量和关闭帧补差，按分钟批量写入。清空统计保留活动连接基线。连接明细仅显式订阅时发送，不能作为遥测或日志字段。
+- 仪表盘内网 IPv4 统一读取 Go 在 `GET /api/v1/info` 返回的 `device_ipv4`。优先显示宿主默认网络接口的单播 IPv4，不要求属于私网地址段；其他接口仅回退到私网或链路本地地址。客户端不枚举网卡或根据连接地址推断。
 - 核心内存百分比由 Go 按 sing-box 已用内存与设备总内存计算，设备总内存只读取一次。服务状态与实时流量快照均只对外提供百分比，缺少采样时返回 null。
 - 模块只提供标准 HTTP + Bearer 接口，不向客户端交付凭据或拉起管理器。三端原生管理器默认连接本机地址，显式重连使用输入的地址和密钥请求 `GET /api/v1/info`，确认成功后保存到客户端用户配置。普通请求失败或 401 不修改保存的连接配置，不重发已接受的写入。
 - 订阅创建、编辑和下载前共用领域设置校验，非法代理模式不得落盘后静默按直连执行，HTTP 不重复实现周期和代理模式规则。
@@ -284,10 +288,9 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 
 ## 客户端边界
 
-**Android**：按 `core/`、`feature/`、`navigation/` 组织。每个功能域拥有自己的 Repository、ViewModel 和 UI state；应用级长生命周期依赖由 `AppContainer` 组合。模块业务只从 `NetProxyApiClient` 发出，页面不读取模块路径或执行 Shell。底部一级入口为「仪表盘 / 代理 / 资源 / 设置」。代理页通过 `/policy-groups` 读取与操作原生策略组；资源页管理 Catalog，不再操作活动组。
+**共享管理器**：Android、Windows、Linux 与 Web 的界面和业务逻辑按 `core/`、`feature/`、`navigation/` 组织。每个功能域拥有自己的 Repository、ViewModel 和 UI state；应用级长生命周期依赖由 `AppContainer` 组合。后台业务只从 `NetProxyApiClient` 发出，页面不读取后台路径或执行 Shell。一级入口为「仪表盘 / 代理 / 资源 / 设置」。代理页通过 `/policy-groups` 读取与操作原生策略组；资源页管理 Catalog。
 
-
-两端的节点和订阅在服务停止时仍可浏览；延迟、流量和当前选择等运行状态在服务 ready 后合并。
+各平台的节点和订阅在服务停止时仍可浏览；延迟、流量和当前选择等运行状态在服务 ready 后合并。
 
 ## Android 管理器
 
@@ -305,6 +308,8 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 
 ### 应用清单与图标
 
+- 三端共用 `GET /api/v1/apps` 与 `GET /api/v1/apps/icons/{key}`，按应用标识匹配，显示名与图标不参与规则。Android 按用户返回包名；桌面按进程名去重，清单只保留当前有效的图标键到本地资源的映射，不公开路径、不执行目标程序。
+- Windows 优先读取运行中程序，再补充注册的应用，从本机 EXE 按需提取图标。Linux 合并进程与系统桌面入口，读取系统共享目录下的 PNG，可选用系统 `gdk-pixbuf-thumbnailer` 转换 SVG、XPM 等；缺失资源或解码器时使用占位图。
 - 框架 DEX 绘制应用原生图标直接读取 Android 资源；`loadIcon()` 的厂商主题扩展会在独立 `app_process` 读取系统 Provider 时被拒绝，造成整批图标消失。未声明图标时返回空 `icon_key`，由管理器显示占位图；不得调用 `getDefaultActivityIcon()`，其厂商扩展同样可能使辅助进程原生崩溃。
 - 应用清单通过一次 DEX 查询全部用户并准备固定 128px 的版本化 PNG，图标以 `icon_key` 经鉴权 HTTP 单独读取；滚动与显示密度变化不得重新启动 DEX 或传输 Base64。独立 `app_process` 的 `systemMain` 不执行应用绑定阶段的字体初始化，必须在创建绘图线程池前加载缺失的系统字体映射，并将其中的 `sans-serif` 交给框架 `setDefault` 解析和注册。延迟字体的 `native_instance` 可合法为 0，不得读取该字段判断初始化成功，也不能只依赖公开 `Typeface.DEFAULT`；否则可能误判加载失败或使符号图标触发原生断言并终止整份查询。缓存位于 `cache/android-icons` 的平目录，不进入诊断包；Worker 应用清单查询串行，全部用户成功完成后再统一清理，不能按一个用户的名单删除其他用户的图标。刷新清单不得清空正在显示的图标，仅在新资源就绪后替换。
 
@@ -331,29 +336,30 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 ## Windows 宿主
 
 - MSI 通过 SCM 注册自动启动的 NetProxy 服务，以 LocalSystem 运行。私有数据目录由系统账户创建，无需向管理器授予读取权限。服务更新、移除与停止交给 SCM，GUI 不提权。
-- Windows 与 Linux 共用桌面入口和托盘，窗口关闭不停止后台。管理 API 与 Android 共用配置和访问策略。宿主启动读取 `auto_start` 决定是否启动内核。
+- Windows 与 Linux 共用桌面入口，关闭即退出管理器，窗口关闭不停止后台。管理 API 与 Android 共用配置和访问策略。宿主启动读取 `auto_start` 决定是否启动内核。
 - 进程身份和事件状态来自受管子进程而非系统扫描；宿主正常退出时先请求核心停止，异常退出由 Job Object 托底。
 
 ## Linux 宿主
 
-- 桌面入口与 Windows 共用。systemd 以独立账户运行宿主，限制为 CAP_NET_ADMIN 和 CAP_NET_RAW。宿主响应 SIGTERM 时等待请求退出并停止内核；保留 systemd cgroup 归属，不执行 Android 启动或厂商网络逻辑。
+- 桌面入口与 Windows 共用。systemd 以独立账户运行宿主，使用 CAP_NET_ADMIN、CAP_NET_RAW 和 CAP_BPF。宿主响应 SIGTERM 时等待请求退出并停止内核；保留 systemd cgroup 归属，不执行 Android 启动或厂商网络逻辑。
 - 持久目录和运行目录均为 0700，仅供服务使用。普通用户直接通过管理 API 连接，无需加入服务组。
-- `platform.OS` 明确入站校验、管理接口与能力声明。Linux 使用桌面 TUN 配置并强制 auto_redirect；宿主启动时读取 auto_start，不提供 Android 网络匹配与应用代理。
+- `platform.OS` 明确入站校验、管理接口与能力声明。Linux 默认 TUN 并强制 auto_redirect，可切换 eBPF。桌面端复用 Wi-Fi 策略，分应用路由使用原生 process_name 与 process_path，Android 仍使用包名和 UID。
 
 ## 构建与发布
 
 - 带预发布后缀的版本仍校验模块身份，以 GitHub Pre-release 发布，不生成稳定更新清单，不发送正式通知，也不进入 KernelSU 正式分发。
 
-- CI 与 Release 通过 `build-module.yml` 并行构建五部分：Go/Shell 验证与模块压缩、固定签名 APK 与框架辅助 DEX、Web 生产面板，以及独立的 Windows x64 MSI 和 Linux x64 DEB。打包校验辅助程序固定的公开证书指纹。前三项汇合为唯一模块包，三种安装包全部成功才发布，发布任务不重新编译或打包。
+- CI 与 Release 通过 `build-module.yml` 并行构建五部分：Go/Shell 验证与模块压缩、固定签名 APK 与框架辅助 DEX、Web 生产面板，以及独立的 Windows x64 MSI 和 Linux x64 DEB、RPM。打包校验辅助程序固定的公开证书指纹。前三项汇合为唯一模块包；发布阶段只下载和核对同次构建的 ZIP、MSI、DEB、RPM，缺一不可，不重新编译或打包。
 - `verify.yml` 面向 Pull Request 与手动源码验证，只读取公开源码并按变更范围执行 Native、Android、Windows、Linux、Web 生产构建或文档检查；Linux 本地打包验证后即丢弃。验证任务不得读取签名、发布、Telegram 或统计 Secrets，不得上传或发布产物。只有 `main` 上的 `ci.yml` 和 tag 发布工作流可以构建签名管理器与模块包。
-- CI 变更范围从同分支上次成功验证的提交计算，不能只比较本次 push：前一轮被取消或失败的改动仍须验证；基线不可用时执行全部检查。仅改测试、周更工具或文档不发布开发包；共享层改动验证 Android 与 Web。
+- CI 变更范围从同分支上次成功验证的提交计算，不能只比较本次 push：前一轮被取消或失败的改动仍须验证；基线不可用时执行全部检查。仅改测试、周更工具或文档不发布开发包；PR 按 Gradle 源码集验证：`commonMain` 覆盖全部客户端，`jvmCommonMain` 覆盖 Android 和桌面，`skikoMain` 覆盖桌面和 Web。平台专属代码单独验证，共用图标、许可等仍覆盖引用方。
+- 模块构建和 PR 核心验证在一次 Go 全量测试中采集 HTTP 与 SSE 样本，并按 OpenAPI 校验；独立文档部署只运行契约所需的 Go 测试。
 - 版本计数与更新日志所需的 checkout 保留完整提交历史；可使用 `blob:none` 或稀疏检出减少历史文件下载。
-- Linux DEB、Windows MSI 与 Android ZIP 使用相同版本和提交数；桌面安装包不进入 KernelSU 分发或模块更新清单。`NetProxy_<版本>_<构建号>.zip` 必须包含本次构建的管理器 APK。APK 只在首次解压检查时必需，用户安装或跳过后均清理，热切换校验不得要求它仍然存在。
-- 已有 nightly 预发布原地更新：先上传新包，再更新说明，最后清理旧模块包与桌面安装包。nightly 标签仅用作固定下载入口，不随构建移动；实际构建源码以发布说明中的提交链接为准，不使用 GitHub 自动生成的 Source code 压缩包。查询确认不存在才创建，不删除已有 Release；正式标签不受影响。
+- Linux DEB/RPM、Windows MSI 与 Android ZIP 使用相同版本和提交数；桌面安装包不进入 KernelSU 分发或模块更新清单。`NetProxy_<版本>_<构建号>_android_arm64.zip` 必须包含本次构建的管理器 APK。APK 只在首次解压检查时必需，覆盖安装后清理，热切换校验不得要求它仍然存在。
+- 已有 nightly 预发布原地更新：先上传全部安装包，成功后发布同一构建号的 `update.json`，再更新说明，最后清理旧模块包与桌面安装包。nightly 标签仅用作固定下载入口，不随构建移动；实际构建源码以发布说明中的提交链接为准，不使用 GitHub 自动生成的 Source code 压缩包。查询确认不存在才创建，不删除已有 Release；正式标签不受影响。
 - 模块使用 ZIP 容器和 XZ 9 压缩，根目录唯一的 `module.prop` 必须使用 Store，供 KernelSU 索引读取；汇合任务以 Store 追加 APK 与 `bin/android-platform.dex`，以 Deflate 追加 `webroot/`，不重新压缩核心。
 - Web 管理器统一构建自 `src/manager/web`。同次构建的模块包和 Pages 共用 `web-panel` 产物。主分支按源码与构建输入精确缓存，纯文档变更或手动部署在未命中时重新构建。PR 和正式发布不复用面板产物缓存。分发前校验 Wasm、资源和许可证，不分发调试 sourcemap；KernelSU 入口为 `webroot/index.html`，文档站使用独立静态入口 `/panel/`，不加载 VitePress 布局或广告脚本。两端均由浏览器直连设备 API，不增加代理后端，也不改模块鉴权配置。
-- KernelSU 仅从公开 `NetProxy-Project/NetProxy-KernelSU` 分发不可变正式版本，源码和可变 nightly 留在主仓库；不镜像源码、全部标签或历史 Release。根目录 `module.yaml` 与 `.github/kernelsu/` 是展示元数据，不是设备上的 `config/netproxy.json`。正式发布先经过官方 Action 预检，主仓库发布后分发同一 ZIP；分发资源按官方规则命名 `netproxy-<构建号>-<版本>.zip`，摘要必须一致。
-- `publish-kernelsu.yml` 重试只下载既有主仓库正式 Release，不重新构建。已发布的分发版本只能验证不可变状态和摘要，不能覆盖、删除或移动 tag；分发失败不能冒充主仓库发布失败。`DIST_REPO_TOKEN` 仅有分发仓库 Contents 读写和 Administration 只读权限，资源更新使用仅限主仓库的 `RESOURCE_UPDATE_TOKEN`，两者不能互用。
+- 主仓库发布前只在本地校验模块身份，不依赖 KernelSU 服务或令牌。`publish-kernelsu.yml` 通过 `workflow_run` 监听“发布（Release）”，仅在正式发布成功后自动分发。自动分发核对 tag 与发布提交；手动重试默认只验证。两者都下载已发布的 ZIP，不重新构建。分发失败独立通知，不改变主仓库发布结果。
+- KernelSU 仅从公开 `NetProxy-Project/NetProxy-KernelSU` 分发不可变正式版本。只同步 `module.yaml`、`.github/kernelsu/` 展示元数据和同一 ZIP（命名为 `netproxy-<构建号>-<版本>.zip`），不镜像源码、nightly 或历史版本。已发布版本只验证不可变状态和摘要，不覆盖、删除或移动 tag。`DIST_REPO_TOKEN` 仅授权分发仓库 Contents 读写，Administration 只读可选，不与主仓库的 `RESOURCE_UPDATE_TOKEN` 混用。
 - 正式发布或 Android 受影响时，CI 在管理器构建任务中使用同一次 Gradle 调用执行单元测试、Lint 与 Release 构建；正式发布另用 go.mod 锁定源码构建 Linux 宿主核心，运行 TargetCore 用例，不把宿主产物打入模块。普通 CI 仅需模块打包时仍构建当前管理器，不额外执行 Android 验证。资源维护复用纯验证模式，不构建 APK，也不需要签名密钥。固定签名由 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 四个 GitHub Secrets 注入；缺失时构建失败，不生成替代密钥。CI 版本名保留提交短哈希，仅用于区分构建。
 - Release 只能从与 `VERSION` 和 `docs/changelog.md` 对应章节完全一致的 `v<版本号>` tag 启动；预检失败时不得开始签名构建或创建 Release。
 - `update-resources.yml` 通过 `update-resources.mjs` 分批检查规则及 Actions，汇总内核、规则及 Go/npm/Gradle/Android 依赖更新到一个 PR。GitHub Actions 更新只报告、不由定时任务静默改写。

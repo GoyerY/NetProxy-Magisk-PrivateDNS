@@ -1,16 +1,16 @@
 # 参与贡献
 
-感谢你为 NetProxy 提交改进。本仓库同时包含模块、原生组件 和 Android 管理器，请把修改限制在对应目录，并说明是否改变跨组件契约。
+感谢你为 NetProxy 提交改进。仓库包含共享管理器、Go 后台、默认配置、各平台安装包和文档站。先看[系统边界](ARCHITECTURE.md#系统边界)，将改动限制在对应目录，并说明是否改变跨组件契约。
 
 目录见 [README](README.md) 的「源码结构」。协作与编码约定见 [AGENTS.md](AGENTS.md)；涉及跨组件行为时查阅[架构与契约](ARCHITECTURE.md)的对应章节，客户端内部分层见 [管理器架构](src/manager/ARCHITECTURE.md)。
 
-修改 HTTP 或 SSE 时，同步更新 [OpenAPI](docs/public/openapi.json)、Go 实现和 Android 调用方。仓库根目录运行 `npm ci --prefix docs` 后执行 `node docs/scripts/check-api.mjs --go`，核对路由、请求、响应和事件。
+修改 HTTP 或 SSE 时，同步更新 [OpenAPI](docs/public/openapi.json)、Go 实现和共享管理器调用方。仓库根目录运行 `npm ci --prefix docs` 后执行 `node docs/scripts/check-api.mjs --go`，核对路由、请求、响应和事件。
 
 ## sing-box 内核
 
-Android arm64 的 netproxyd 与 sing-box 共用 [go.mod](src/netproxyd/go.mod) 指定的 Go 1.27.5 和 [资源清单](.github/resources.json) 的 `androidGo` 配置：NDK r30（30.0.16248370）、API 30、`CGO_ENABLED=1`。内核标签取自 `singBox.buildTags`，已移除 `with_tailscale`。上游 Schema 仍可能列出未编译的功能。
+Android arm64 的 netproxyd 与 sing-box 共用 [go.mod](src/netproxyd/go.mod) 指定的 Go 1.27.5 和 [资源清单](.github/resources.json) 的 `androidGo` 配置：NDK r30（30.0.16248370）、API 30、`CGO_ENABLED=1`。三端打包时由 `.github/scripts/build-core.mjs` 使用同一版本源码和 `singBox.buildTags` 构建，Windows 跳过 eBPF。包含 Tailscale，不包含独立 WireGuard 端点。上游 Schema 仍可能列出未编译的功能。
 
-更新工作流按上游标签构建。只变更工具链或标签时，可手动勾选 `rebuild` 重编最新匹配版本。通过 `go version -m src/packaging/android/bin/sing-box` 核对 Go、CGO 和标签，通过 NDK 的 `llvm-readelf -n` 核对 Android API 与 NDK 标识。
+Android 本地打包前运行 `node .github/scripts/build-core.mjs android src/packaging/android/bin/sing-box`，二进制不入库。更新工作流按上游标签验证。只变更工具链或标签时，可手动勾选 `rebuild` 重编最新匹配版本。通过 `go version -m src/packaging/android/bin/sing-box` 核对 Go、CGO 和标签，通过 NDK 的 `llvm-readelf -n` 核对 Android API 与 NDK 标识。
 
 ## 提交前
 
@@ -79,7 +79,11 @@ JavaScript 脚本必须配备 `*.test.mjs`，在 `npm run check` 中执行。
 
 请通过 GitHub 的“缺陷报告”表单提交可复现问题，并附完整版本、设备环境和最小复现步骤。Issue 公开可见，禁止提交订阅地址、节点凭据、请求头、Token、签名文件或未脱敏诊断数据；优先使用管理器导出的脱敏诊断包。
 
-## Android 管理器
+## 多端管理器
+
+Android、Windows、Linux 和 Web 共用 [管理器工程](src/manager/README.md)。页面、状态和 API 调用优先在共享层修改，系统集成在各平台验证。桌面构建见 [Windows 与 Linux 打包](src/manager/desktop/README.md)。
+
+### Android 管理器
 
 CI 并行构建模块内容、Android 管理器和 Web 面板。Android 按变更范围在同一次 Gradle 调用中执行 Android 单元测试、Lint 和 Release 构建，并启用构建缓存。管理器任务同时构建框架辅助 DEX；模块汇合 APK、DEX 和 Web 面板，文档站 `/panel/` 复用同次构建的面板。管理器 APK 使用 GitHub Secrets 提供的固定密钥签名，发布阶段仅将其追加到标准包，不重复编译或压缩；该 APK 和签名材料不提交到仓库。Android 源码改动会同时触发模块重打包。CI 管理器版本带提交短哈希，不显示安装来源或签名警告；使用同一固定密钥的后续构建可以覆盖升级。构建需要 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS` 和 `ANDROID_KEY_PASSWORD`，纯验证任务不需要签名材料。修改 Android 源码仍需在提交前完成本地构建；涉及 Root、模块命令、快捷设置磁贴、多用户与应用分身、Navigation 动画或 eBPF 时还需真机验证。
 
@@ -97,9 +101,11 @@ CI 并行构建模块内容、Android 管理器和 Web 面板。Android 按变�
 
 源码和 nightly 保留在本仓库；正式模块通过 [NetProxy-KernelSU](https://github.com/NetProxy-Project/NetProxy-KernelSU) 的不可变 Release 提供给 KernelSU Modules。展示信息维护在根目录 `module.yaml`、`.github/kernelsu/README.md` 和图标中；官方发布 Action 只同步这些文件，不同步源码。
 
-正式 tag 的发布流程会先用 KernelSU 官方校验器检查完整模块包，随后发布主仓库，再把同一 ZIP 分发到独立仓库。独立分发失败时，在 Actions 中运行“KernelSU 正式版分发”，输入已发布 tag；默认只验证，关闭“只验证，不发布”才会发布。它不重新构建、不重复主仓库发布通知，已发布且摘要一致的版本可以安全重试；不一致时必须停止，不能覆盖不可变版本。
+主仓库正式发布成功后，“KernelSU 正式版分发”独立运行，使用官方校验器检查并分发同一 ZIP。分发失败不影响主仓库下载、自动更新和发布通知。
 
-`DIST_REPO_TOKEN` 使用仅授权分发仓库的 fine-grained PAT：Contents 读写，Administration 只读。`RESOURCE_UPDATE_TOKEN` 仅授权主仓库：Contents、Pull requests 读写。凭据保存在 GitHub Secrets，按有效期轮换，不写入源码。KernelSU Modules App 只需安装到分发仓库；首次正式分发后，由开发者门户提交收录或转移已有模块。
+分发失败时只重试分发任务，不要重新打 tag。也可在 Actions 中手动运行“KernelSU 正式版分发”，输入已发布的正式 tag；默认只验证，关闭“只验证，不发布”才会发布。重试不重新构建，已发布版本只核对不可变状态和摘要，不会覆盖。
+
+`DIST_REPO_TOKEN` 使用仅授权分发仓库的 fine-grained PAT：Contents 读写，可选 Administration 只读以预检不可变发布设置。`RESOURCE_UPDATE_TOKEN` 仅授权主仓库：Contents、Pull requests 读写。凭据保存在 GitHub Secrets，按有效期轮换，不写入源码。KernelSU Modules App 只需安装到分发仓库；首次正式分发后，由开发者门户提交收录或转移已有模块。
 
 ## Pull Request
 

@@ -5,10 +5,15 @@ import androidx.lifecycle.viewModelScope
 import com.fanjv.netproxy.core.config.ConfigurationWrites
 import com.fanjv.netproxy.core.ui.userMessage
 import com.fanjv.netproxy.core.config.ConfigRepository
+import com.fanjv.netproxy.core.config.UpdateChannel
+import com.fanjv.netproxy.feature.settings.data.applyApi
 import com.fanjv.netproxy.feature.settings.data.applyAutoStart
 import com.fanjv.netproxy.feature.settings.data.applyWifi
+import com.fanjv.netproxy.feature.settings.data.readApi
 import com.fanjv.netproxy.feature.settings.data.readAutoStart
 import com.fanjv.netproxy.feature.settings.data.readWifi
+import com.fanjv.netproxy.feature.settings.model.ApiSettings
+import com.fanjv.netproxy.feature.settings.model.HostApi
 import com.fanjv.netproxy.feature.settings.model.HostAutoStartConfig
 import com.fanjv.netproxy.feature.settings.model.HostWifiConfig
 import com.fanjv.netproxy.feature.settings.model.WifiPolicySettings
@@ -55,6 +60,35 @@ class SettingsViewModel(
     fun setWifiSsidMode(value: String) = edit { it.copy(mode = value) }
     fun setWifiSsids(values: List<String>) = edit { it.withSsids(values.distinct()) }
     fun setProxyOnNonWifi(value: Boolean) = edit { it.copy(proxyOnNonWifi = value) }
+    suspend fun latestRelease(channel: UpdateChannel) = repository.latestRelease(channel)
+
+    suspend fun readApi() = repository.readApi()
+
+    suspend fun saveApi(previous: HostApi, value: ApiSettings) {
+        repository.applyApi(previous, value)
+    }
+
+    suspend fun resetInstance() = repository.resetInstance()
+
+    suspend fun clearData(instance: String) {
+        repository.clearData(instance)
+        refreshJob?.cancel()
+        wifiSnapshot = null
+        autoStartSnapshot = null
+        mutableState.value = SettingsUiState()
+    }
+
+    suspend fun resetRevision(target: String) = repository.readSnapshot(target).revision
+
+    suspend fun reset(target: String, revision: String): Boolean {
+        var applied = false
+        writes.launch(target, write = {
+            repository.reset(target, revision)
+            applied = true
+        }).join()
+        return applied
+    }
+
     suspend fun savedWifiNetworks(): List<String> = repository.savedWifiNetworks()
 
     private fun edit(transform: (WifiPolicySettings) -> WifiPolicySettings) {

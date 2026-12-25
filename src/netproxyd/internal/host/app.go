@@ -49,11 +49,12 @@ type Options struct {
 	WiFiStateFile      string
 	RequestTimeout     time.Duration
 	// TransferContext 仅在服务生命周期结束时取消订阅下载，不取消持久事务。
-	TransferContext    context.Context
-	NetworkStateReader worker.NetworkStateReader
-	Telemetry          *telemetry.Reporter
-	configEditors      map[string]*moduleconfig.Editor
-	networkEvaluation  *NetworkEvaluation
+	TransferContext      context.Context
+	NetworkStateReader   worker.NetworkStateReader
+	Telemetry            *telemetry.Reporter
+	SetTrafficStatistics func(bool)
+	configEditors        map[string]*moduleconfig.Editor
+	networkEvaluation    *NetworkEvaluation
 }
 
 // NewOptions 用于按单个根目录构造隔离实例。
@@ -120,7 +121,7 @@ func prepareRuntime(ctx context.Context, options Options, offline bool) (Prepare
 		return PrepareResult{}, err
 	}
 	var validate func(provider.Document) error
-	if config.Backend == "tun" {
+	if config.RedirectEnabled() {
 		validate = validateTUNProvider
 	}
 	project := catalog.BuildRuntimeChecked
@@ -149,7 +150,7 @@ func prepareRuntime(ctx context.Context, options Options, offline bool) (Prepare
 		return PrepareResult{}, err
 	}
 	configPath := paths.RuntimeConfig(options.RuntimeDir)
-	if err := writeEffectiveConfig(ctx, paths.New(options.InstallRoot).Defaults(), options.SingBoxDir, configPath, built.Runtime.Inbounds, runtime.Providers); err != nil {
+	if err := writeEffectiveConfig(ctx, paths.New(options.InstallRoot).Defaults(), options.SingBoxDir, configPath, built.Runtime, runtime.Providers); err != nil {
 		return PrepareResult{}, err
 	}
 	for _, ref := range built.MissingPackages {

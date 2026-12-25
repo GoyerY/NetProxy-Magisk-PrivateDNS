@@ -143,6 +143,7 @@ fun AppTopAppBar(
                 ?: (state == null || minOf(state.contentOffset, state.heightOffset) < 0f)
         }
     }
+    val chrome = LocalWindowChrome.current
     GlassTopAppBar(
         title = title, isContentScrolled = scrolled, modifier = modifier,
         expandable = expandable,
@@ -150,9 +151,9 @@ fun AppTopAppBar(
         largeTitle = if (expandable) title else "",
         subtitle = subtitle, scrollBehavior = scrollBehavior, titleAlpha = { titleAlpha() * primaryTitleAlpha() },
         progressiveBlur = glassBackdrop(backdrop) != null,
-        navigationIcon = navigationIcon,
+        navigationIcon = { if (chrome == null) navigationIcon() else Box(chrome.buttons()) { navigationIcon() } },
         actions = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
+            Row(Modifier.windowControls(), horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
         },
         bottomContent = bottomContent)
 }

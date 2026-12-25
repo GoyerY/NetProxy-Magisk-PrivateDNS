@@ -1,5 +1,6 @@
 package com.fanjv.netproxy.feature.proxy.presentation
 
+import com.fanjv.netproxy.core.config.ManagerPreferences
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +56,7 @@ import com.fanjv.netproxy.core.ui.component.appBarOverscroll
 import com.fanjv.netproxy.core.ui.component.SnackbarNoticeEffect
 import com.fanjv.netproxy.core.ui.component.deferredTopPadding
 import com.fanjv.netproxy.core.ui.component.rememberAppSnackbarHostState
+import com.fanjv.netproxy.core.ui.component.pageListPadding
 import com.fanjv.netproxy.core.ui.component.rememberBlurBackdrop
 import com.fanjv.netproxy.core.ui.resolve
 import com.fanjv.netproxy.feature.proxy.data.PolicyGroup
@@ -88,7 +90,7 @@ fun PolicyScreen(
     bottomPadding: Dp,
     isActive: Boolean,
     viewModel: PolicyViewModel,
-    preferences: PolicyDisplayPreferences,
+    preferences: ManagerPreferences,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val navigator = LocalNavigator.current
@@ -124,7 +126,6 @@ fun PolicyScreen(
             group.copy(items = members)
         }
     }
-    val canTest = state.live && !state.operating
     val canManageCurrent = !state.stale && !state.operating && current?.type in policyGroupTypes
     val subscriptionSuffix = stringResource(Res.string.policy_subscription_group_suffix)
 
@@ -134,7 +135,7 @@ fun PolicyScreen(
         entries = listOf(DropdownEntry(items = listOf(
                                 DropdownItem(
                                     text = stringResource(Res.string.node_test_current_group),
-                                    enabled = canTest && current?.items?.any { it.runtimeAvailable } == true,
+                                    enabled = state.canTest(current),
                                     onClick = { current?.let { viewModel.delay(it.tag) } },
                                 ),
                                 DropdownItem(
@@ -222,12 +223,7 @@ fun PolicyScreen(
                     state = gridState,
                     modifier = Modifier.fillMaxSize().scrollEndHaptic().appBarOverscroll(scroll)
                         .nestedScroll(scroll.nestedScrollConnection),
-                    contentPadding = PaddingValues(
-                        start = padding.calculateStartPadding(direction) + 12.dp,
-                        top = padding.calculateTopPadding() + if (tabbed) 6.dp else 12.dp,
-                        end = padding.calculateEndPadding(direction) + 12.dp,
-                        bottom = padding.calculateBottomPadding() + bottomPadding + 84.dp,
-                    ),
+                    contentPadding = padding.pageListPadding(bottomPadding, top = if (tabbed) 6.dp else 12.dp, horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(spacing),
                     verticalArrangement = Arrangement.spacedBy(spacing),
                     overscrollEffect = null
@@ -270,7 +266,7 @@ fun PolicyScreen(
                                 PolicyNodeCard(
                                     title = member.displayName,
                                     protocol = member.type.uppercase(),
-                                    latency = member.delay.takeIf { state.live && it > 0 }?.toString(),
+                                    latency = state.latency(member),
                                     selected = state.selectedMember(group) == member.tag,
                                     enabled = state.canSelect(group, member),
                                     itemSize = cardSize,
@@ -401,6 +397,6 @@ fun PolicyGroup.displayMembers(sort: Int, live: Boolean): List<PolicyMember> = w
         val keyed = items.map { it to it.displayName.lowercase() }
         keyed.sortedWith(compareBy({ if (sort == 2) it.first.type else "" }, { it.second })).map { it.first }
     }
-    3 -> if (live) items.sortedBy { it.delay.takeIf { delay -> delay > 0 } ?: Int.MAX_VALUE } else items
+    3 -> if (live) items.sortedBy { if (it.supportsDelay && it.delay > 0) it.delay else Int.MAX_VALUE } else items
     else -> items
 }

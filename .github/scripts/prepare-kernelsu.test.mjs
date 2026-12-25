@@ -17,7 +17,7 @@ const prop = `id=netproxy\nversion=${identity.tag}\nversionCode=${identity.count
 test('正式 tag 与正 int32 构建号决定两个仓库的命名', () => {
   assert.equal(sourceRepository, 'NetProxy-Project/NetProxy')
   assert.equal(distributionRepository, 'NetProxy-Project/NetProxy-KernelSU')
-  assert.equal(identity.sourceName, 'NetProxy_v8.6.0_1200.zip')
+  assert.equal(identity.sourceName, 'NetProxy_v8.6.0_1200_android_arm64.zip')
   assert.equal(identity.distributionName, 'netproxy-1200-v8.6.0.zip')
   for (const tag of ['nightly', 'v8.6.0-beta.1', '--help', '', undefined]) {
     assert.throws(() => releaseIdentity(tag, 1200))
@@ -38,10 +38,10 @@ test('预发布校验完整包身份，但不参与正式分发', () => {
   const workflow = readFileSync(new URL('../workflows/release.yml', import.meta.url), 'utf8')
   assert.ok(workflow.includes("PRERELEASE: ${{ contains(github.ref_name, '-') }}"))
   assert.ok(workflow.includes('prerelease: ${{ env.PRERELEASE }}'))
-  for (const step of ['KernelSU 分发预检', '生成模块自更新清单', '发布通知到 Telegram']) {
+  for (const step of ['生成模块自更新清单', '发布通知到 Telegram']) {
     assert.ok(workflow.includes(`name: ${step}\n        if: env.PRERELEASE == 'false'`))
   }
-  assert.match(workflow, /kernelsu:\s+name: .*\s+if: .* !contains\(github.ref_name, '-'\)/)
+  assert.ok(workflow.includes('prepare-kernelsu.mjs check "$TAG" "$MODULE_NAME" "$COMMIT_COUNT"'))
 })
 
 test('源 Release 必须已正式发布，包名和摘要都有效', () => {
@@ -49,7 +49,7 @@ test('源 Release 必须已正式发布，包名和摘要都有效', () => {
   for (const release of [undefined, { ...published, draft: true }, { ...published, prerelease: true },
     { ...published, published_at: null }, { ...published, tag_name: 'v8.5.1' },
     { ...published, assets: [] }, { ...published, assets: [source, { ...source, name: 'debug.zip' }] },
-    { ...published, assets: [{ ...source, name: 'NetProxy_v8.6.0_1199.zip' }] },
+    { ...published, assets: [{ ...source, name: 'NetProxy_v8.6.0_1199_android_arm64.zip' }] },
     { ...published, assets: [{ ...source, digest: null }] },
   ]) assert.throws(() => sourceAsset(release, identity))
 })
@@ -120,17 +120,30 @@ test('下载内容被替换时停止，不能继续分发', async (t) => {
   }), /摘要不一致/)
 })
 
-test('正式发布先预检再发布，独立重试不构建，nightly 不分发', () => {
+test('主仓库独立发布，只有成功的正式发布才自动分发', () => {
   const main = readFileSync(new URL('../workflows/release.yml', import.meta.url), 'utf8')
-  const retry = readFileSync(new URL('../workflows/publish-kernelsu.yml', import.meta.url), 'utf8')
+  const dist = readFileSync(new URL('../workflows/publish-kernelsu.yml', import.meta.url), 'utf8')
   const nightly = readFileSync(new URL('../workflows/ci.yml', import.meta.url), 'utf8')
-  assert.ok(main.indexOf('name: KernelSU 分发预检') < main.indexOf('name: 发布 GitHub Release'))
-  assert.match(main, /needs: release\s+uses: \.\/\.github\/workflows\/publish-kernelsu.yml/)
-  assert.match(main, /主仓库.*已发布，KernelSU 分发失败/)
-  assert.match(retry, /default: true/)
-  assert.match(retry, /ref: \$\{\{ inputs.tag }}/)
-  assert.doesNotMatch(retry, /build-module|softprops|telegram|git push/)
-  assert.doesNotMatch(nightly, /uses:.*publish-kernelsu|module-release@/)
-  const pin = 'ca1187c92135b3c31e48d37e008d61153120a08b'
-  assert.ok(main.includes(`module-release@${pin}`) && retry.includes(`module-release@${pin}`))
+  for (const workflow of [main, nightly]) {
+    assert.doesNotMatch(workflow, /DIST_REPO_TOKEN|publish-kernelsu|module-release@/)
+  }
+  const name = main.match(/^name: (.+)$/m)[1]
+  assert.ok(dist.includes(`workflows: ['${name}']`))
+  assert.match(dist, /types: \[completed\]/)
+  assert.ok(dist.includes("github.event.workflow_run.conclusion == 'success'"))
+  assert.ok(dist.includes("!contains(github.event.workflow_run.head_branch, '-')"))
+  assert.ok(dist.includes('ref: refs/tags/${{ env.TAG }}'))
+  assert.ok(dist.includes('github.event.workflow_run.head_sha'))
+  assert.match(dist, /主仓库.*已发布，KernelSU 分发失败/)
+})
+
+test('KernelSU 单独重试默认只验证，不构建、不重复发布或通知主仓库', () => {
+  const dist = readFileSync(new URL('../workflows/publish-kernelsu.yml', import.meta.url), 'utf8')
+  assert.match(dist, /workflow_dispatch:[\s\S]*dry-run:[\s\S]*default: true/)
+  assert.ok(dist.includes('TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}'))
+  assert.ok(dist.includes('dry-run: ${{ inputs.dry-run || false }}'))
+  assert.match(dist, /module-release@ca1187c92135b3c31e48d37e008d61153120a08b/)
+  assert.match(dist, /require-immutable: true/)
+  assert.ok(dist.includes("if: failure() && github.event_name == 'workflow_run'"))
+  assert.doesNotMatch(dist, /workflow_call:|build-module|softprops|git push/)
 })

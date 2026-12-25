@@ -24,6 +24,7 @@ fun ApiConnectionDialog(
     readConnection: suspend () -> ApiConnection,
     connect: suspend (ApiConnection) -> Unit,
     remote: Boolean = false,
+    notice: String? = null,
     onDismiss: () -> Unit,
 ) {
     var address by remember { mutableStateOf("") }
@@ -35,7 +36,7 @@ fun ApiConnectionDialog(
     val invalidAddress = stringResource(if (remote) Res.string.web_connection_invalid else Res.string.module_address_invalid)
     val invalidSecret = stringResource(Res.string.module_secret_invalid)
     val scope = rememberCoroutineScope()
-    val title = stringResource(Res.string.module_reconnect)
+    val title = stringResource(Res.string.module_api_connection)
     val disconnected = stringResource(Res.string.web_connection_failed)
     val unauthorized = stringResource(Res.string.module_key_rejected)
     val dismiss = { request?.cancel(); onDismiss() }
@@ -53,12 +54,13 @@ fun ApiConnectionDialog(
     }
     AppBottomSheet(show, title, dismiss) {
         Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (notice != null) Text(notice)
             TextField(colors = dialogTextFieldColors(error.isNotBlank()), value = address, onValueChange = { address = it; error = "" },
                 label = stringResource(if (remote) Res.string.web_api_address else Res.string.module_address),
-                maxLines = 1, enabled = loaded && !connecting,
+                singleLine = true, enabled = loaded && !connecting,
                 modifier = Modifier.fillMaxWidth())
             TextField(colors = dialogTextFieldColors(error.isNotBlank()), value = secret, onValueChange = { secret = it; error = "" },
-                label = stringResource(Res.string.module_secret), maxLines = 1, enabled = loaded && !connecting,
+                label = stringResource(Res.string.module_secret), singleLine = true, enabled = loaded && !connecting,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth())
@@ -66,7 +68,7 @@ fun ApiConnectionDialog(
                 color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.error)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AppDialogButton(platformSystemLabel("cancel"), modifier = Modifier.weight(1f), onClick = dismiss)
-                AppDialogButton(stringResource(if (connecting) Res.string.module_connecting else Res.string.module_reconnect),
+                AppDialogButton(stringResource(if (connecting) Res.string.module_connecting else Res.string.api_connect),
                     modifier = Modifier.weight(1f), enabled = loaded && !connecting && address.isNotBlank(),
                     role = DialogActionRole.Primary, onClick = {
                         if (!ApiConnection.isValidSecret(secret)) {
