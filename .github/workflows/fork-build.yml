@@ -46,6 +46,7 @@ jobs:
         run: |
           set -euo pipefail
           sh tests/ci_verify.sh
+          node .github/scripts/build-core.mjs android src/packaging/android/bin/sing-box
           install -m 0755 "$NETPROXY_CI_BUILD_DIR/netproxyd-android" src/packaging/android/bin/netproxyd
 
       - name: Compute metadata

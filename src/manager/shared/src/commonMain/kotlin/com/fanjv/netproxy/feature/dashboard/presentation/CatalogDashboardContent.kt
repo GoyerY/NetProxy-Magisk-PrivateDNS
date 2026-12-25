@@ -177,7 +177,7 @@ fun CatalogDashboardContent(
                     }
                     val currentNodeText = when {
                         !state.isReady -> stringResource(Res.string.dashboard_not_selected)
-                        state.outboundMode == "Direct" -> stringResource(Res.string.dashboard_mode_direct)
+                        state.outboundMode == "Direct" -> "Direct"
                         currentNode != null -> currentNode.summary
                         else -> stringResource(Res.string.dashboard_not_selected)
                     }
