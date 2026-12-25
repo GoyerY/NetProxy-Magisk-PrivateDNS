@@ -123,13 +123,20 @@ $sequence = @{}
 while ($row = $view.Fetch()) {
     $action = $row.StringData(1)
     $sequence[$action] = $row.IntegerData(3)
-    if ($action -eq 'InstallExecute' -and $row.StringData(2) -cne 'WIX_UPGRADE_DETECTED') {
-        throw 'Early service shutdown must only execute on upgrade.'
+    if ($action -eq 'PrepareManager' -and $row.StringData(2) -cne 'NOT UPGRADINGPRODUCTCODE AND (Installed OR WIX_UPGRADE_DETECTED)') {
+        throw 'Nested uninstall must not run the manager check twice.'
+    }
+    if ($action -eq 'UsePackagedFiles' -and $row.StringData(2) -cne 'WIX_UPGRADE_DETECTED') {
+        throw "$action must only execute on upgrade."
+    }
+    if ($action -in 'StopServices', 'InstallExecute', 'RemoveExistingProducts' -and $row.StringData(2)) {
+        throw "$action must be unconditional for both fresh installs and upgrades (MSI 2613)."
     }
 }
 if ($sequence.ContainsKey('OpenManager')) { throw 'Silent installs must not launch the desktop manager.' }
 $previous = 0
-foreach ($action in 'CostFinalize', 'PrepareManager', 'InstallValidate', 'InstallInitialize', 'StopServices', 'InstallExecute', 'RemoveExistingProducts', 'ProcessComponents',
+foreach ($action in 'FindRelatedProducts', 'UsePackagedFiles', 'CostInitialize', 'CostFinalize', 'PrepareManager', 'InstallValidate',
+                    'InstallInitialize', 'StopServices', 'InstallExecute', 'RemoveExistingProducts', 'ProcessComponents',
                     'InstallFiles', 'ApplyDataMode', 'StartServices', 'InstallFinalize') {
     if ($sequence[$action] -le $previous) { throw "Missing or out-of-order MSI action: $action" }
     $previous = $sequence[$action]
@@ -174,6 +181,9 @@ if ($view.Fetch().StringData(1) -ne 'install-preserve') { throw 'Unsafe install 
 $installer.UILevel = 2
 $session = $installer.OpenPackage("$run\NetProxy-$msiVersion.msi", 0)
 try {
+    if ($session.DoAction('UsePackagedFiles') -ne 1 -or $session.Property('REINSTALLMODE') -cne 'amus') {
+        throw 'MSI upgrades must install bundled files even when their DLL versions decrease.'
+    }
     foreach ($action in 'CostInitialize', 'FileCost', 'CostFinalize') {
         if ($session.DoAction($action) -ne 1) { throw "MSI preflight failed: $action" }
     }
