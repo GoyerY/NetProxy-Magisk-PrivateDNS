@@ -190,9 +190,30 @@ jobs:
           retention-days: 3
           overwrite: true
 
+  build-web:
+    name: Build Android Embedded Web Panel
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build and verify embedded web panel
+        uses: ./.github/actions/build-web
+
+      - name: Upload web panel
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-panel
+          path: web-panel/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+
   package:
     name: Package & Publish Android Release
-    needs: [build-module, build-android]
+    needs: [build-module, build-android, build-web]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -216,7 +237,13 @@ jobs:
           name: manager-binaries
           path: manager
 
-      - name: Complete Android module zip with self-built APK and platform dex
+      - name: Download embedded web panel
+        uses: actions/download-artifact@v8
+        with:
+          name: web-panel
+          path: web-panel
+
+      - name: Complete Android module zip with self-built APK, platform dex, and webroot
         run: |
           set -euo pipefail
           stage="$(mktemp -d)"
@@ -224,13 +251,15 @@ jobs:
           mkdir "$stage/bin"
           cp manager/NetProxy.apk "$stage/NetProxy.apk"
           cp manager/classes.dex "$stage/bin/android-platform.dex"
+          sh .github/scripts/stage-web-panel.sh web-panel "$stage/webroot"
           (
             cd "$stage"
             7z a -tzip -mx=0 "$GITHUB_WORKSPACE/$MODULE_NAME" NetProxy.apk bin/android-platform.dex
+            7z a -tzip -mm=Deflate -mx=9 "$GITHUB_WORKSPACE/$MODULE_NAME" webroot
           )
           7z t "$MODULE_NAME"
           7z l -slt "$MODULE_NAME" > "$RUNNER_TEMP/listing.txt"
-          for required in "Path = module.prop" "Path = customize.sh" "Path = NetProxy.apk" "Path = bin/netproxyd" "Path = bin/sing-box" "Path = bin/android-platform.dex" "Path = META-INF/com/google/android/update-binary"; do
+          for required in "Path = module.prop" "Path = customize.sh" "Path = NetProxy.apk" "Path = bin/netproxyd" "Path = bin/sing-box" "Path = bin/android-platform.dex" "Path = webroot/index.html" "Path = META-INF/com/google/android/update-binary"; do
             grep -Fqx "$required" "$RUNNER_TEMP/listing.txt" || {
               printf 'Missing required archive entry: %s\n' "$required" >&2
               exit 1
@@ -257,7 +286,7 @@ jobs:
             echo "- 支持本地文件订阅源（\`file://\` 或本地绝对路径），支持独立分组原地覆盖更新、内容 SHA-256 变更检测与定时热重载"
             echo "- 自动按订阅与本地配置生成 \`Select/<分组>\` 策略组并汇入 \`Proxy\`（仅保留 \`Proxy\` 与手动选节点分组，不生成冗余 \`Auto\` 分组，可在 \`netproxy.json\` 开启 \`include_auto\`；兼容外部订阅 \`domain_resolver\` 标签并记住选中节点）"
             echo "- 策略组测速改为后台并发逐节点测速（优先通过 Clash API，不可用时回退 Service API），单节点完成即实时写入历史并推送 SSE 刷新延迟，无需等待全组超时"
-            echo "- 仅构建并打包 Android 模块与本仓库自签名管理器 APK（不含桌面端与 WebUI）"
+            echo "- 仅构建并打包 Android 模块、内置本机 Web 面板（webroot）与本仓库自签名管理器 APK（不含桌面端安装包）"
             echo
             echo "### 最近提交记录"
             echo
