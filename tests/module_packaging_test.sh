@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # 文件: tests/module_packaging_test.sh
-# 功能: 验证唯一模块包的 APK、压缩方法以及构建、发布契约。
+# 功能: 验证两种模块包的 APK、压缩方法以及构建、发布契约。
 # 用法: sh tests/module_packaging_test.sh
 # 依赖: POSIX sh、7z、git、grep、sed、tr、cut、cmp、cp、mktemp
 
@@ -64,8 +64,9 @@ assert_contains "$PR_VERIFY_WORKFLOW" 'pull_request:'
 assert_contains "$BUILD_ACTION" 'sh tests/verify.sh quick'
 assert_contains "$BUILD_ACTION" 'NETPROXY_VERIFY_API=1'
 assert_contains "$ROOT/tests/ci_verify.sh" 'check-api.mjs" --go-all'
-assert_contains "$CI_WORKFLOW" 'test -s "${LINUX_NAME%.deb}.rpm"'
-assert_contains "$RELEASE_WORKFLOW" 'test -s "$RPM_NAME"'
+assert_contains "$RELEASE_WORKFLOW" 'files: ${{ steps.packages.outputs.files }}'
+assert_contains "$RELEASE_WORKFLOW" 'echo update-lite.json'
+assert_contains "$SHARED_WORKFLOW" 'path: NetProxy_*_android_arm64*.zip'
 assert_contains "$PR_VERIFY_WORKFLOW" "verify-only: 'true'"
 assert_contains "$PR_VERIFY_WORKFLOW" 'uses: ./.github/actions/build-web'
 assert_contains "$PR_VERIFY_WORKFLOW" "build-manager: 'false'"
@@ -80,6 +81,7 @@ for script in "$VERIFY_SCRIPT" "$ROOT/src/packaging/linux/package.sh" "$ROOT/src
   assert_contains "$script" ' $telemetry"'
 done
 for target in linux windows; do
+  assert_contains "$ROOT/.github/workflows/build-$target.yml" 'name: web-panel'
   assert_contains "$ROOT/.github/workflows/build-$target.yml" 'vars.POSTHOG_PROJECT_TOKEN'
   assert_contains "$ROOT/.github/workflows/build-$target.yml" 'vars.POSTHOG_HOST'
 done
@@ -118,7 +120,7 @@ assert_contains "$RELEASE_WORKFLOW" 'needs: [preflight, build]'
 assert_contains "$RELEASE_WORKFLOW" 'release-preflight.mjs'
 assert_contains "$RELEASE_WORKFLOW" '发布工作流只能从已有的 v<版本号> tag 运行。'
 assert_contains "$RELEASE_WORKFLOW" 'update.json'
-assert_contains "$RELEASE_WORKFLOW" 'releases/download/${TAG}/${MODULE_NAME}'
+assert_contains "$ROOT/.github/scripts/release-packages.sh" 'releases/download/%s/%s_android_arm64%s.zip'
 assert_contains "$RELEASE_WORKFLOW" 'extract-release-notes.mjs'
 assert_contains "$RELEASE_WORKFLOW" 'body_path: ${{ runner.temp }}/release-notes.md'
 assert_contains "$RELEASE_WORKFLOW" '>查看更新日志并下载</a>'
@@ -167,7 +169,7 @@ assert_contains "$CI_WORKFLOW" "verify-android: \${{ needs.changes.outputs.andro
 assert_contains "$CI_WORKFLOW" 'MODULE_NAME: ${{ needs.build.outputs.module_name }}'
 assert_contains "$SHARED_WORKFLOW" 'compression-level: 0'
 assert_contains "$SHARED_WORKFLOW" '            src/defaults/config/singbox'
-assert_contains "$CI_WORKFLOW" 'sh .github/scripts/publish-nightly.sh "$MODULE_NAME" "$notes_file" "$WINDOWS_NAME" "$LINUX_NAME"'
+assert_contains "$CI_WORKFLOW" 'sh .github/scripts/publish-nightly.sh "$MODULE_NAME" "$notes_file"'
 assert_contains "$CI_WORKFLOW" 'git log -1 --format=%s "$GITHUB_SHA" | jq -Rr'
 assert_contains "$CI_WORKFLOW" 'compare/${base_tag}...${GITHUB_SHA}'
 assert_not_contains "$CI_WORKFLOW" 'compare/.*\.\.\.nightly|持续集成构建成功'
@@ -197,13 +199,13 @@ for workflow in "$CI_WORKFLOW" "$RELEASE_WORKFLOW"; do
   assert_contains "$workflow" 'uses: ./.github/workflows/build-module.yml'
   assert_contains "$workflow" "pattern: '{module,windows,linux}-package'"
   assert_contains "$workflow" 'merge-multiple: true'
-  assert_contains "$workflow" 'test -s "$MODULE_NAME"'
-  assert_contains "$workflow" 'test -s "$WINDOWS_NAME"'
-  assert_contains "$workflow" 'test -s "$LINUX_NAME"'
   for secret in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
     assert_contains "$workflow" "$secret: \${{ secrets.$secret }}"
     assert_contains "$SHARED_WORKFLOW" "\${{ secrets.$secret }}"
   done
+done
+for script in "$RELEASE_WORKFLOW" "$ROOT/.github/scripts/publish-nightly.sh"; do
+  assert_contains "$script" 'release-packages.sh'
 done
 assert_contains "$SHARED_WORKFLOW" "build-manager: 'true'"
 assert_contains "$SHARED_WORKFLOW" 'verify: ${{ inputs.verify-android }}'
@@ -223,7 +225,7 @@ assert_contains "$TEMP/metadata" "manager_version=${version#v}"
 assert_contains "$TEMP/metadata" "short_sha=$short_sha"
 assert_contains "$TEMP/metadata" "commit_count=$commit_count"
 mkdir -p "$TEMP/module/defaults/config/singbox" "$TEMP/module/defaults/inbound" "$TEMP/module/bin"
-printf 'id=netproxy\nversion=test\n' > "$TEMP/module/module.prop"
+cp "$ROOT/src/packaging/android/module.prop" "$TEMP/module/module.prop"
 # 小文件可能自动使用 Store；可压缩内容才能验证实际压缩方法。
 {
   count=0
@@ -291,6 +293,17 @@ fi
 cmp "$TEMP/before.zip" "$TEMP/output/module.zip"
 7z l -slt "$TEMP/before.zip" bin/netproxyd > "$TEMP/before.core"
 sh "$ROOT/.github/scripts/complete-module.sh" "$TEMP/output/module.zip" "$TEMP/module/NetProxy.apk" "$TEMP/module/bin/android-platform.dex" "$web" >> "$TEMP/package.log"
+lite="$TEMP/output/module_lite.zip"
+7z l -slt "$lite" | tr '\\' '/' > "$TEMP/lite.list"
+assert_not_contains "$TEMP/lite.list" '^Path = NetProxy\.apk$'
+assert_contains "$TEMP/lite.list" 'Path = bin/android-platform.dex'
+assert_contains "$TEMP/lite.list" 'Path = webroot/index.html'
+test "$(grep -c '^Path = module.prop$' "$TEMP/lite.list")" -eq 1
+7z x -so "$lite" module.prop > "$TEMP/lite.prop"
+grep -qx 'lite=true' "$TEMP/lite.prop"
+grep -qx 'name=NetProxy Lite' "$TEMP/lite.prop"
+grep -q '^updateJson=.*/update-lite\.json$' "$TEMP/lite.prop"
+7z x -so "$TEMP/output/module.zip" module.prop | cmp - "$TEMP/module/module.prop"
 7z l -slt "$TEMP/output/module.zip" | tr '\\' '/' > "$TEMP/module.list"
 assert_contains "$TEMP/module.list" 'Path = module.prop'
 [ "$(grep -c '^Path = module.prop$' "$TEMP/module.list")" -eq 1 ]
@@ -309,7 +322,7 @@ for file in index.html "$web_js" panel.wasm licenses/LICENSE licenses/NOTICE lic
   cmp "$web/$file" "$TEMP/extracted"
   cmp "$web/$file" "$TEMP/panel/$file"
 done
-[ "$(find "$TEMP/output" -type f | wc -l)" -eq 1 ]
+[ "$(find "$TEMP/output" -type f | wc -l)" -eq 2 ]
 7z l -slt "$TEMP/output/module.zip" bin/netproxyd > "$TEMP/core.list"
 grep -Eiq '^Method = xz$' "$TEMP/core.list" || {
   printf '%s\n' '模块核心未使用 XZ 压缩' >&2

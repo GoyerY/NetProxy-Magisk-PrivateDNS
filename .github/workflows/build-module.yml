@@ -29,11 +29,13 @@ permissions:
 
 jobs:
   linux:
+    needs: web
     uses: ./.github/workflows/build-linux.yml
     with:
       upload: true
 
   windows:
+    needs: web
     uses: ./.github/workflows/build-windows.yml
     with:
       installer: true
@@ -161,7 +163,7 @@ jobs:
           name: web-panel
           path: web-panel
 
-      - name: 完成唯一模块包
+      - name: 组装完整版与 Lite 模块
         run: |
           sh .github/scripts/complete-module.sh "$MODULE_NAME" \
             artifacts/packaging/android/NetProxy.apk artifacts/netproxyd/android-platform/build/dex/classes.dex \
@@ -171,7 +173,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: module-package
-          path: ${{ env.MODULE_NAME }}
+          path: NetProxy_*_android_arm64*.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 3

@@ -147,6 +147,60 @@ func testOriginAndOptionalBearer(t *testing.T, options host.Options) {
 	}
 }
 
+func TestLocalPanel(t *testing.T) {
+	s := resourceFixture(t)
+	s.options.InstallRoot = t.TempDir()
+	s.config.AllowOrigins = []string{"https://trusted.example"}
+	dir := paths.New(s.options.InstallRoot).WebRoot()
+	if err := os.MkdirAll(filepath.Join(dir, "assets"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"index.html", "app.js", "assets/app.wasm", "../outside"} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(file), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := func(path string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest("GET", path, nil)
+		req.RemoteAddr, req.Host = "127.0.0.1:1000", s.config.Listen
+		req.Header.Set("Origin", "http://"+req.Host)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, req)
+		if w.Code != status {
+			t.Fatalf("%s: %d, %s", path, w.Code, w.Body)
+		}
+		return w
+	}
+	if get("/", 200).Body.String() != "index.html" ||
+		get("/assets/app.wasm", 200).Header().Get("Content-Type") != "application/wasm" ||
+		!strings.HasPrefix(get("/app.js", 200).Header().Get("Content-Type"), "text/javascript") {
+		t.Fatal("本机面板入口或静态资源类型异常")
+	}
+	get("/api/v1/info", 401)
+	get("/api/v1/events", 401)
+	get("/?secret=x", 400)
+	for _, path := range []string{"/assets/", "/%2e%2e/outside", "/..%5coutside", "/index.html:stream", "/missing"} {
+		get(path, 404)
+	}
+	if err := os.Symlink(filepath.Join(s.options.InstallRoot, "outside"), filepath.Join(dir, "link")); err == nil {
+		get("/link", 404)
+	}
+
+	// 即使开放了局域网 API，携带有效凭据的远程请求也不能读取面板文件。
+	s.config.Listen = "0.0.0.0:9090"
+	addr := &net.TCPAddr{IP: net.ParseIP("192.168.1.2"), Port: 9090}
+	ctx := context.WithValue(t.Context(), http.LocalAddrContextKey, addr)
+	req := httptest.NewRequestWithContext(ctx, "GET", "/index.html", nil)
+	req.Host, req.RemoteAddr = addr.String(), "192.168.1.3:1234"
+	req.Header.Set("Authorization", "Bearer "+s.config.Secret)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("局域网请求面板: %d", w.Code)
+	}
+}
+
 func TestHTTPBoundaryRejectsUntrustedRequests(t *testing.T) {
 	server := resourceFixture(t)
 	server.config.AllowOrigins = []string{"https://trusted.example"}

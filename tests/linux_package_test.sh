@@ -15,11 +15,18 @@ grep -q 'mode=install-preserve' DEBIAN/postinst
 grep -q 'mode=install-upgrade' DEBIAN/postinst
 test -s usr/lib/systemd/system/netproxyd.service
 systemd-analyze verify --root="$tmp" --man=no --recursive-errors=no netproxyd.service
-test -s usr/share/applications/netproxy.desktop
-test -x opt/netproxy/bin/NetProxy
-test -f opt/netproxy/lib/NetProxy.png
-test -f opt/netproxy/lib/app/libskiko-linux-x64.so
-test -d opt/netproxy/lib/runtime
+if [[ $1 == *_lite.deb ]]; then
+  test ! -e usr/share/applications/netproxy.desktop
+  test ! -e opt/netproxy/bin
+  test ! -e opt/netproxy/lib
+  if grep -q 'libx11' DEBIAN/control; then exit 1; fi
+else
+  test -s usr/share/applications/netproxy.desktop
+  test -x opt/netproxy/bin/NetProxy
+  test -f opt/netproxy/lib/NetProxy.png
+  test -f opt/netproxy/lib/app/libskiko-linux-x64.so
+  test -d opt/netproxy/lib/runtime
+fi
 host=opt/netproxy/host
 test ! -f "$host/defaults/inbound/android.json"
 test ! -f "$host/defaults/inbound/windows.json"
@@ -59,6 +66,10 @@ for (let attempt = 0; attempt < 100; attempt++) {
 }
 assert.equal(ready?.status, 200, 'management API did not become ready')
 assert.equal((await get('info', {})).status, 401)
+const panel = await fetch('http://'+listen+'/')
+assert.equal(panel.status, 200)
+const script = (await panel.text()).match(/src="\.\/(netproxy\.[a-f0-9]+\.js)"/)[1]
+assert.equal((await fetch(new URL(script, panel.url))).status, 200)
 const {data} = await (await get('info')).json()
 assert.equal(data.platform,'linux')
 assert.deepEqual(data.capabilities, {inbound_backends:['ebpf','tun'],app_proxy:false,process_proxy:true,network_matching:true,auto_start:true,tun_auto_redirect:true,

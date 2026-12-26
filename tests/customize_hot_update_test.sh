@@ -54,7 +54,9 @@ write_module() {
   mkdir -p "$target/bin" "$target/data/singbox" "$target/config/singbox/rules/custom" \
     "$target/config/singbox/rules/remote" "$target/config/singbox/custom-state" \
     "$target/data/catalog/default" "$target/runtime" "$target/logs"
-  printf 'id=netproxy\nversion=%s\n' "$label" > "$target/module.prop"
+  mkdir -p "$target/webroot"
+  printf 'panel\n' > "$target/webroot/index.html"
+  printf 'id=netproxy\nname=NetProxy\nversion=%s\n' "$label" > "$target/module.prop"
   module_fixture "$label" > "$target/config/netproxy.json"
   cp "$ROOT/src/defaults/config/schema.json" "$target/config/"
   if [ "$label" = package ]; then
@@ -625,6 +627,18 @@ test_installer_entrypoints() (
   assert_install_output 校验通过，正在后台应用新版本
   [ "$(cat "$CALL_LOG")" = "$(printf 'install-stage-preserve\ncheck')" ]
   assert_value "$USER_HOME/data/catalog/subscription/provider.json" subscription-provider
+
+  # 只有显式标记的 Lite 包允许不带 APK，仍执行同一套数据校验。
+  reset_modules
+  mv "$FIXTURE/NetProxy.apk" "$WORKDIR/full.apk"
+  if run_foreground; then exit 1; fi
+  printf 'lite=true\n' >> "$FIXTURE/module.prop"
+  run_foreground
+  grep -Fq 'http://127.0.0.1:9090/' "$WORKDIR/install-output"
+  ! grep -q '管理器安装' "$WORKDIR/install-output"
+  assert_value "$USER_HOME/data/catalog/subscription/provider.json" subscription-provider
+  sed -i '/^lite=true$/d' "$FIXTURE/module.prop"
+  mv "$WORKDIR/full.apk" "$FIXTURE/NetProxy.apk"
 
   reset_modules
   BOOTMODE=true TEST_CONFIG_CHECK=1 TEST_PIDOF=0

@@ -96,11 +96,17 @@ fun main() {
     }
 }
 
+// 随宿主打开时沿用实际监听端口；在线面板与模块 WebView 仍使用默认连接。
+@JsFun("""() => location.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(location.hostname)
+    && ['/', '/index.html'].includes(location.pathname) ? location.origin : null""")
+private external fun localPanelOrigin(): String?
+
 private class BrowserHostEnvironment : HostEnvironment {
     var transport by mutableStateOf(BrowserModuleTransport())
         private set
     var connection = ApiConnection.Default.let { default ->
-        runCatching { default.copy(address = readPreference("api-address") ?: default.address).validate() }.getOrDefault(default)
+        val address = readPreference("api-address") ?: localPanelOrigin() ?: default.address
+        runCatching { default.copy(address = address).validate() }.getOrDefault(default)
     }
         private set
 

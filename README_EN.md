@@ -37,9 +37,9 @@ NetProxy is a cross-platform transparent proxy powered by sing-box. Use the nati
 
 ## Install
 
-Choose one package from [GitHub Releases](https://github.com/NetProxy-Project/NetProxy/releases/latest). It includes the manager, the background service, and sing-box.
+Choose a package from [GitHub Releases](https://github.com/NetProxy-Project/NetProxy/releases/latest). **Full** includes the native manager. **Lite** (`_lite` before the file extension) omits it. Both include the same background service, sing-box and a local Web panel at `http://127.0.0.1:9090/`.
 
-| Platform | Filename suffix | Installation |
+| Platform | Full package suffix | Installation |
 | --- | --- | --- |
 | [Android](https://www.netproxy.store/guide/installation#android) | `_android_arm64.zip` | Install the module with Magisk, KernelSU, or APatch |
 | [Windows](https://www.netproxy.store/guide/installation#windows) | `_windows_x64.msi` | Run the installer and approve elevation |
