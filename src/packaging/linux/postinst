@@ -6,9 +6,11 @@
 set -eu
 [ "$1" = configure ] || exit 0
 if ! getent passwd netproxy >/dev/null; then
-  adduser --system --group --no-create-home --home /var/lib/netproxy netproxy
+  adduser --quiet --system --group --no-create-home --home /var/lib/netproxy netproxy
 fi
-if ! /opt/netproxy/host/bin/netproxyd install-preserve; then
+mode=install-preserve
+if [ -n "${2:-}" ]; then mode=install-upgrade; fi
+if ! /opt/netproxy/host/bin/netproxyd "$mode"; then
   echo "NetProxy 数据处理失败，安装未完成" >&2
   exit 1
 fi
@@ -17,7 +19,6 @@ if [ -z "${2:-}" ]; then
 fi
 if [ -d /run/systemd/system ]; then
   systemctl daemon-reload
-  if systemctl is-enabled --quiet netproxyd.service; then
-    deb-systemd-invoke start netproxyd.service
-  fi
+  # helper 已检查服务是否启用及系统启动策略。
+  deb-systemd-invoke start netproxyd.service
 fi

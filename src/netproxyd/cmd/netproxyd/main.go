@@ -16,6 +16,7 @@ import (
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/paths"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/platform"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/processlock"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/service"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/worker"
 )
 
@@ -34,17 +35,16 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 1 {
 		switch args[0] {
 		case "install-preserve":
-			return installHome(layout, platform.OS(target), installPreserve)
-		case "install-nodes":
-			return installHome(layout, platform.OS(target), installNodes)
-		case "install-fresh":
-			return installHome(layout, platform.OS(target), installFresh)
+			return checkExistingHome(layout)
+		case "install-upgrade":
+			if err := checkExistingHome(layout); err != nil {
+				return err
+			}
+			return stageUpgradeStart(layout)
 		case "install-stage-preserve":
-			return stageInstallHome(layout, platform.OS(target), installPreserve)
-		case "install-stage-nodes":
-			return stageInstallHome(layout, platform.OS(target), installNodes)
+			return checkInstallHome(layout.Home)
 		case "install-stage-fresh":
-			return stageInstallHome(layout, platform.OS(target), installFresh)
+			return stageInstallHome(layout)
 		case "install-commit-stage":
 			return commitInstallStage(layout)
 		}
@@ -82,14 +82,11 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	if len(args) != 0 {
-		return errors.New("usage: netproxyd [stop|check|install-preserve|install-nodes|install-fresh|install-stage-preserve|install-stage-nodes|install-stage-fresh|install-commit-stage]")
+		return errors.New("usage: netproxyd [stop|check|install-preserve|install-upgrade|install-stage-preserve|install-stage-fresh|install-commit-stage]")
 	}
 	reason := os.Getenv("NETPROXY_START")
-	if m.Platform.Desktop() {
-		reason = "boot"
-	}
 	os.Unsetenv("NETPROXY_START")
-	if reason == "action" {
+	if !m.Platform.Desktop() && reason == "action" {
 		fmt.Println("启动模块与核心")
 		if err := runModuleAction(ctx, m, opts); err != nil {
 			return errors.New(logfile.RedactMessage(err.Error()))
@@ -110,6 +107,9 @@ func run(ctx context.Context, args []string) error {
 		}
 		if err := initializeHome(layout, m.Platform); err != nil {
 			return err
+		}
+		if m.Platform.Desktop() {
+			reason = consumeUpgradeStart(layout, systemUptime())
 		}
 		if err := host.InitializeHost(ctx, m, reason); err != nil {
 			report("service", "service.initialize", err)
@@ -135,8 +135,11 @@ func run(ctx context.Context, args []string) error {
 			defer func() {
 				shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 				defer cancel()
+				running := service.ProcessRunning(m.SingBoxPath)
 				if _, err := host.ManageService(shutdown, m, "stop"); err != nil {
 					report("service", "service.shutdown", err)
+				} else if err := saveShutdownState(layout, running); err != nil {
+					report("service", "service.shutdown_state", err)
 				}
 			}()
 		} else {

@@ -34,10 +34,16 @@ sealed interface Route : NavKey {
     data class PolicyGroupEdit(val tag: String? = null) : Route
 
     @Serializable
+    data object AdvancedSettings : Route
+
+    @Serializable
     data object InboundSettings : Route
 
     @Serializable
     data object NetworkMatching : Route
+
+    @Serializable
+    data object Tailscale : Route
 
     @Serializable
     data object RoutingRules : Route

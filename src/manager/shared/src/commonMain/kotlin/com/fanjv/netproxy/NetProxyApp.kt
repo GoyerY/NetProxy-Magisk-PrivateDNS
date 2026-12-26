@@ -69,7 +69,9 @@ import com.fanjv.netproxy.feature.proxy.presentation.PolicyGroupEditorScreen
 import com.fanjv.netproxy.feature.proxy.presentation.PolicyScreen
 import com.fanjv.netproxy.feature.proxy.presentation.PolicyViewModel
 import com.fanjv.netproxy.feature.routing.presentation.RoutingRulesScreen
+import com.fanjv.netproxy.feature.settings.presentation.AdvancedSettingsScreen
 import com.fanjv.netproxy.feature.settings.presentation.NetworkMatchingScreen
+import com.fanjv.netproxy.feature.settings.presentation.TailscaleScreen
 import com.fanjv.netproxy.feature.settings.presentation.SettingsScreen
 import com.fanjv.netproxy.feature.settings.presentation.ModuleSettingsScreen
 import com.fanjv.netproxy.feature.theme.presentation.ThemeControls
@@ -208,6 +210,11 @@ fun NetProxyApp(
                                     }
                                 }
                             }
+                            entry<Route.AdvancedSettings> {
+                                ManagerPageFrame {
+                                    ManagerReadablePane { AdvancedSettingsScreen(back) }
+                                }
+                            }
                             entry<Route.KernelSettings> {
                                 HostPage(Res.string.kernel_settings, Res.string.singbox_documents_load_failed, back) {
                                     SingBoxKernelSettingsScreen(viewModel = viewModel(key = "kernel-$capabilities") { models.kernel(capabilities) }, onBack = back)
@@ -240,6 +247,11 @@ fun NetProxyApp(
                             entry<Route.NetworkMatching> {
                                 HostPage(Res.string.network_matching, Res.string.network_read_failed, back) {
                                     NetworkMatchingScreen(viewModel = viewModel { models.settings() }, onBack = back)
+                                }
+                            }
+                            entry<Route.Tailscale> {
+                                HostPage(Res.string.tailnet_title, Res.string.tailnet_unavailable, back) {
+                                    TailscaleScreen(viewModel { models.tailscale() }, back)
                                 }
                             }
                             entry<Route.InboundSettings> {

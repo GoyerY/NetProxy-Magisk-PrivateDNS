@@ -13,7 +13,7 @@ Android action.sh → bin/netproxyd → 启动宿主及核心，或仅切换核�
 
 `netproxyd` 是唯一长期 Go 宿主，负责订阅调度、网络事件、厂商联网修复、统计与 HTTP。停止代理核心不关闭宿主；代理配置错误不应阻断修复入口。
 
-- 日常入口为无参数运行、`stop` 关闭宿主和核心、`check` 离线校验；`install-preserve`、`install-nodes`、`install-fresh` 仅供平台安装器调用，统一处理桌面用户数据，不能作为管理器业务接口。
+- 日常入口为无参数运行、`stop` 关闭宿主和核心、`check` 离线校验；`install-*` 仅供平台安装器调用，不能作为管理器业务接口。
 - 安装器热更新用 `NETPROXY_START=resume` 恢复原运行意图，未运行时保持空闲。`service.sh` 使用 `boot`，仅开机读取 auto_start。
 - Root 管理器的 `action.sh` 使用内部启动模式 `action`。宿主未运行时先以空闲模式启动宿主，再请求启动核心（不受开机自启选项影响）；宿主运行时根据实际核心进程通过现有本机 API 启停核心，不关闭宿主。
 - 模块、配置、Catalog、运行时、日志、二进制与 `/dev/netproxy` 状态路径统一由 `internal/paths.Layout` 推导。生产代码不得自行拼接这些布局；测试和用户指定的导入、导出、临时路径仍可显式注入。
@@ -21,7 +21,7 @@ Android action.sh → bin/netproxyd → 启动宿主及核心，或仅切换核�
 ## 文件布局
 
 - `src/manager` 负责交互，`src/netproxyd` 负责业务和进程；`src/defaults` 只存默认配置、分组和规则；`src/packaging` 提供各平台的安装入口。模块是 Android 的分发形式。
-- `InstallRoot` 由宿主程序的 `bin/` 上级目录确定。Android 为 `/data/adb/modules/netproxy`，Windows 为安装目录下的 `app/resources/host`，Linux 为 `/opt/netproxy/host`。程序与 `defaults/` 一同更新。
+- `InstallRoot` 由宿主程序的 `bin/` 上级目录确定。Android 为 `/data/adb/modules/netproxy`，Windows 为安装目录下的 `app/resources/host/<构建号>`，Linux 为 `/opt/netproxy/host`。Windows 按构建号隔离后台程序，避免 MSI 停服前检查正在使用的旧文件，旧目录随旧包卸载。
 - `Home` 仅存用户数据：Android 为 `/data/adb/netproxy`，Windows 为 `%ProgramData%\NetProxy`，Linux 为 `/var/lib/netproxy`。首次初始化才创建默认分组，空 Catalog 也视为已初始化。程序目录中没有可编辑配置。
 - `StateRoot` 在 Android 为 `/dev/netproxy`，Windows 为 `Home/runtime/state`，Linux 为 `/run/netproxy`。测试应注入临时路径，不能清理运行实例的锁。
 - sing-box 以 `Home/config/singbox` 为工作目录，相对路径 `../../data/singbox/cache.db` 用于内核状态。打包的 `./rules/remote/` 仅在运行配置生成时映射到存在的安装资源，用户自定义路径继续按原生语义解析。
@@ -226,10 +226,11 @@ Go 生命周期控制器只将 `runtime/config.json` 传给核心。该只读文
 
 ## 安装与热更新
 
+- 保留现有数据时三端均检查配置版本、宿主配置、主配置、入站和资源目录。桌面宿主正常停服后在 `runtime/last-stop` 记录核心状态。仅 MSI、DEB、RPM 确认覆盖升级时由 `install-upgrade` 在数据目录创建 `.upgrade-start`。新宿主持锁后消费一次，仅恢复本次开机且 15 分钟内明确运行的核心，缺失或无效记录保持停止。普通开机按 `auto_start` 处理。
 - V9 内核字段升级为已有的 `route` 对象补齐缺失的 `find_process: true`，保留显式的 `false`；同时转换 `route.rules[].match_only` → `route_only` 和 `ebpf.shared.default_interface` → `allow_default_upstream_interface`。预检使用临时副本，宿主恢复事务后持锁逐文件原子写入；无变化不写，新旧字段共存时拒绝覆盖。
 - `customize.sh` 在已开机安装时不得提前覆盖 live 模块目录；必须等待管理器写入 `update` 标记后再由脱离安装器 cgroup 的 Shell 完成目录切换。任何校验或切换失败都保留 `modules_update`，交回管理器下次开机处理。保留现有独立数据时不复制用户目录，停服后用新程序复验原配置。
 - Google 联网兼容由 Android 宿主负责，开机完成一分钟后或成功热激活后检查，不依赖代理自启或管理器。红魔等只按完整规格删除 `zte_fw_gms` 精确 UID 规则。ColorOS 16 和 17 每分钟只读探测已识别的厂商 BPF 绑定表，原宿主跨 KernelSU 软重启存活时也能发现策略回写；每小时刷新目标，命中后重新核验 UID 归属、前台用户和自动限制标记。缓存不能授权删除。仅处理主用户和确认属于主用户的 999 分身，允许 GSF 与目标应用共享 UID，不处理其他共享 UID、手动策略或 DNS。
-- 模块包必须包含 `NetProxy.apk`，由独立 Android 任务通过共享 Action 从当前源码构建，并使用 GitHub Secrets 中的固定密钥签名；不得提交签名材料或手工维护该生成物。安装器自动执行 `pm install -r`，APK 安装失败不卸载应用或清除数据，也不阻塞模块安装。
+- 模块包必须包含 `NetProxy.apk`，由独立 Android 任务通过共享 Action 从当前源码构建，并使用 GitHub Secrets 中的固定密钥签名；不得提交签名材料或手工维护该生成物。安装器校验配置后执行 `pm install -r`，APK 安装失败不卸载应用或清除数据，也不阻塞模块安装。
 
 V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程序目录内存在配置或数据时拒绝覆盖。普通更新保留 Home，安装器不提供破坏性重置选项。管理页单项重置复用带 revision 的配置写入事务；禁止重置管理 API 和 Catalog。候选数据位于暂存程序的私有 `.home`，新宿主首次启动时持锁移入 Home，重置前的独立目录保留为备份。
 
@@ -329,6 +330,7 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 
 ### 路由与 DNS
 
+- Tailscale 仅在主配置中成套管理端点、DNS 和 `preferred_by` 规则，不接管用户自定义端点。登录状态保存在 `data/singbox/tailscale`，会话和设备信息来自内核 Service API。认证密钥仅在重载事务中临时写入运行配置，不写入主配置或快照，不通过管理接口回读。eBPF 仅在运行时为本机组网目标补充绕过例外，不写回入站配置或更改共享网络策略。
 - 路由表单只读写 singbox/config.json：单条件规则写入 route.rules，可选同步纯域名条件到 dns.rules。两个数组共享一次 revision 检查和配置事务。列表分组不改变执行顺序，打开编辑弹窗时核对 revision；冲突后不复用旧位置或自动重试。
 - 默认插入位置在全局模式和 DNS 接管之后、内置站点分流之前。无法推断时由用户选择路由插入位置。保留多条件、logical、invert 和其他原生字段，不维护规则数据库。
 - 默认 DNS 在查询前按域名选服务器，不做响应预查询。与 Route 共享域名优先级；IP、应用、端口和含 IP 的混合规则集只进入 Route，不能用 ENABLE_DEPRECATED_* 绕过核心检查。
@@ -336,7 +338,7 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 ## Windows 宿主
 
 - MSI 通过 SCM 注册自动启动的 NetProxy 服务，以 LocalSystem 运行。私有数据目录由系统账户创建，无需向管理器授予读取权限。服务更新、移除与停止交给 SCM，GUI 不提权。
-- Windows 与 Linux 共用桌面入口，关闭即退出管理器，窗口关闭不停止后台。管理 API 与 Android 共用配置和访问策略。宿主启动读取 `auto_start` 决定是否启动内核。
+- Windows 与 Linux 共用桌面入口，关闭即退出管理器，窗口关闭不停止后台。管理 API 与 Android 共用配置和访问策略。除覆盖升级交接外，宿主启动读取 `auto_start` 决定是否启动内核。
 - 进程身份和事件状态来自受管子进程而非系统扫描；宿主正常退出时先请求核心停止，异常退出由 Job Object 托底。
 
 ## Linux 宿主

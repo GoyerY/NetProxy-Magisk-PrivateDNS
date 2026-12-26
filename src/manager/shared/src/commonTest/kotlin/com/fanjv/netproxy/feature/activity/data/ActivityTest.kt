@@ -1,7 +1,7 @@
 package com.fanjv.netproxy.feature.activity.data
 
 import androidx.compose.ui.unit.Density
-import com.fanjv.netproxy.feature.activity.presentation.CenterActivityNotice
+import com.fanjv.netproxy.core.ui.component.CenterListNotice
 import com.fanjv.netproxy.feature.activity.presentation.RequestSort
 import com.fanjv.netproxy.feature.activity.presentation.RequestStatus
 import kotlinx.serialization.json.Json
@@ -41,8 +41,8 @@ class ActivityTest {
     }
 
     @Test
-    fun noticeCentersBelowSearchOrRankingTabsAndNeverOverlapsContent() {
-        fun positions(height: Int, vararg sizes: Int) = with(CenterActivityNotice) {
+    fun noticeCentersBelowContentAndNeverOverlapsIt() {
+        fun positions(height: Int, vararg sizes: Int) = with(CenterListNotice) {
             IntArray(sizes.size).also { Density(1f).arrange(height, sizes, it) }.toList()
         }
         assertEquals(listOf(0, 292), positions(620, 56, 92))
@@ -50,6 +50,30 @@ class ActivityTest {
         assertEquals(listOf(0, 296, 440), positions(620, 296, 56, 92))
         assertEquals(listOf(0, 80, 376, 480), positions(620, 80, 296, 56, 92))
         assertEquals(listOf(0, 296, 352), positions(320, 296, 56, 92))
+        assertEquals(listOf(0, 36, 92, 164, 412), positions(632, 36, 56, 72, 60, 32))
+        assertEquals(listOf(0, 36, 92, 164, 224), positions(240, 36, 56, 72, 60, 32))
+    }
+
+    @Test
+    fun usageDetailsKeepThePeriodAndUseServerTotalsRatherThanRankings() {
+        val report = Usage(
+            enabled = true, online = false, start = "2026-01-05", end = "2026-01-11", earlier = true,
+            total = Traffic(140, 360), direct = Traffic(20, 70), bars = emptyList(),
+            apps = listOf(Traffic(5, 30, "")), domains = listOf(Traffic(12, 24, "example.org")),
+            nodes = listOf(Traffic(140, 360, "A + B")),
+        )
+        assertEquals(410L, report.proxyBytes)
+        assertEquals("2026-01-05 ~ 2026-01-11", report.range)
+        assertEquals(report.start, report.copy(end = report.start).range)
+        val week = UsageQuery(period = 1, offset = 2)
+        val names = listOf("", "example.org", "A + B")
+        for (dimension in Dimension.entries) {
+            val name = report.ranking(dimension).single().name
+            assertEquals(names[dimension.ordinal], name)
+            val detail = week.copy(filter = dimension to name)
+            assertEquals(week.parameters() + mapOf("dimension" to dimension.key, "value" to name), detail.parameters())
+            assertEquals(week, detail.copy(filter = null))
+        }
     }
 
     @Test

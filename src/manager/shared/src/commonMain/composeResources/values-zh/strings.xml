@@ -283,10 +283,12 @@
 
     <!-- Settings: Main -->
     <string name="settings_section_proxy">代理配置</string>
+    <string name="settings_advanced">高级配置</string>
+    <string name="settings_advanced_summary">入站设置、Tailscale 与内核配置</string>
     <string name="settings_section_general">通用设置</string>
     <string name="settings_section_support">帮助与关于</string>
     <string name="inbound_settings">入站设置</string>
-    <string name="inbound_settings_summary">配置透明代理接管与分应用策略</string>
+    <string name="inbound_settings_summary">配置流量接管与应用代理</string>
     <string name="network_matching">网络匹配</string>
     <string name="network_matching_summary">按 Wi-Fi 名称匹配代理策略</string>
     <string name="auto_start">开机自启</string>
@@ -670,7 +672,7 @@
     <string name="inbound_apply_backend">应用已选后端</string>
     <string name="inbound_restart_required">保存的后端与运行实例不同。请在入站设置中应用或重启服务，重新加载不能切换后端。</string>
     <string name="routing_rules">代理规则</string>
-    <string name="routing_rules_summary">按匹配条件设置路由目标与 DNS 处理</string>
+    <string name="routing_rules_summary">设置路由目标与 DNS 处理</string>
     <string name="routing_proxy">代理</string>
     <string name="routing_direct">直连</string>
     <string name="routing_block">拦截</string>
@@ -805,6 +807,39 @@
     <string name="activity_speed">按速率</string>
     <string name="activity_traffic">按流量</string>
     <string name="activity_close_all">断开全部连接</string>
+    <string name="tailnet_title">Tailscale</string>
+    <string name="tailnet_summary">组网，访问其他设备和子网</string>
+    <string name="tailnet_enable">启用 Tailscale</string>
+    <string name="tailnet_hostname">设备名称</string>
+    <string name="tailnet_default_name">使用系统默认名称</string>
+    <string name="tailnet_hostname_hint">使用 1 至 63 个英文字母、数字或连字符，首尾不能是连字符。留空恢复默认。</string>
+    <string name="tailnet_routes">接收子网路由</string>
+    <string name="tailnet_routes_hint">通过其他设备访问已获批准的子网</string>
+    <string name="tailnet_custom">已使用自定义组网配置，请在完整配置中管理</string>
+    <string name="tailnet_start">启动服务</string>
+    <string name="tailnet_loading">正在获取组网状态…</string>
+    <string name="tailnet_sign_in">登录</string>
+    <string name="tailnet_paused">组网已暂停</string>
+    <string name="tailnet_login">浏览器登录</string>
+    <string name="tailnet_key_login">认证密钥登录</string>
+    <string name="tailnet_key_hint">建议使用一次性密钥。密钥将通过管理 API 发送到所连设备，登录会重载服务。请仅在可信网络中使用。</string>
+    <string name="tailnet_key_failed">密钥未能完成登录，请检查密钥或改用浏览器。</string>
+    <string name="tailnet_auth">在浏览器中授权此设备，完成后返回</string>
+    <string name="tailnet_approval">等待网络管理员批准此设备</string>
+    <string name="tailnet_lock">请使用受信任的设备完成 Tailnet Lock 签名</string>
+    <string name="tailnet_logout">退出登录</string>
+    <string name="tailnet_logout_hint">此设备将断开组网连接，下次使用时需重新登录。</string>
+    <string name="tailnet_unavailable">暂时无法读取组网状态</string>
+    <string name="tailnet_self">本机</string>
+    <string name="tailnet_devices">设备</string>
+    <string name="tailnet_empty">暂无可见设备</string>
+    <string name="tailnet_online">在线</string>
+    <string name="tailnet_offline">离线</string>
+    <string name="tailnet_device_details">设备详情</string>
+
+    <string name="tailnet_browser_error">无法打开浏览器，请检查默认浏览器</string>
+    <string name="tailnet_prepare">获取登录链接</string>
+
     <string name="activity_status">状态</string>
     <string name="activity_active">活动</string>
     <string name="activity_closed">已关闭</string>
@@ -835,7 +870,11 @@
     <string name="activity_month">月</string>
     <string name="activity_enable">开启统计</string>
     <string name="activity_disable">关闭统计</string>
-    <string name="activity_clear_filter">点击取消筛选</string>
+    <string name="activity_app_details">应用详情</string>
+    <string name="activity_domain_details">域名详情</string>
+    <string name="activity_node_details">节点详情</string>
+    <string name="activity_show_all">查看全部（%1$d）</string>
+    <string name="activity_collapse">收起</string>
     <string name="activity_no_usage">此时段暂无流量记录</string>
     <string name="activity_clear_warning">将删除此设备上的全部流量统计记录，不影响记录开关和当前连接。</string>
     <string name="activity_earlier">上一时段</string>
