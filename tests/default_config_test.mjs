@@ -22,10 +22,11 @@ test('模块设置只有 netproxy.json 默认文件，字段使用 JSON 原生�
   })
 })
 
-test('默认配置只提供 Proxy 和 Auto 策略组，并保留模式与 DNS 语义', () => {
+test('默认配置只提供 Proxy 和 Auto 策略组，DNS 仅解析 IPv4', () => {
   const expected = structuredClone(upstream)
   expected.$schema = `https://raw.githubusercontent.com/${singBox.repo}/${singBox.currentVersion}/docs/schema.json`
   expected.route.default_http_client = 's-download'
+  expected.dns.strategy = 'ipv4_only'
   expected.log = { level: 'warn', timestamp: true }
   delete expected.experimental.clash_api.default_mode
   assert.equal(config.route.find_process, true)

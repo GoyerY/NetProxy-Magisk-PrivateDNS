@@ -210,8 +210,8 @@ fun NetProxyApp(
                                 }
                             }
                             entry<Route.AdvancedSettings> {
-                                ManagerPageFrame {
-                                    ManagerReadablePane { AdvancedSettingsScreen(back) }
+                                HostPage(Res.string.settings_advanced, Res.string.singbox_documents_load_failed, back) {
+                                    AdvancedSettingsScreen(viewModel { models.settings() }, back)
                                 }
                             }
                             entry<Route.KernelSettings> {

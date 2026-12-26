@@ -284,7 +284,18 @@
     <!-- Settings: Main -->
     <string name="settings_section_proxy">代理配置</string>
     <string name="settings_advanced">高级配置</string>
-    <string name="settings_advanced_summary">入站设置、Tailscale 与内核配置</string>
+    <string name="settings_advanced_summary">Tailscale、DNS 解析策略与内核配置</string>
+    <string name="settings_section_tailnet">组网</string>
+    <string name="settings_section_protocol">网络协议</string>
+    <string name="settings_section_kernel">内核</string>
+    <string name="dns_strategy">DNS 解析策略</string>
+    <string name="dns_strategy_hint">仅影响域名解析</string>
+    <string name="dns_strategy_retry">读取失败，点按重试</string>
+    <string name="dns_ipv4_only">仅 IPv4</string>
+    <string name="dns_prefer_ipv4">IPv4 优先</string>
+    <string name="dns_prefer_ipv6">IPv6 优先</string>
+    <string name="dns_ipv6_only">仅 IPv6</string>
+    <string name="dns_core_default">内核默认</string>
     <string name="settings_section_general">通用设置</string>
     <string name="settings_section_support">帮助与关于</string>
     <string name="inbound_settings">入站设置</string>
@@ -808,7 +819,7 @@
     <string name="activity_traffic">按流量</string>
     <string name="activity_close_all">断开全部连接</string>
     <string name="tailnet_title">Tailscale</string>
-    <string name="tailnet_summary">组网，访问其他设备和子网</string>
+    <string name="tailnet_summary">访问其他设备和子网</string>
     <string name="tailnet_enable">启用 Tailscale</string>
     <string name="tailnet_hostname">设备名称</string>
     <string name="tailnet_default_name">使用系统默认名称</string>

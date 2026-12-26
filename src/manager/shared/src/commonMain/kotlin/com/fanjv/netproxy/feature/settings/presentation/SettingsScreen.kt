@@ -13,17 +13,22 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fanjv.netproxy.core.ui.component.*
 import com.fanjv.netproxy.core.ui.component.AppTopAppBar as TopAppBar
+import com.fanjv.netproxy.feature.settings.model.DnsStrategy
 import com.fanjv.netproxy.navigation.LocalNavigator
 import com.fanjv.netproxy.navigation.Route
 import com.fanjv.netproxy.shared.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -38,16 +43,18 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
 fun SettingsScreen(bottomPadding: Dp = 0.dp) {
-    val networkMatching = LocalHostAvailability.current?.capabilities?.networkMatching == true
+    val capabilities = LocalHostAvailability.current?.capabilities
     SettingsList(stringResource(Res.string.settings), bottomBar = bottomPadding) {
         groupedCardSection(
             keyPrefix = "settings_entries",
             title = { stringResource(Res.string.settings_section_proxy) },
             titleTopPadding = firstSectionTitleTopPadding,
             items = listOfNotNull(
+                settingsItem("inbound", Route.InboundSettings, MiuixIcons.Symbol.Router,
+                    Res.string.inbound_settings, if (capabilities?.tunOnly == true) Res.string.tun_settings else Res.string.inbound_settings_summary),
                 settingsItem("routing", Route.RoutingRules, MiuixIcons.Symbol.MindMap,
                     Res.string.routing_rules, Res.string.routing_rules_summary),
-                if (networkMatching) settingsItem("network", Route.NetworkMatching, MiuixIcons.Symbol.Wlan,
+                if (capabilities?.networkMatching == true) settingsItem("network", Route.NetworkMatching, MiuixIcons.Symbol.Wlan,
                     Res.string.network_matching, Res.string.network_matching_summary) else null,
                 settingsItem("advanced", Route.AdvancedSettings, MiuixIcons.Symbol.Tune,
                     Res.string.settings_advanced, Res.string.settings_advanced_summary),
@@ -72,18 +79,55 @@ fun SettingsScreen(bottomPadding: Dp = 0.dp) {
 }
 
 @Composable
-internal fun AdvancedSettingsScreen(back: () -> Unit) {
-    val tunOnly = LocalHostAvailability.current?.capabilities?.tunOnly == true
+internal fun AdvancedSettingsScreen(viewModel: SettingsViewModel, back: () -> Unit) {
+    LaunchedEffect(viewModel) { viewModel.loadDns() }
     SettingsList(stringResource(Res.string.settings_advanced), back) {
-        groupedCardItems("advanced", listOf(
-            settingsItem("inbound", Route.InboundSettings, MiuixIcons.Symbol.Router,
-                Res.string.inbound_settings, if (tunOnly) Res.string.tun_settings else Res.string.inbound_settings_summary),
+        groupedCardSection("tailnet", { stringResource(Res.string.settings_section_tailnet) }, listOf(
             settingsItem("tailscale", Route.Tailscale, MiuixIcons.Symbol.MoreConnections,
                 Res.string.tailnet_title, Res.string.tailnet_summary),
+        ), titleTopPadding = firstSectionTitleTopPadding)
+        groupedCardSection("protocol", { stringResource(Res.string.settings_section_protocol) }, listOf(
+            CardItem("dns") { DnsStrategyPreference(viewModel) },
+        ))
+        groupedCardSection("kernel", { stringResource(Res.string.settings_section_kernel) }, listOf(
             settingsItem("kernel", Route.KernelSettings, MiuixIcons.Symbol.Processor,
                 Res.string.kernel_settings, Res.string.kernel_settings_summary),
-        ), outerTopPadding = 12.dp)
+        ))
     }
+}
+
+@Composable
+private fun DnsStrategyPreference(viewModel: SettingsViewModel) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val title = stringResource(Res.string.dns_strategy)
+    val icon = @Composable { SettingsIcon(MiuixIcons.Symbol.GlobalVpn) }
+    if (state.error.isNotEmpty()) {
+        BasicComponent(title = title, startAction = icon, summary = stringResource(Res.string.dns_strategy_retry),
+            onClick = viewModel::loadDns)
+        return
+    }
+    val strategy = state.dnsStrategy
+    AppDropdown(
+        title = title, startAction = icon, summary = stringResource(Res.string.dns_strategy_hint),
+        items = if (strategy == null) listOf("…") else DnsStrategy.entries.map {
+            stringResource(when (it) {
+                DnsStrategy.IPv4Only -> Res.string.dns_ipv4_only
+                DnsStrategy.PreferIPv4 -> Res.string.dns_prefer_ipv4
+                DnsStrategy.PreferIPv6 -> Res.string.dns_prefer_ipv6
+                DnsStrategy.IPv6Only -> Res.string.dns_ipv6_only
+                DnsStrategy.Default -> Res.string.dns_core_default
+            })
+        },
+        selectedIndex = strategy?.ordinal ?: 0,
+        enabled = strategy != null && !state.isLoading && !state.isSavingDns,
+        onSelectedIndexChange = { viewModel.setDnsStrategy(DnsStrategy.entries[it]) },
+    )
+}
+
+@Composable
+private fun SettingsIcon(icon: VariableSymbol) {
+    Icon(icon.toImageVector(), contentDescription = null,
+        modifier = Modifier.padding(end = 6.dp), tint = colorScheme.onBackground)
 }
 
 private fun settingsItem(
@@ -97,10 +141,7 @@ private fun settingsItem(
     ArrowPreference(
         title = stringResource(title),
         summary = summary?.let { stringResource(it) },
-        startAction = {
-            Icon(icon.toImageVector(), contentDescription = null,
-                modifier = Modifier.padding(end = 6.dp), tint = colorScheme.onBackground)
-        },
+        startAction = { SettingsIcon(icon) },
         onClick = { navigator.push(route) },
     )
 }

@@ -89,9 +89,10 @@ fun AppDropdown(
     title: String, items: List<String>, selectedIndex: Int,
     modifier: Modifier = Modifier, enabled: Boolean = true, startAction: (@Composable () -> Unit)? = null,
     insideMargin: PaddingValues = BasicComponentDefaults.InsideMargin,
-    titleColor: BasicComponentColors = BasicComponentDefaults.titleColor(), onSelectedIndexChange: (Int) -> Unit,
+    titleColor: BasicComponentColors = BasicComponentDefaults.titleColor(), summary: String? = null,
+    onSelectedIndexChange: (Int) -> Unit,
 ) {
-    GlassDropdownPreference(title = title, titleColor = titleColor, items = items, selectedIndex = selectedIndex,
+    GlassDropdownPreference(title = title, titleColor = titleColor, summary = summary, items = items, selectedIndex = selectedIndex,
         enabled = enabled, modifier = modifier, startAction = startAction, insideMargin = insideMargin,
         backdrop = glassBackdrop(LocalManagerBackdrop.current), onSelectedIndexChange = onSelectedIndexChange)
 }

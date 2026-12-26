@@ -5,6 +5,10 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
+enum class DnsStrategy(val value: String) {
+    IPv4Only("ipv4_only"), PreferIPv4("prefer_ipv4"), PreferIPv6("prefer_ipv6"), IPv6Only("ipv6_only"), Default("")
+}
+
 @Immutable
 @Serializable
 data class WifiPolicySettings(
