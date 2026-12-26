@@ -22,21 +22,21 @@ case "$1" in
       unavailable) echo 'gh: Server Error (HTTP 500)' >&2; exit 1 ;;
       immutable) echo '不是可更新的 nightly 预发布' >&2; exit 1 ;;
     esac
-    printf '%s\n' NetProxy_v8.9.0_1192.zip NetProxy_v9.0.0_1193_android_arm64.zip NetProxy_v9.0.0-alpha.1_1192_windows_x64.msi NetProxy_v9.0.0-alpha.5_1192_linux_amd64.deb NetProxy_v9.0.0-alpha.5_1192_linux_amd64.rpm other.rpm other.zip other.msi other.deb
-    if [ "$SCENARIO" = same_commit ]; then printf '%s\n' NetProxy_v8.9.0_1195_android_arm64.zip NetProxy_v8.9.0_1195_windows_x64.msi NetProxy_v8.9.0_1195_linux_amd64.deb NetProxy_v8.9.0_1195_linux_amd64.rpm; fi
+    printf '%s\n' NetProxy_v8.9.0_1192.zip NetProxy_v9.0.0_1193_android_arm64.zip NetProxy_v9.0.0-alpha.1_1192_windows_x64.msi NetProxy_v9.0.0-alpha.5_1192_linux_amd64.deb NetProxy_v9.0.0-alpha.5_1192_linux_amd64.rpm NetProxy_v9.0.0_1193_android_arm64_lite.zip other.rpm other.zip other.msi other.deb
+    if [ "$SCENARIO" = same_commit ]; then printf '%s\n' NetProxy_v8.9.0_1195_android_arm64.zip NetProxy_v8.9.0_1195_windows_x64.msi NetProxy_v8.9.0_1195_linux_amd64.deb NetProxy_v8.9.0_1195_linux_amd64.rpm NetProxy_v8.9.0_1195_android_arm64_lite.zip; fi
     ;;
   release)
     if [ "$2" = upload ] && [ "$4" = update.json ]; then
       echo manifest >> "$CALLS"
-      test "$5" = --clobber && test "$SCENARIO" != manifest_failed
+      test "$5" = update-lite.json && test "$6" = --clobber && test "$SCENARIO" != manifest_failed
       exit $?
     fi
     printf '%s\n' "$2:$3" >> "$CALLS"
     case "$2" in
-      upload) test "$4" = NetProxy_v8.9.0_1195_android_arm64.zip && test "$5" = NetProxy_v8.9.0_1195_windows_x64.msi && test "$6" = NetProxy_v8.9.0_1195_linux_amd64.deb && test "$7" = NetProxy_v8.9.0_1195_linux_amd64.rpm && test "$8" = --clobber && test "$SCENARIO" != upload_failed ;;
-      delete-asset) test "$4" = NetProxy_v8.9.0_1192.zip || test "$4" = NetProxy_v9.0.0_1193_android_arm64.zip || test "$4" = NetProxy_v9.0.0-alpha.1_1192_windows_x64.msi || test "$4" = NetProxy_v9.0.0-alpha.5_1192_linux_amd64.deb || test "$4" = NetProxy_v9.0.0-alpha.5_1192_linux_amd64.rpm ;;
+      upload) test "$4" = NetProxy_v8.9.0_1195_android_arm64.zip && test "$5" = NetProxy_v8.9.0_1195_windows_x64.msi && test "$6" = NetProxy_v8.9.0_1195_linux_amd64.deb && test "$7" = NetProxy_v8.9.0_1195_linux_amd64.rpm && test "$8" = NetProxy_v8.9.0_1195_android_arm64_lite.zip && test "$9" = NetProxy_v8.9.0_1195_windows_x64_lite.msi && test "${10}" = NetProxy_v8.9.0_1195_linux_amd64_lite.deb && test "${11}" = NetProxy_v8.9.0_1195_linux_amd64_lite.rpm && test "${12}" = --clobber && test "$SCENARIO" != upload_failed ;;
+      delete-asset) test "$4" = NetProxy_v9.0.0_1193_android_arm64_lite.zip || test "$4" = NetProxy_v8.9.0_1192.zip || test "$4" = NetProxy_v9.0.0_1193_android_arm64.zip || test "$4" = NetProxy_v9.0.0-alpha.1_1192_windows_x64.msi || test "$4" = NetProxy_v9.0.0-alpha.5_1192_linux_amd64.deb || test "$4" = NetProxy_v9.0.0-alpha.5_1192_linux_amd64.rpm ;;
       edit) test "$SCENARIO" != edit_failed ;;
-      create) test "$4" = --target && test "$5" = "$GITHUB_SHA" && test "$6" = --prerelease && test "${14}" = NetProxy_v8.9.0_1195_android_arm64.zip && test "${15}" = NetProxy_v8.9.0_1195_windows_x64.msi && test "${16}" = NetProxy_v8.9.0_1195_linux_amd64.deb && test "${17}" = NetProxy_v8.9.0_1195_linux_amd64.rpm && test "${18}" = update.json ;;
+      create) test "$4" = --target && test "$5" = "$GITHUB_SHA" && test "$6" = --prerelease && test "${14}" = NetProxy_v8.9.0_1195_android_arm64.zip && test "${15}" = NetProxy_v8.9.0_1195_windows_x64.msi && test "${16}" = NetProxy_v8.9.0_1195_linux_amd64.deb && test "${17}" = NetProxy_v8.9.0_1195_linux_amd64.rpm && test "${18}" = NetProxy_v8.9.0_1195_android_arm64_lite.zip && test "${21}" = NetProxy_v8.9.0_1195_linux_amd64_lite.rpm && test "${22}" = update.json && test "${23}" = update-lite.json ;;
       *) exit 2 ;;
     esac
     ;;
@@ -60,6 +60,23 @@ echo fixture > "${linux%.deb}.rpm"
 echo fixture > "$windows"
 echo fixture > "$module"
 echo notes > notes.md
+for file in "$module" "$windows" "$linux" "${linux%.deb}.rpm"; do
+  cp "$file" "${file%.*}_lite.${file##*.}"
+done
+packages="$ROOT/.github/scripts/release-packages.sh"
+for file in NetProxy_v8.9.0_1195_*; do
+  cp "$file" "NetProxy_v8.9.0-alpha.1_${file#NetProxy_v8.9.0_}"
+done
+sh "$packages" NetProxy_v8.9.0-alpha.1_1195_android_arm64.zip v8.9.0-alpha.1 > files
+test ! -e update.json
+test ! -e update-lite.json
+sh "$packages" "$module" v8.9.0 > files
+[ "$(wc -l < files)" -eq 8 ]
+grep -Fq 'download/v8.9.0/NetProxy_v8.9.0_1195_android_arm64_lite.zip' update-lite.json
+grep -Fq 'download/v8.9.0/NetProxy_v8.9.0_1195_android_arm64.zip' update.json
+mv "${windows%.msi}_lite.msi" missing
+if sh "$packages" "$module" nightly >/dev/null 2>&1; then exit 1; fi
+mv missing "${windows%.msi}_lite.msi"
 
 # 参数: 场景、预期退出码、预期执行记录
 # 返回: 执行结果及顺序与预期相同则返回 0
@@ -69,10 +86,11 @@ check_publish() {
   expected_calls="$3"
   : > "$CALLS"
   result=0
-  SCENARIO="$scenario" sh "$ROOT/.github/scripts/publish-nightly.sh" "$module" notes.md "$windows" "$linux" || result=$?
+  SCENARIO="$scenario" sh "$ROOT/.github/scripts/publish-nightly.sh" "$module" notes.md || result=$?
   test "$result" -eq "$expected_code"
   printf '%s\n' "$expected_calls" > expected
   diff -u expected "$CALLS"
+  grep -Fq '/nightly/NetProxy_v8.9.0_1195_android_arm64_lite.zip' update-lite.json
   grep -Fq '"version":"Module v8.9.0","versionCode":1195,"zipUrl":"https://github.com/example/netproxy/releases/download/nightly/NetProxy_v8.9.0_1195_android_arm64.zip"' update.json
 }
 
@@ -80,6 +98,7 @@ upload='lookup
 upload:nightly'
 finish='manifest
 edit:nightly
+delete-asset:nightly
 delete-asset:nightly
 delete-asset:nightly
 delete-asset:nightly

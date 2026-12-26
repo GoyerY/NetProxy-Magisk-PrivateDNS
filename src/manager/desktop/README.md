@@ -1,5 +1,9 @@
 # NetProxy Desktop
 
+Windows 和 Linux 的打包脚本各生成完整版与 Lite。两版共用后台和本机 Web 面板（默认 `http://127.0.0.1:9090/`），Lite 无原生管理器、Java 运行时和图形入口。下文的图形界面操作适用于完整版。
+
+本地从源码打包还需 Node.js 与 Binaryen（`wasm-opt`）。如已有 Web 生产产物，Windows 传 `-PanelDirectory <目录>`，Linux 传 `bash src/packaging/linux/package.sh <输出目录> <面板目录>`，可复用同一次构建。
+
 桌面发布任务使用 JetBrains Runtime SDK 25（JBRSDK，不含 JCEF）作为 `JAVA_HOME`，由 Compose 打包对应的运行时，用户无需另装 Java。Windows 始终使用独立的系统标题栏，应用导航在标题栏下方。标题栏与边框跟随应用配色，高对比度模式下使用系统配色。Linux 保留系统窗口装饰，在支持的窗口管理器上可从应用顶栏空白处拖动。普通 JDK 25 仍可构建，缺少 JBR 窗口能力时使用原生窗口。
 
 ## Linux x64

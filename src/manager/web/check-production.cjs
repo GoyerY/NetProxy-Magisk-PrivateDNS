@@ -31,11 +31,13 @@ async function check() {
     page.setDefaultTimeout(15000)
     const errors = []
     const external = new Set()
+    const local = 'http://127.0.0.1:19090'
     page.on('pageerror', error => errors.push(error.message))
     await page.route('**/*', route => {
       const url = new URL(route.request().url())
-      const path = url.pathname === '/panel/' ? '/panel/index.html' : url.pathname
-      if (url.origin !== 'https://panel.test') {
+      const resource = url.origin === local ? '/panel' + url.pathname : url.pathname
+      const path = resource === '/panel/' ? '/panel/index.html' : resource
+      if (url.origin !== 'https://panel.test' && url.origin !== local) {
         external.add(url.origin)
         return route.abort()
       }
@@ -46,6 +48,7 @@ async function check() {
       const fetch = window.fetch.bind(window)
       window.fetch = (url, options) => {
         if (!String(url).includes('/api/v1/')) return fetch(url, options)
+        window.apiOrigin = new URL(url).origin
         const path = new URL(url).pathname
         const reply = (code, data) => ({ schema: 1, ok: true, code, message: 'OK', data })
         const status = { state: 'ready', outbound_mode: 'Rule', available_outbound_modes: ['Rule', 'Direct'] }
@@ -85,6 +88,10 @@ async function check() {
     console.log(summary)
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\n')
     assert.ok(raw <= 17 * 1048576 && gzip <= 5.75 * 1048576 && br <= 5 * 1048576, '首屏资源超出预算')
+    await page.goto(local + '/')
+    await page.getByRole('switch', { name: '服务状态' }).waitFor()
+    assert.equal(await page.evaluate(() => window.apiOrigin), local, '本机面板应沿用实际 API 端口')
+    assert.deepEqual(errors, [])
   } finally {
     await browser.close()
   }

@@ -102,7 +102,7 @@ CI 并行构建模块内容、Android 管理器和 Web 面板。Android 按变�
 
 源码和 nightly 保留在本仓库；正式模块通过 [NetProxy-KernelSU](https://github.com/NetProxy-Project/NetProxy-KernelSU) 的不可变 Release 提供给 KernelSU Modules。展示信息维护在根目录 `module.yaml`、`.github/kernelsu/README.md` 和图标中；官方发布 Action 只同步这些文件，不同步源码。
 
-主仓库正式发布成功后，“KernelSU 正式版分发”独立运行，使用官方校验器检查并分发同一 ZIP。分发失败不影响主仓库下载、自动更新和发布通知。
+主仓库正式发布成功后，“KernelSU 正式版分发”独立运行，使用官方校验器检查并分发完整版 ZIP。Lite 使用相同模块 ID，通过主仓库下载及独立的 `update-lite.json` 更新。分发失败不影响主仓库下载、自动更新和发布通知。
 
 分发失败时只重试分发任务，不要重新打 tag。也可在 Actions 中手动运行“KernelSU 正式版分发”，输入已发布的正式 tag；默认只验证，关闭“只验证，不发布”才会发布。重试不重新构建，已发布版本只核对不可变状态和摘要，不会覆盖。
 

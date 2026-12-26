@@ -38,14 +38,18 @@ test('预发布校验完整包身份，但不参与正式分发', () => {
   const workflow = readFileSync(new URL('../workflows/release.yml', import.meta.url), 'utf8')
   assert.ok(workflow.includes("PRERELEASE: ${{ contains(github.ref_name, '-') }}"))
   assert.ok(workflow.includes('prerelease: ${{ env.PRERELEASE }}'))
-  for (const step of ['生成模块自更新清单', '发布通知到 Telegram']) {
-    assert.ok(workflow.includes(`name: ${step}\n        if: env.PRERELEASE == 'false'`))
-  }
+  assert.match(workflow, /if \[ "\$PRERELEASE" = false \]; then\s+echo update\.json\s+echo update-lite\.json\s+fi/)
+  assert.ok(workflow.includes("name: 发布通知到 Telegram\n        if: env.PRERELEASE == 'false'"))
   assert.ok(workflow.includes('prepare-kernelsu.mjs check "$TAG" "$MODULE_NAME" "$COMMIT_COUNT"'))
 })
 
 test('源 Release 必须已正式发布，包名和摘要都有效', () => {
   assert.deepEqual(sourceAsset(published, identity), source)
+  const lite = { ...source, name: 'NetProxy_v8.6.0_1200_android_arm64_lite.zip' }
+  assert.equal(sourceAsset({ ...published, assets: [lite, source] }, identity), source)
+  for (const assets of [[lite], [source, source], [source, lite, lite]]) {
+    assert.throws(() => sourceAsset({ ...published, assets }, identity))
+  }
   for (const release of [undefined, { ...published, draft: true }, { ...published, prerelease: true },
     { ...published, published_at: null }, { ...published, tag_name: 'v8.5.1' },
     { ...published, assets: [] }, { ...published, assets: [source, { ...source, name: 'debug.zip' }] },

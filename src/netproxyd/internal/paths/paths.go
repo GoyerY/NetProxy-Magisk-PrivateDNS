@@ -33,6 +33,7 @@ func Default() Layout {
 }
 
 func (l Layout) Defaults() string { return filepath.Join(l.InstallRoot, "defaults") }
+func (l Layout) WebRoot() string  { return filepath.Join(l.InstallRoot, "webroot") }
 
 // Config 返回用户配置目录。
 func (l Layout) Config() string { return filepath.Join(l.Home, "config") }

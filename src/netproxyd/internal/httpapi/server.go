@@ -240,7 +240,8 @@ func (s *Server) reset(ctx context.Context, r *http.Request) (contract.Result, e
 
 func (s *Server) allowBrowser(w http.ResponseWriter, r *http.Request) bool {
 	origins := r.Header.Values("Origin")
-	if len(origins) == 0 {
+	// Host 已在入口校验。本机面板的同源写请求不受跨域来源名单限制。
+	if len(origins) == 0 || (len(origins) == 1 && r.Method != http.MethodOptions && origins[0] == "http://"+r.Host && localPanelRequest(r)) {
 		return true
 	}
 	allowed := s.config.AllowedOrigin(origins[0])
@@ -311,6 +312,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeResult(w, http.StatusBadRequest, contract.Result{Schema: 1, Code: "api.query_invalid", Message: "查询参数无效，凭据只能通过 Authorization 传递"})
 			return
 		}
+	}
+	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && !strings.HasPrefix(r.URL.Path, "/api/") && localPanelRequest(r) {
+		s.servePanel(w, r)
+		return
 	}
 	authorization := r.Header.Values("Authorization")
 	if s.config.Secret != "" && (len(authorization) != 1 || subtle.ConstantTimeCompare([]byte(authorization[0]), []byte("Bearer "+s.config.Secret)) != 1) {

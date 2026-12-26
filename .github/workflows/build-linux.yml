@@ -24,11 +24,20 @@ jobs:
         with:
           go-version-file: src/netproxyd/go.mod
           cache-dependency-path: src/netproxyd/go.sum
+      - uses: actions/download-artifact@v8
+        if: inputs.upload
+        with:
+          name: web-panel
+          path: web-panel
+      # PR 验证不发布工作流产物，在本任务内准备面板。
+      - uses: ./.github/actions/build-web
+        if: ${{ !inputs.upload }}
       - uses: actions/setup-java@v6
         with:
           distribution: jetbrains
           java-version: 25
       - uses: gradle/actions/setup-gradle@v6
+        if: inputs.upload
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends rpm
@@ -37,7 +46,7 @@ jobs:
           NETPROXY_TELEMETRY_REQUIRED: ${{ inputs.upload && '1' || '0' }}
           POSTHOG_PROJECT_TOKEN: ${{ inputs.upload && vars.POSTHOG_PROJECT_TOKEN || '' }}
           POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
-        run: bash src/packaging/linux/package.sh linux-package
+        run: bash src/packaging/linux/package.sh linux-package web-panel
       - uses: actions/upload-artifact@v7
         if: inputs.upload
         with:

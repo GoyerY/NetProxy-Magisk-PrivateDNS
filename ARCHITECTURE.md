@@ -21,7 +21,7 @@ Android action.sh → bin/netproxyd → 启动宿主及核心，或仅切换核�
 ## 文件布局
 
 - `src/manager` 负责交互，`src/netproxyd` 负责业务和进程；`src/defaults` 只存默认配置、分组和规则；`src/packaging` 提供各平台的安装入口。模块是 Android 的分发形式。
-- `InstallRoot` 由宿主程序的 `bin/` 上级目录确定。Android 为 `/data/adb/modules/netproxy`，Windows 为安装目录下的 `app/resources/host/<构建号>`，Linux 为 `/opt/netproxy/host`。Windows 按构建号隔离后台程序，避免 MSI 停服前检查正在使用的旧文件，旧目录随旧包卸载。
+- `InstallRoot` 由宿主程序的 `bin/` 上级目录确定。Android 为 `/data/adb/modules/netproxy`，Windows 为安装目录下的 `app/resources/host/<构建号>[-lite]`，Linux 为 `/opt/netproxy/host`。Windows 按构建号与版本类型隔离后台程序，避免 MSI 停服前检查正在使用的旧文件，旧目录随旧包卸载。
 - `Home` 仅存用户数据：Android 为 `/data/adb/netproxy`，Windows 为 `%ProgramData%\NetProxy`，Linux 为 `/var/lib/netproxy`。首次初始化才创建默认分组，空 Catalog 也视为已初始化。程序目录中没有可编辑配置。
 - `StateRoot` 在 Android 为 `/dev/netproxy`，Windows 为 `Home/runtime/state`，Linux 为 `/run/netproxy`。测试应注入临时路径，不能清理运行实例的锁。
 - sing-box 以 `Home/config/singbox` 为工作目录，相对路径 `../../data/singbox/cache.db` 用于内核状态。打包的 `./rules/remote/` 仅在运行配置生成时映射到存在的安装资源，用户自定义路径继续按原生语义解析。
@@ -80,6 +80,7 @@ Android 不建立另一份节点数据库，也不直接修改这些文件。核
 
 ## 日志与诊断
 
+- 导出包根目录的 `manifest.json` 是机器可读清单（`product=NetProxy`、`schema=1`），标明后台所在的 `platform`、`arch`、`version`、数字 `build`、构建时 `core_version`、管理器版本与构建号、RFC3339 生成时间和省略条目数。不包含设备标识、网络地址或凭据。README.txt 仅供阅读。
 - Native 运行日志固定为 `[timestamp] [LEVEL] [component] [event] [result] [error_code] message`，成功或无错误码时写 `-`；消息必须在落盘前统一脱敏和限长。`logs show service` 的 `entries` 是 Android 展示事实源，不得回退到旧文本猜测。`logs show core` 保持 sing-box 文本，由客户端使用独立解析逻辑。
 - 核心日志使用原生 `log.output=stderr`（省略时同样使用内核默认 stderr），Go 将 stdout/stderr 绑定同一个 `0600` 追加文件句柄并禁用颜色；不得让内核另开日志文件或使用随 CLI 退出的管道采集。核心退出后才允许在下次启动前轮转，清空必须截断当前 inode 并删除备份，不能重命名运行中的日志，否则继承句柄会继续写入不可见文件。
 
@@ -230,7 +231,7 @@ Go 生命周期控制器只将 `runtime/config.json` 传给核心。该只读文
 - V9 内核字段升级为已有的 `route` 对象补齐缺失的 `find_process: true`，保留显式的 `false`；同时转换 `route.rules[].match_only` → `route_only` 和 `ebpf.shared.default_interface` → `allow_default_upstream_interface`。预检使用临时副本，宿主恢复事务后持锁逐文件原子写入；无变化不写，新旧字段共存时拒绝覆盖。
 - `customize.sh` 在已开机安装时不得提前覆盖 live 模块目录；必须等待管理器写入 `update` 标记后再由脱离安装器 cgroup 的 Shell 完成目录切换。任何校验或切换失败都保留 `modules_update`，交回管理器下次开机处理。保留现有独立数据时不复制用户目录，停服后用新程序复验原配置。
 - Google 联网兼容由 Android 宿主负责，开机完成一分钟后或成功热激活后检查，不依赖代理自启或管理器。红魔等只按完整规格删除 `zte_fw_gms` 精确 UID 规则。ColorOS 16 和 17 每分钟只读探测已识别的厂商 BPF 绑定表，原宿主跨 KernelSU 软重启存活时也能发现策略回写；每小时刷新目标，命中后重新核验 UID 归属、前台用户和自动限制标记。缓存不能授权删除。仅处理主用户和确认属于主用户的 999 分身，允许 GSF 与目标应用共享 UID，不处理其他共享 UID、手动策略或 DNS。
-- 模块包必须包含 `NetProxy.apk`，由独立 Android 任务通过共享 Action 从当前源码构建，并使用 GitHub Secrets 中的固定密钥签名；不得提交签名材料或手工维护该生成物。安装器校验配置后执行 `pm install -r`，APK 安装失败不卸载应用或清除数据，也不阻塞模块安装。
+- 只有完整版模块包包含 `NetProxy.apk`，由独立 Android 任务通过共享 Action 从当前源码构建，并使用 GitHub Secrets 中的固定密钥签名；不得提交签名材料或手工维护该生成物。安装器校验配置后执行 `pm install -r`，APK 安装失败不卸载应用或清除数据，也不阻塞模块安装。 Lite 使用相同模块 ID 和辅助 DEX，跳过 APK 安装，不卸载原有应用。
 
 V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程序目录内存在配置或数据时拒绝覆盖。普通更新保留 Home，安装器不提供破坏性重置选项。管理页单项重置复用带 revision 的配置写入事务；禁止重置管理 API 和 Catalog。候选数据位于暂存程序的私有 `.home`，新宿主首次启动时持锁移入 Home，重置前的独立目录保留为备份。
 
@@ -263,6 +264,7 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 ### 模块 HTTP 与 SSE
 
 - `config/netproxy.json` 的 `api` 对象保存 listen、secret 和 allow_origins（Unix 权限 0600，Windows 系统私有目录）。默认 HTTP 127.0.0.1:9090，默认密钥 `NETPROXY`，默认允许任意来源，监听与跨域配置独立于密钥；0.0.0.0 显式开放私网 IPv4。校验实际 Host 和来源规则；允许单通配符，显式空密钥关闭 Bearer 校验，禁止 URL 凭据。禁止凭据进入日志、诊断或遥测。HTTP 不认证服务端，不能抵御端口冒用或窃听。
+- 两版均由同一管理端口向回环客户端提供 `InstallRoot/webroot`，`GET /` 返回 `index.html`。静态资源不要求凭据，`/api/` 下的管理请求和 SSE 仍按配置鉴权。本机同源请求不受跨域来源名单限制。
 - 公开接口以 [OpenAPI 3.1](docs/public/openapi.json) 为准。JSON 响应固定返回 `schema=1`、`ok`、`code`、`message`、`data`，二进制下载和 SSE 独立编码。配置保存校验 revision。客户端断线不取消已接受写入；服务关闭停止准入，并等待有界事务收尾。上传与下载仅使用服务端私有临时文件或内容接口，不接受设备路径。SSE 只在有订阅者时共享核心流，先发完整快照；旧核心启动身份的帧必须丢弃，慢客户端不得无限缓存。
 - HTTP 的 `HEAD` 不进入领域函数或 SSE。节点添加、编辑与导入直接传内容，复用领域事务，不落临时输入文件。SSE 文件事件按相关主题合并刷新，溢出必须重新校准快照；监听失效必须断开，不能保持连接却静默漏报。
 - HTTP 请求体统一上限 4 MiB，超限返回 `api.body_too_large` 与 413；API 监听失败或意外退出按 1–30 秒退避恢复，不需要重启核心。
@@ -351,16 +353,16 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 
 - 带预发布后缀的版本仍校验模块身份，以 GitHub Pre-release 发布，不生成稳定更新清单，不发送正式通知，也不进入 KernelSU 正式分发。
 
-- CI 与 Release 通过 `build-module.yml` 并行构建五部分：Go/Shell 验证与模块压缩、固定签名 APK 与框架辅助 DEX、Web 生产面板，以及独立的 Windows x64 MSI 和 Linux x64 DEB、RPM。打包校验辅助程序固定的公开证书指纹。前三项汇合为唯一模块包；发布阶段只下载和核对同次构建的 ZIP、MSI、DEB、RPM，缺一不可，不重新编译或打包。
+- CI 与 Release 通过 `build-module.yml` 构建一次 Web 面板，供 Android、Windows 和 Linux 复用。Android 并行构建 Go/Shell 模块、签名 APK 和框架辅助 DEX，打包校验辅助程序固定的公开证书指纹。每个平台复用同一宿主、内核与默认配置，Lite 仅不附带原生管理器及其专用运行库。
 - `verify.yml` 面向 Pull Request 与手动源码验证，只读取公开源码并按变更范围执行 Native、Android、Windows、Linux、Web 生产构建或文档检查；Linux 本地打包验证后即丢弃。验证任务不得读取签名、发布、Telegram 或统计 Secrets，不得上传或发布产物。只有 `main` 上的 `ci.yml` 和 tag 发布工作流可以构建签名管理器与模块包。
 - CI 变更范围从同分支上次成功验证的提交计算，不能只比较本次 push：前一轮被取消或失败的改动仍须验证；基线不可用时执行全部检查。仅改测试、周更工具或文档不发布开发包；PR 按 Gradle 源码集验证：`commonMain` 覆盖全部客户端，`jvmCommonMain` 覆盖 Android 和桌面，`skikoMain` 覆盖桌面和 Web。平台专属代码单独验证，共用图标、许可等仍覆盖引用方。
 - 模块构建和 PR 核心验证在一次 Go 全量测试中采集 HTTP 与 SSE 样本，并按 OpenAPI 校验；独立文档部署只运行契约所需的 Go 测试。
 - 版本计数与更新日志所需的 checkout 保留完整提交历史；可使用 `blob:none` 或稀疏检出减少历史文件下载。
-- Linux DEB/RPM、Windows MSI 与 Android ZIP 使用相同版本和提交数；桌面安装包不进入 KernelSU 分发或模块更新清单。`NetProxy_<版本>_<构建号>_android_arm64.zip` 必须包含本次构建的管理器 APK。APK 只在首次解压检查时必需，覆盖安装后清理，热切换校验不得要求它仍然存在。
-- 已有 nightly 预发布原地更新：先上传全部安装包，成功后发布同一构建号的 `update.json`，再更新说明，最后清理旧模块包与桌面安装包。nightly 标签仅用作固定下载入口，不随构建移动；实际构建源码以发布说明中的提交链接为准，不使用 GitHub 自动生成的 Source code 压缩包。查询确认不存在才创建，不删除已有 Release；正式标签不受影响。
-- 模块使用 ZIP 容器和 XZ 9 压缩，根目录唯一的 `module.prop` 必须使用 Store，供 KernelSU 索引读取；汇合任务以 Store 追加 APK 与 `bin/android-platform.dex`，以 Deflate 追加 `webroot/`，不重新压缩核心。
-- Web 管理器统一构建自 `src/manager/web`。同次构建的模块包和 Pages 共用 `web-panel` 产物。主分支按源码与构建输入精确缓存，纯文档变更或手动部署在未命中时重新构建。PR 和正式发布不复用面板产物缓存。分发前校验 Wasm、资源和许可证，不分发调试 sourcemap；KernelSU 入口为 `webroot/index.html`，文档站使用独立静态入口 `/panel/`，不加载 VitePress 布局或广告脚本。两端均由浏览器直连设备 API，不增加代理后端，也不改模块鉴权配置。
-- 主仓库发布前只在本地校验模块身份，不依赖 KernelSU 服务或令牌。`publish-kernelsu.yml` 通过 `workflow_run` 监听“发布（Release）”，仅在正式发布成功后自动分发。自动分发核对 tag 与发布提交；手动重试默认只验证。两者都下载已发布的 ZIP，不重新构建。分发失败独立通知，不改变主仓库发布结果。
+- 两版 ZIP、MSI、DEB、RPM 使用相同版本和提交数，Lite 在扩展名前加 `_lite`。发布前核对同次构建的八个文件，缺一不可，不重新打包。正式版和 nightly 的 Android 更新清单分别按包类型使用 `update.json` 和 `update-lite.json`。完整版仅首次解压要求 APK，热切换校验不得依赖它。
+- 已有 nightly 预发布原地更新：先上传全部安装包，成功后发布同一构建号的 两份更新清单，再更新说明，最后清理旧模块包与桌面安装包。nightly 标签仅用作固定下载入口，不随构建移动；实际构建源码以发布说明中的提交链接为准，不使用 GitHub 自动生成的 Source code 压缩包。查询确认不存在才创建，不删除已有 Release；正式标签不受影响。
+- 模块使用 ZIP 容器和 XZ 9 压缩，根目录唯一的 `module.prop` 必须使用 Store，供 KernelSU 索引读取；汇合任务以 Store 追加 `bin/android-platform.dex`、以 Deflate 追加 `webroot/`，再派生 Lite 包，仅向完整版以 Store 追加 APK，不重新压缩核心。
+- Web 管理器统一构建自 `src/manager/web`。同次构建的三端安装包和 Pages 共用 `web-panel` 产物。主分支按源码与构建输入精确缓存，纯文档变更或手动部署在未命中时重新构建。PR 和正式发布不复用面板产物缓存。分发前校验 Wasm、资源和许可证，不分发调试 sourcemap；KernelSU 入口为 `webroot/index.html`，文档站使用独立静态入口 `/panel/`，不加载 VitePress 布局或广告脚本。各入口均由浏览器直连设备 API，不增加代理后端，也不改模块鉴权配置。
+- 主仓库发布前只在本地校验模块身份，不依赖 KernelSU 服务或令牌。`publish-kernelsu.yml` 通过 `workflow_run` 监听“发布（Release）”，仅在正式发布成功后自动分发。自动分发核对 tag 与发布提交；手动重试默认只验证。两者都下载已发布的完整版 ZIP，不重新构建。分发失败独立通知，不改变主仓库发布结果。
 - KernelSU 仅从公开 `NetProxy-Project/NetProxy-KernelSU` 分发不可变正式版本。只同步 `module.yaml`、`.github/kernelsu/` 展示元数据和同一 ZIP（命名为 `netproxy-<构建号>-<版本>.zip`），不镜像源码、nightly 或历史版本。已发布版本只验证不可变状态和摘要，不覆盖、删除或移动 tag。`DIST_REPO_TOKEN` 仅授权分发仓库 Contents 读写，Administration 只读可选，不与主仓库的 `RESOURCE_UPDATE_TOKEN` 混用。
 - 正式发布或 Android 受影响时，CI 在管理器构建任务中使用同一次 Gradle 调用执行单元测试、Lint 与 Release 构建；正式发布另用 go.mod 锁定源码构建 Linux 宿主核心，运行 TargetCore 用例，不把宿主产物打入模块。普通 CI 仅需模块打包时仍构建当前管理器，不额外执行 Android 验证。资源维护复用纯验证模式，不构建 APK，也不需要签名密钥。固定签名由 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 四个 GitHub Secrets 注入；缺失时构建失败，不生成替代密钥。CI 版本名保留提交短哈希，仅用于区分构建。
 - Release 只能从与 `VERSION` 和 `docs/changelog.md` 对应章节完全一致的 `v<版本号>` tag 启动；预检失败时不得开始签名构建或创建 Release。

@@ -37,9 +37,9 @@ NetProxy 是基于 sing-box 的跨平台透明代理工具。通过本机管理�
 
 ## 下载与安装
 
-从 [GitHub Releases](https://github.com/NetProxy-Project/NetProxy/releases/latest) 下载对应平台的安装包，内含管理器、后台服务和 sing-box。
+从 [GitHub Releases](https://github.com/NetProxy-Project/NetProxy/releases/latest) 下载对应平台的安装包。**完整版**附带原生管理器，**Lite**（扩展名前带 `_lite`）不附带。两版使用相同的后台和 sing-box，安装后均可在本机浏览器打开 `http://127.0.0.1:9090/`。
 
-| 平台 | 文件名后缀 | 安装方式 |
+| 平台 | 完整版文件名后缀 | 安装方式 |
 | --- | --- | --- |
 | [Android](https://www.netproxy.store/guide/installation#android) | `_android_arm64.zip` | 用 Magisk、KernelSU 或 APatch 安装模块 |
 | [Windows](https://www.netproxy.store/guide/installation#windows) | `_windows_x64.msi` | 运行安装程序，按提示授权 |

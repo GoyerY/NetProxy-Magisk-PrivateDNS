@@ -1,16 +1,19 @@
 Name: netproxy
 Version: %{app_version}
 Release: %{build_number}
-Summary: NetProxy desktop manager and proxy service
+Summary: NetProxy proxy service with Web panel
 License: GPL-3.0-only
 ExclusiveArch: x86_64
-Requires: systemd, shadow-utils, glibc, libstdc++, libX11, libXext, libXi, libXrender, libXtst, fontconfig, freetype, libglvnd-glx, libzstd, zlib
+Requires: systemd, shadow-utils, glibc
+%if !0%{?lite}
+Requires: libstdc++, libX11, libXext, libXi, libXrender, libXtst, fontconfig, freetype, libglvnd-glx, libzstd, zlib
+%endif
 AutoReqProv: no
 %global __os_install_post %{nil}
 %global _build_id_links none
 
 %description
-NetProxy desktop manager, netproxyd and sing-box.
+NetProxy proxy service, sing-box and local Web panel.
 
 %install
 mkdir -p "%{buildroot}"
@@ -39,4 +42,6 @@ if [ "$1" -eq 0 ]; then systemctl daemon-reload; fi
 %files
 /opt/netproxy
 /usr/lib/systemd/system/netproxyd.service
+%if !0%{?lite}
 /usr/share/applications/netproxy.desktop
+%endif

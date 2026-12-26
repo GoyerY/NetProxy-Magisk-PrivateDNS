@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi" xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
-  <Product Id="*" Name="NetProxy" Manufacturer="NetProxy" Language="2052" Codepage="936"
+  <Product Id="*" Name="$(var.ProductTitle)" Manufacturer="NetProxy" Language="2052" Codepage="936"
            Version="$(var.Version)" UpgradeCode="F78F1AF6-7DD7-4A87-930B-4C25F1A81260">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" SummaryCodepage="936" />
     <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallExecute"
