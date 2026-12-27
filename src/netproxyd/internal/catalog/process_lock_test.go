@@ -353,7 +353,7 @@ func helperMetadataUpdate(ctx context.Context, root, groupID string) error {
 
 func helperTransactionContents(t *testing.T, groupID string) ([]byte, []byte) {
 	t.Helper()
-	parsed, err := convert.Input(context.Background(), "socks://changed.example:1080#CHANGED", false)
+	parsed, err := convert.Content(context.Background(), "socks://changed.example:1080#CHANGED", false)
 	if err != nil {
 		t.Fatal(err)
 	}

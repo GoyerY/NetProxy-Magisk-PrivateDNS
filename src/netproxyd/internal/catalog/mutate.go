@@ -186,35 +186,23 @@ func buildGroupMetadata(options GroupOptions) (Metadata, error) {
 	return metadata, nil
 }
 
-// AppendNode 将链接或文件节点加入现有 Catalog 分组。
+// AppendNode 只解析传入的节点内容，不将其解释为系统路径。
 func AppendNode(ctx context.Context, options MutationOptions) (MutationResult, error) {
-	return mutateNode(ctx, options, appendNodes, convert.Input)
-}
-
-// AppendNodeContent 只解析节点内容，不将其解释为系统文件路径。
-func AppendNodeContent(ctx context.Context, options MutationOptions, content []byte) (MutationResult, error) {
-	options.Input = string(content)
 	if strings.TrimSpace(options.Input) == "" {
 		_, err := convert.Content(ctx, options.Input, options.AllowInsecure)
 		return MutationResult{}, err
 	}
-	return mutateNode(ctx, options, appendNodes, convert.Content)
+	return mutateNode(ctx, options, appendNodes)
 }
 
 // RemoveNode 从 Catalog 分组中删除指定标签。
 func RemoveNode(ctx context.Context, options MutationOptions) (MutationResult, error) {
-	return mutateNode(ctx, options, removeNode, nil)
+	return mutateNode(ctx, options, removeNode)
 }
 
 // EditNode 原子替换 Catalog 分组中的一个节点。
 func EditNode(ctx context.Context, options MutationOptions) (MutationResult, error) {
-	return mutateNode(ctx, options, replaceNode, convert.Input)
-}
-
-// EditNodeContent 只解析节点内容，不将其解释为系统文件路径。
-func EditNodeContent(ctx context.Context, options MutationOptions, content []byte) (MutationResult, error) {
-	options.Input = string(content)
-	return mutateNode(ctx, options, replaceNode, convert.Content)
+	return mutateNode(ctx, options, replaceNode)
 }
 
 type nodeMutation uint8
@@ -225,7 +213,7 @@ const (
 	removeNode
 )
 
-func mutateNode(ctx context.Context, options MutationOptions, action nodeMutation, parse func(context.Context, string, bool) (provider.ParseResult, error)) (MutationResult, error) {
+func mutateNode(ctx context.Context, options MutationOptions, action nodeMutation) (MutationResult, error) {
 	if err := validateMutationOptions(options, action != appendNodes); err != nil {
 		return MutationResult{}, err
 	}
@@ -247,7 +235,7 @@ func mutateNode(ctx context.Context, options MutationOptions, action nodeMutatio
 		return MutationResult{}, fmt.Errorf("未找到节点标签 %q", options.Tag)
 	}
 	if action != removeNode {
-		source, err := parse(ctx, options.Input, options.AllowInsecure)
+		source, err := convert.Content(ctx, options.Input, options.AllowInsecure)
 		if err != nil {
 			return MutationResult{}, err
 		}
@@ -287,9 +275,6 @@ func validateMutationOptions(options MutationOptions, requireTag bool) error {
 	}
 	if requireTag && strings.TrimSpace(options.Tag) == "" {
 		return errors.New("节点标签不能为空")
-	}
-	if !requireTag && strings.TrimSpace(options.Input) == "" {
-		return errors.New("输入内容不能为空")
 	}
 	return nil
 }

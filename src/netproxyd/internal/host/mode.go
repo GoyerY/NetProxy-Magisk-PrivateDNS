@@ -15,7 +15,7 @@ import (
 
 // ReadMode 返回主配置默认模式、可选模式和核心实际模式。
 func ReadMode(ctx context.Context, options Options) (service.ModeState, error) {
-	return service.ReadMode(ctx, networkControlOptions(options))
+	return service.ReadMode(ctx, options.ServiceOptions())
 }
 
 // ApplyMode 原子保存主配置默认模式，再应用当前网络策略；运行时失败不撤销持久化。

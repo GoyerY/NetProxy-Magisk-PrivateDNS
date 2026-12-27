@@ -90,7 +90,7 @@ func Scan(ctx context.Context, options ScanOptions) ([]GroupSnapshot, error) {
 		return nil, err
 	}
 	defer release()
-	groups, err := loadGroups(ctx, options.Root, true)
+	groups, err := loadGroups(ctx, options.Root, options.GroupID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -99,24 +99,19 @@ func Scan(ctx context.Context, options ScanOptions) ([]GroupSnapshot, error) {
 		if options.Type != "" && options.Type != "all" && group.Metadata.Type != options.Type {
 			continue
 		}
-		if options.GroupID != "" && group.ID != options.GroupID {
-			continue
-		}
 		if options.ProviderTags != nil && !options.ProviderTags[group.Metadata.Name] {
 			continue
 		}
+		nodes := []provider.NodeSummary{}
+		count := group.Metadata.NodeCount
 		if options.WithNodes {
-			nodes, err := provider.InspectFile(ctx, group.ProviderPath)
+			nodes, err = provider.InspectFile(ctx, group.ProviderPath, count)
 			if err != nil {
 				return nil, fmt.Errorf("读取分组 %s Provider: %w", group.ID, err)
 			}
-			group.Nodes = nodes
+			count = len(nodes)
 		}
-		summary := summaryFor(group, options.ProgressDir)
-		nodes := []provider.NodeSummary{}
-		if options.WithNodes {
-			nodes = group.Nodes
-		}
+		summary := summaryForMetadata(group.Metadata, options.ProgressDir, count)
 		result = append(result, GroupSnapshot{Group: summary, Nodes: nodes})
 	}
 	return result, nil
@@ -297,7 +292,7 @@ func runtimeSnapshot(ctx context.Context, root string, withContent, offline bool
 	} else if err := recoverTransactionsLocked(root); err != nil {
 		return nil, nil, err
 	}
-	groups, err := loadGroups(ctx, root, withContent)
+	groups, err := loadGroups(ctx, root, "", withContent)
 	if err != nil || !withContent {
 		return groups, nil, err
 	}
@@ -318,7 +313,7 @@ func runtimeSnapshot(ctx context.Context, root string, withContent, offline bool
 // HasOtherProviderLocked reports whether a nonempty resource besides id exists.
 // Callers hold the Catalog root lock when validating a candidate removal.
 func HasOtherProviderLocked(root, id string) (bool, error) {
-	groups, err := loadGroups(context.Background(), root, false)
+	groups, err := loadGroups(context.Background(), root, "", false)
 	if err != nil {
 		return false, err
 	}
@@ -334,20 +329,23 @@ type loadedGroup struct {
 	ID           string
 	Metadata     Metadata
 	ProviderPath string
-	Nodes        []provider.NodeSummary
 }
 
-func loadGroups(ctx context.Context, root string, includeEmpty bool) ([]*loadedGroup, error) {
+func loadGroups(ctx context.Context, root, groupID string, includeEmpty bool) ([]*loadedGroup, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, err
 	}
-	groups := make([]*loadedGroup, 0, len(entries))
+	capacity := len(entries)
+	if groupID != "" {
+		capacity = 1
+	}
+	groups := make([]*loadedGroup, 0, capacity)
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if !isGroupDir(entry) {
+		if groupID != "" && entry.Name() != groupID || !isGroupDir(entry) {
 			continue
 		}
 		groupDir := filepath.Join(root, entry.Name())
@@ -364,14 +362,6 @@ func loadGroups(ctx context.Context, root string, includeEmpty bool) ([]*loadedG
 		})
 	}
 	return groups, nil
-}
-
-func summaryFor(group *loadedGroup, progressDir string) GroupSummary {
-	nodeCount := group.Metadata.NodeCount
-	if group.Nodes != nil {
-		nodeCount = len(group.Nodes)
-	}
-	return summaryForMetadata(group.Metadata, progressDir, nodeCount)
 }
 
 func runtimeProviders(groups []*loadedGroup) []option.Provider {

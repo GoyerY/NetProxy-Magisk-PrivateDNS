@@ -145,7 +145,7 @@ func applyConfiguredNetwork(ctx context.Context, options Options, reload func(co
 	}
 	if result.Enabled && result.Target == "" {
 		if service.ProcessRunning(options.SingBoxPath) {
-			result.RuntimeMode, err = service.ReadRuntimeMode(ctx, networkControlOptions(options))
+			result.RuntimeMode, err = service.ReadRuntimeMode(ctx, options.ServiceOptions())
 		}
 		return result, err
 	}
@@ -167,7 +167,7 @@ func applyNetworkPolicy(ctx context.Context, options Options, modes moduleconfig
 	}
 	if running {
 		// API 失败不能触发重载；只有已确认的运行时参数变化才允许重载。
-		runtimeMode, err := service.ReadRuntimeMode(ctx, networkControlOptions(options))
+		runtimeMode, err := service.ReadRuntimeMode(ctx, options.ServiceOptions())
 		if err != nil {
 			return result, err
 		}
@@ -251,18 +251,18 @@ func applyNetworkMode(ctx context.Context, options Options, modes moduleconfig.M
 	}
 	previous := readWiFiState(options.WiFiStateFile)
 	if running {
-		current, err := service.ReadRuntimeMode(ctx, networkControlOptions(options))
+		current, err := service.ReadRuntimeMode(ctx, options.ServiceOptions())
 		if err != nil {
 			return result, err
 		}
 		result.RuntimeMode = current
 		if current != result.DesiredMode {
-			if err := service.SetMode(ctx, networkControlOptions(options), result.DesiredMode); err != nil {
+			if err := service.SetMode(ctx, options.ServiceOptions(), result.DesiredMode); err != nil {
 				return result, err
 			}
 			result.RuntimeMode = result.DesiredMode
 			result.Changed = true
-			if err := service.CloseAllConnections(ctx, networkControlOptions(options)); err != nil {
+			if err := service.CloseAllConnections(ctx, options.ServiceOptions()); err != nil {
 				return result, fmt.Errorf("模式已切换，但关闭旧连接失败: %w", err)
 			}
 		}
@@ -289,22 +289,6 @@ func applyNetworkMode(ctx context.Context, options Options, modes moduleconfig.M
 		}
 	}
 	return result, nil
-}
-
-func networkControlOptions(options Options) service.Options {
-	return service.Options{
-		Platform:       options.Platform,
-		HostConfig:     options.HostConfig,
-		SingBoxConfig:  paths.SingBoxConfig(options.SingBoxDir),
-		InboundConfig:  options.InboundConfig,
-		CatalogRoot:    options.CatalogRoot,
-		StateFile:      options.StateFile,
-		ProgressDir:    options.ProgressDir,
-		WorkerPIDFile:  options.WorkerPIDFile,
-		SingBoxPath:    options.SingBoxPath,
-		ServiceAPI:     options.ServiceAPI,
-		RequestTimeout: options.RequestTimeout,
-	}
 }
 
 func readWiFiState(path string) string {

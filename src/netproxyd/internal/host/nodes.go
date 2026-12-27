@@ -8,29 +8,16 @@ import (
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/catalog"
 )
 
-// NodeAppend 将节点加入本地分组并同步运行时。
-func NodeAppend(ctx context.Context, options Options, groupID, input string, allowInsecure bool) (mutation catalog.MutationResult, err error) {
-	return nodeAppend(ctx, options, groupID, "append", allowInsecure, func(mutationOptions catalog.MutationOptions) (catalog.MutationResult, error) {
-		mutationOptions.Input = input
-		return catalog.AppendNode(ctx, mutationOptions)
-	})
+// NodeAppend 和 NodeImport 只接受节点内容，不读取客户端指定的文件路径。
+func NodeAppend(ctx context.Context, options Options, groupID, content string, allowInsecure bool) (catalog.MutationResult, error) {
+	return nodeAppend(ctx, options, groupID, "append", content, allowInsecure)
 }
 
-// NodeAppendContent 将原始内容加入本地分组，不读取客户端指定的文件路径。
-func NodeAppendContent(ctx context.Context, options Options, groupID string, content []byte, allowInsecure bool) (catalog.MutationResult, error) {
-	return nodeAppend(ctx, options, groupID, "append", allowInsecure, func(mutationOptions catalog.MutationOptions) (catalog.MutationResult, error) {
-		return catalog.AppendNodeContent(ctx, mutationOptions, content)
-	})
+func NodeImport(ctx context.Context, options Options, groupID, content string, allowInsecure bool) (catalog.MutationResult, error) {
+	return nodeAppend(ctx, options, groupID, "import", content, allowInsecure)
 }
 
-// NodeImportContent 将原始节点内容追加到指定本地组，不读取客户端指定的文件路径。
-func NodeImportContent(ctx context.Context, options Options, groupID string, content []byte, allowInsecure bool) (catalog.MutationResult, error) {
-	return nodeAppend(ctx, options, groupID, "import", allowInsecure, func(mutationOptions catalog.MutationOptions) (catalog.MutationResult, error) {
-		return catalog.AppendNodeContent(ctx, mutationOptions, content)
-	})
-}
-
-func nodeAppend(ctx context.Context, options Options, groupID, action string, allowInsecure bool, appendNodes func(catalog.MutationOptions) (catalog.MutationResult, error)) (mutation catalog.MutationResult, err error) {
+func nodeAppend(ctx context.Context, options Options, groupID, action, content string, allowInsecure bool) (mutation catalog.MutationResult, err error) {
 	message := "节点添加"
 	if action == "import" {
 		message = "节点导入"
@@ -49,7 +36,8 @@ func nodeAppend(ctx context.Context, options Options, groupID, action string, al
 		return catalog.MutationResult{}, errors.New("请选择本地分组")
 	}
 	change := resourceChange{options: options, id: groupID}
-	result, err := appendNodes(catalog.MutationOptions{
+	result, err := catalog.AppendNode(ctx, catalog.MutationOptions{
+		Input:         content,
 		GroupDir:      filepath.Join(options.CatalogRoot, groupID),
 		GroupID:       groupID,
 		Type:          "local",
@@ -64,13 +52,6 @@ func NodeEdit(ctx context.Context, options Options, groupID, tag, input string, 
 	return mutateReferencedNode(ctx, options, groupID, tag, "edit", allowInsecure, func(ctx context.Context, mutationOptions catalog.MutationOptions) (catalog.MutationResult, error) {
 		mutationOptions.Input = input
 		return catalog.EditNode(ctx, mutationOptions)
-	})
-}
-
-// NodeEditContent 使用原始内容替换指定节点，不解释设备文件路径。
-func NodeEditContent(ctx context.Context, options Options, groupID, tag string, content []byte, allowInsecure bool) (catalog.MutationResult, error) {
-	return mutateReferencedNode(ctx, options, groupID, tag, "edit", allowInsecure, func(ctx context.Context, mutationOptions catalog.MutationOptions) (catalog.MutationResult, error) {
-		return catalog.EditNodeContent(ctx, mutationOptions, content)
 	})
 }
 

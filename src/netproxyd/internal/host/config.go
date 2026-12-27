@@ -457,7 +457,7 @@ func applyConfigLocked(ctx context.Context, options Options, target, destination
 	}
 	var applyErr error
 	if hostTarget {
-		previousMode, modeErr := service.ReadRuntimeMode(ctx, networkControlOptions(options))
+		previousMode, modeErr := service.ReadRuntimeMode(ctx, options.ServiceOptions())
 		if modeErr != nil {
 			return "", rollbackConfigApply(options, transaction, modeErr)
 		}

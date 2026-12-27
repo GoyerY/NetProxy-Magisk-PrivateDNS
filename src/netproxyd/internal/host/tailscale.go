@@ -43,7 +43,6 @@ func LoginTailscale(ctx context.Context, options Options, login TailscaleLogin) 
 	if err != nil {
 		return err
 	}
-	defer client.Close()
 	status, err := client.Tailscale(ctx)
 	if err != nil {
 		return err

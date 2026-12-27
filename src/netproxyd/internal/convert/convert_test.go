@@ -11,7 +11,7 @@ import (
 )
 
 func TestSOCKSLink(t *testing.T) {
-	result, err := convert.Link(context.Background(), "socks5://dXNlcjpwYXNz@example.com:1080#SOCKS", false)
+	result, err := convert.Content(context.Background(), "socks5://dXNlcjpwYXNz@example.com:1080#SOCKS", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestRawSubscriptionKeepsDiagnosticLineNumbers(t *testing.T) {
 }
 
 func TestInvalidPortReturnsDiagnostics(t *testing.T) {
-	result, err := convert.Link(context.Background(), "socks://example.com:not-a-port#bad", false)
+	result, err := convert.Content(context.Background(), "socks://example.com:not-a-port#bad", false)
 	if err == nil {
 		t.Fatal("expected invalid port error")
 	}
@@ -60,7 +60,7 @@ func TestInvalidPortReturnsDiagnostics(t *testing.T) {
 
 func TestVLESSRealityLink(t *testing.T) {
 	link := "vless://3c0f47e3-a464-470c-a931-36b8a8d62fd6@69.63.218.142:8443?encryption=none&security=reality&sni=it.example.com&fp=chrome&pbk=tkmyb6Xk2aYMFxrQ35q6PMULtbdIKhaYGG9yySPJbHc&sid=fc1b&type=tcp&flow=xtls-rprx-vision#vless-reality"
-	result, err := convert.Link(context.Background(), link, false)
+	result, err := convert.Content(context.Background(), link, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,11 +76,11 @@ func TestVLESSRealityLink(t *testing.T) {
 
 func TestAllowInsecureIsExplicit(t *testing.T) {
 	link := "https://user:pass@example.com:443#http"
-	secure, err := convert.Link(context.Background(), link, false)
+	secure, err := convert.Content(context.Background(), link, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	insecure, err := convert.Link(context.Background(), link, true)
+	insecure, err := convert.Content(context.Background(), link, true)
 	if err != nil {
 		t.Fatal(err)
 	}

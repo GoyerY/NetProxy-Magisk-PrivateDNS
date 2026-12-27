@@ -755,4 +755,7 @@ func TestEventsSendSnapshotAndCloseWithServer(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("事件流阻止管理服务停止")
 	}
+	if len(server.events.latest) != 0 {
+		t.Fatal("事件流关闭后仍保留快照")
+	}
 }

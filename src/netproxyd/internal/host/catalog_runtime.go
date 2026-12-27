@@ -209,10 +209,7 @@ func validateCandidate(options Options, id string, document provider.Document, m
 	if err != nil {
 		return err
 	}
-	members := make(map[string]bool)
-	for _, node := range provider.Inspect(document) {
-		members[node.Tag] = true
-	}
+	members := provider.Tags(document)
 	if len(members) > 0 {
 		if conflict := validateTUNProvider(document); conflict != nil {
 			network, err := inbound.LoadFor(options.InboundConfig, options.Platform)

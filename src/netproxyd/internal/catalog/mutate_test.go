@@ -87,7 +87,8 @@ func TestNodeMutationProviderBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts := MutationOptions{GroupDir: filepath.Join(root, "local-test"), GroupID: "local-test", Tag: "FIRST"}
-	if _, err := EditNodeContent(ctx, opts, []byte("invalid")); err == nil {
+	opts.Input = "invalid"
+	if _, err := EditNode(ctx, opts); err == nil {
 		t.Fatal("invalid replacement was accepted")
 	}
 	removed, err := RemoveNode(ctx, opts)
@@ -95,7 +96,8 @@ func TestNodeMutationProviderBoundaries(t *testing.T) {
 		t.Fatalf("last removal: %+v %v", removed, err)
 	}
 	opts.Tag = ""
-	added, err := AppendNodeContent(ctx, opts, []byte("socks://example.com:1080#NEW"))
+	opts.Input = "socks://example.com:1080#NEW"
+	added, err := AppendNode(ctx, opts)
 	if err != nil || !added.StructureChanged || added.NodeCount != 1 || added.Revision != 3 {
 		t.Fatalf("first addition: %+v %v", added, err)
 	}
@@ -130,8 +132,12 @@ func TestCatalogAppendFileKeepsExistingNodesAndNormalizesTags(t *testing.T) {
 		t.Fatalf("write node file: %v", err)
 	}
 
+	content, err := os.ReadFile(input)
+	if err != nil {
+		t.Fatal(err)
+	}
 	result, err := AppendNode(context.Background(), MutationOptions{
-		GroupDir: filepath.Join(root, "default"), GroupID: "default", Type: "local", Input: input,
+		GroupDir: filepath.Join(root, "default"), GroupID: "default", Type: "local", Input: string(content),
 	})
 	if err != nil {
 		t.Fatalf("append node file: %v", err)
@@ -222,7 +228,7 @@ func TestConcurrentNodeEditsWithSubscriptionUpdate(t *testing.T) {
 		t.Fatalf("import group: %v", err)
 	}
 
-	parsed, err := convert.Input(context.Background(), "socks://example:2080#SUB", false)
+	parsed, err := convert.Content(context.Background(), "socks://example:2080#SUB", false)
 	if err != nil {
 		t.Fatalf("convert subscription node: %v", err)
 	}

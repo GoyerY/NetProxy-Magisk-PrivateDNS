@@ -189,7 +189,11 @@ func TestNodeAppendFileTargetsLocalGroup(t *testing.T) {
 		t.Fatalf("write node file: %v", err)
 	}
 
-	result, err := NodeAppend(context.Background(), options, "office", input, false)
+	content, err := os.ReadFile(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := NodeAppend(t.Context(), options, "office", string(content), false)
 	if err != nil {
 		t.Fatalf("import nodes: %v", err)
 	}

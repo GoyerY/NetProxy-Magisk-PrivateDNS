@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -27,8 +26,6 @@ const (
 	workerTransientRetryMax  = time.Hour
 	workerPermanentRetryBase = 15 * time.Minute
 	workerPermanentRetryMax  = 6 * time.Hour
-	runtimeVerifyTimeout     = 5 * time.Second
-	runtimeVerifyInterval    = 100 * time.Millisecond
 )
 
 var (
@@ -106,13 +103,6 @@ const (
 	workerFailurePermanent workerFailureKind = iota
 	workerFailureTransient
 )
-
-// Status 描述 Worker 的进程和下一次任务。
-type Status struct {
-	State   string `json:"state"`
-	PID     int    `json:"pid,omitzero"`
-	Nearest int64  `json:"nearest"`
-}
 
 // NewOptions 返回模块默认的 Worker 配置。
 func NewOptions(root string) Options {
@@ -194,13 +184,15 @@ func Run(ctx context.Context, options Options, wake <-chan struct{}, logger *log
 			networkWatchEnabled = watch
 		}
 		now := options.Now()
+		var summary Summary
 		err := configErr
 		if err == nil {
-			_, err = runDue(ctx, options, now, logger, retries)
+			summary, err = runDue(ctx, options, now, logger, retries)
 		}
-		var nearest int64
-		if err == nil {
-			now = options.Now()
+		now = options.Now()
+		nearest := summary.Nearest
+		// 只有执行过任务才可能改变下次更新时间或重试期限。
+		if err == nil && (len(summary.Updated) != 0 || len(summary.Failed) != 0) {
 			var schedule catalog.ScheduleResult
 			schedule, err = subscriptionSchedule(ctx, options.Root, now.Unix(), retries)
 			nearest = schedule.Nearest
@@ -401,210 +393,6 @@ func subscriptionErrorCause(value *subscription.Error) string {
 	return cause
 }
 
-// UpdateGroup 执行单个订阅更新，并统一处理更新后的运行时状态。
-func UpdateGroup(ctx context.Context, options Options, groupID string, now time.Time, logger *log.Logger) (subscription.Result, error) {
-	runtimeRunning := workerProcessRunning(options.SingBoxPath)
-	result, err := subscription.Update(ctx, subscription.UpdateOptions{
-		Root: options.Root, GroupID: groupID, ProgressDir: options.ProgressDir,
-		TransferContext: options.TransferContext,
-		ProxyURL:        options.ProxyURL, FallbackDirect: options.FallbackDirect,
-		UseConfiguredProxy: true, RuntimeSyncPending: runtimeRunning,
-		GuardProviderCommit:   options.GuardProviderCommit,
-		PersistedBeforeUpdate: options.PersistedBeforeUpdate, Now: now,
-	})
-	if err != nil {
-		if options.PersistedBeforeUpdate {
-			result.GroupID = groupID
-			result.Persisted = true
-			return result, subscription.MarkPersistedError(err)
-		}
-		return result, err
-	}
-	return applyRuntimeSync(ctx, options, result, groupID, logger, now)
-}
-
-func applyRuntimeSync(ctx context.Context, options Options, result subscription.Result, groupID string, logger *log.Logger, now time.Time) (subscription.Result, error) {
-	runtimeState, runtimeAttempted, effectErr := applyUpdateEffects(ctx, options, result, groupID)
-	// 已提交的同步状态必须落盘，取消只阻止运行时操作。
-	localContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	result.RuntimeSyncState = runtimeState
-	result.RuntimeSynced = runtimeState == subscription.RuntimeSyncApplied
-	if effectErr != nil {
-		if runtimeAttempted {
-			if err := subscription.RecordRuntimeSyncFailure(localContext, options.Root, result.GroupID, effectErr, now); err != nil {
-				effectErr = errors.Join(effectErr, err)
-			}
-			result.RuntimeSyncPending = true
-			if logger != nil {
-				logWorker(logger, "ERROR", "subscription.runtime-sync", "failed", "订阅已持久化，但运行时应用失败: %s: %v", groupID, effectErr)
-			}
-			return result, runtimeSyncFailure(result, effectErr)
-		}
-		pending := result.RuntimeSyncPending || runtimeState != subscription.RuntimeSyncNotRunning
-		if err := subscription.RecordPersistedEffectFailure(localContext, options.Root, result.GroupID, pending, effectErr, now); err != nil {
-			effectErr = errors.Join(effectErr, err)
-		}
-		result.RuntimeSyncPending = pending
-		if logger != nil {
-			logWorker(logger, "ERROR", "subscription.effect", "failed", "订阅已持久化，但本地状态副作用失败: %s: %v", groupID, effectErr)
-		}
-		return result, persistedEffectFailure(result, effectErr)
-	}
-	if runtimeState == subscription.RuntimeSyncNotRunning {
-		if err := subscription.RecordRuntimeSyncNotRunning(localContext, options.Root, result.GroupID, now); err != nil {
-			return result, persistedEffectFailure(result, err)
-		}
-	}
-	if runtimeState == subscription.RuntimeSyncApplied {
-		if err := subscription.RecordRuntimeSyncSuccess(localContext, options.Root, result.GroupID, now); err != nil {
-			result.RuntimeSyncPending = true
-			return result, persistedEffectFailure(result, err)
-		}
-		result.RuntimeSyncPending = false
-	}
-	return result, nil
-}
-
-// NextUpdate 返回下一次自动更新时间；没有自动订阅时返回 0。
-func NextUpdate(ctx context.Context, root string, now time.Time) (int64, error) {
-	if now.IsZero() {
-		now = time.Now()
-	}
-	return nextUpdate(ctx, root, now.Unix())
-}
-
-func nextUpdate(ctx context.Context, root string, now int64) (int64, error) {
-	schedule, err := catalog.Schedule(ctx, root, now)
-	if err != nil {
-		return 0, err
-	}
-	return schedule.Nearest, nil
-}
-
-func applyUpdateEffects(ctx context.Context, options Options, result subscription.Result, groupID string) (string, bool, error) {
-	if options.SyncCatalog == nil {
-		return currentRuntimeSyncState(options), false, errors.New("未配置 Catalog 同步回调")
-	}
-	state, attempted, err := options.SyncCatalog(ctx, groupID, result.StructureChanged)
-	if err != nil {
-		if attempted {
-			return subscription.RuntimeSyncFailed, true, err
-		}
-		return currentRuntimeSyncState(options), attempted, err
-	}
-	if state == subscription.RuntimeSyncNotRunning {
-		return state, attempted, nil
-	}
-	if state != subscription.RuntimeSyncApplied {
-		return currentRuntimeSyncState(options), attempted, fmt.Errorf("Catalog 同步返回无效状态: %s", state)
-	}
-	if err := workerVerifyRuntime(ctx, options, groupID); err != nil {
-		return subscription.RuntimeSyncFailed, true, err
-	}
-	return subscription.RuntimeSyncApplied, true, nil
-}
-
-func currentRuntimeSyncState(options Options) string {
-	if workerProcessRunning(options.SingBoxPath) {
-		return subscription.RuntimeSyncFailed
-	}
-	return subscription.RuntimeSyncNotRunning
-}
-
-func runtimeSyncFailure(result subscription.Result, cause error) error {
-	return &subscription.Error{
-		Code:    "subscription.runtime_sync_failed",
-		Message: subscription.RuntimeSyncFailureMessage,
-		Data: map[string]any{
-			"group_id":             result.GroupID,
-			"persisted":            result.Persisted,
-			"runtime_synced":       false,
-			"runtime_sync_state":   subscription.RuntimeSyncFailed,
-			"runtime_sync_pending": true,
-			"cause":                cause.Error(),
-		},
-	}
-}
-
-func persistedEffectFailure(result subscription.Result, cause error) error {
-	return &subscription.Error{
-		Code:    "subscription.persisted_effect_failed",
-		Message: subscription.PersistedEffectFailureMessage,
-		Data: map[string]any{
-			"group_id":             result.GroupID,
-			"persisted":            result.Persisted,
-			"runtime_synced":       result.RuntimeSynced,
-			"runtime_sync_state":   result.RuntimeSyncState,
-			"runtime_sync_pending": result.RuntimeSyncPending,
-			"cause":                cause.Error(),
-		},
-	}
-}
-
-func verifyRuntimeState(ctx context.Context, options Options, groupID string) error {
-	runtimeTag, err := catalog.RuntimeTag(ctx, options.Root, groupID)
-	if err != nil {
-		return err
-	}
-	document, err := provider.Load(ctx, filepath.Join(options.Root, groupID, "provider.json"))
-	if err != nil {
-		return fmt.Errorf("读取已持久化 Provider 失败: %w", err)
-	}
-	expected := make(map[string]struct{})
-	for _, node := range provider.Inspect(document) {
-		expected[node.Tag] = struct{}{}
-	}
-	if len(expected) == 0 {
-		return fmt.Errorf("运行时 Provider %s 没有可验证节点", runtimeTag)
-	}
-	client, err := options.ServiceAPI.Client()
-	if err != nil {
-		return err
-	}
-	defer client.Close()
-	requestContext, cancel := context.WithTimeout(ctx, runtimeVerifyTimeout)
-	defer cancel()
-	var lastErr error
-	for {
-		outbounds, requestErr := client.Outbounds(requestContext)
-		if requestErr == nil {
-			if runtimeProviderMatches(outbounds, runtimeTag, expected) {
-				return nil
-			}
-			lastErr = fmt.Errorf("Service API 中的 Provider %s 节点与持久化内容不一致", runtimeTag)
-		} else {
-			lastErr = fmt.Errorf("读取 Service API 出站失败: %w", requestErr)
-		}
-		timer := time.NewTimer(runtimeVerifyInterval)
-		select {
-		case <-requestContext.Done():
-			timer.Stop()
-			return lastErr
-		case <-timer.C:
-		}
-	}
-}
-
-func runtimeProviderMatches(outbounds []serviceapi.GroupItem, runtimeTag string, expected map[string]struct{}) bool {
-	prefix := runtimeTag + "/"
-	present := make(map[string]struct{}, len(expected))
-	for _, outbound := range outbounds {
-		if after, ok := strings.CutPrefix(outbound.Tag, prefix); ok {
-			present[after] = struct{}{}
-		}
-	}
-	if len(present) != len(expected) {
-		return false
-	}
-	for tag := range expected {
-		if _, exists := present[tag]; !exists {
-			return false
-		}
-	}
-	return true
-}
-
 func validateOptions(options Options) error {
 	for name, value := range map[string]string{"Catalog 根目录": options.Root, "PID 文件": options.PIDFile, "模块配置": options.HostConfig} {
 		if strings.TrimSpace(value) == "" {
@@ -615,44 +403,4 @@ func validateOptions(options Options) error {
 		return errors.New("Worker 时钟不能为空")
 	}
 	return nil
-}
-
-// 调用者持有进程级 flock；PID 文件只用于查询身份和发送信号。
-func acquirePID(path string) error {
-	if pid := readPID(path); pid > 0 && pid != os.Getpid() && workerProcessPID(pid) {
-		return fmt.Errorf("守护进程已在运行: %d", pid)
-	}
-	return os.WriteFile(path, []byte(fmt.Sprintf("%d\n", os.Getpid())), 0600)
-}
-
-func releasePID(path string) {
-	if readPID(path) == os.Getpid() {
-		_ = os.Remove(path)
-	}
-}
-
-func readPID(path string) int {
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return 0
-	}
-	var pid int
-	_, _ = fmt.Sscanf(string(content), "%d", &pid)
-	return pid
-}
-
-// ReadStatus 返回 Worker 当前状态，不会启动 Worker。
-func ReadStatus(ctx context.Context, options Options) (Status, error) {
-	if err := validateOptions(options); err != nil {
-		return Status{}, err
-	}
-	pid := readPID(options.PIDFile)
-	if pid <= 0 || !workerProcessPID(pid) {
-		return Status{State: "stopped"}, nil
-	}
-	nearest, err := NextUpdate(ctx, options.Root, options.Now())
-	if err != nil {
-		return Status{}, err
-	}
-	return Status{State: "running", PID: pid, Nearest: nearest}, nil
 }

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 
@@ -27,39 +26,6 @@ func (e *DiagnosticsError) Error() string {
 		return "no nodes found"
 	}
 	return fmt.Sprintf("no nodes found: %s", e.Diagnostics[0].Message)
-}
-
-func Link(ctx context.Context, link string, allowInsecure bool) (provider.ParseResult, error) {
-	outbound, err := parseLink(strings.TrimSpace(link))
-	if err != nil {
-		diagnostic := provider.Diagnostic{Source: sourceLabel(link), Code: "link.invalid", Message: err.Error()}
-		return provider.ParseResult{Diagnostics: []provider.Diagnostic{diagnostic}}, &DiagnosticsError{Diagnostics: []provider.Diagnostic{diagnostic}}
-	}
-	document := provider.Document{Outbounds: []option.Outbound{outbound}}
-	provider.NormalizeTags(&document)
-	if allowInsecure {
-		applyAllowInsecure(&document)
-	}
-	if err := provider.Validate(document); err != nil {
-		diagnostic := provider.Diagnostic{Source: sourceLabel(link), Code: "link.invalid", Message: err.Error()}
-		return provider.ParseResult{Diagnostics: []provider.Diagnostic{diagnostic}}, &DiagnosticsError{Diagnostics: []provider.Diagnostic{diagnostic}}
-	}
-	return provider.ParseResult{Document: document}, nil
-}
-
-// Input 按链接或文件内容解析节点输入。
-func Input(ctx context.Context, input string, allowInsecure bool) (provider.ParseResult, error) {
-	if info, err := os.Stat(input); err == nil && !info.IsDir() {
-		content, err := os.ReadFile(input)
-		if err != nil {
-			return provider.ParseResult{}, err
-		}
-		return Content(ctx, string(content), allowInsecure)
-	}
-	if strings.Contains(input, "://") && !strings.Contains(input, "\n") {
-		return Link(ctx, input, allowInsecure)
-	}
-	return Content(ctx, input, allowInsecure)
 }
 
 func Content(ctx context.Context, content string, allowInsecure bool) (provider.ParseResult, error) {

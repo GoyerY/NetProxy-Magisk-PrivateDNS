@@ -20,6 +20,49 @@ import (
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/paths"
 )
 
+type exportTarget struct{ info os.FileInfo }
+
+// ExportLogs 生成不包含节点凭据和订阅鉴权信息的诊断包。
+func ExportLogs(options Options, destination string) error {
+	if strings.TrimSpace(destination) == "" {
+		return fmt.Errorf("诊断包路径不能为空")
+	}
+	target, err := inspectExportTarget(destination)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(filepath.Dir(destination), ".diagnostics-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	archiveErr := ExportDiagnostics(options, file)
+	if err := errors.Join(archiveErr, file.Sync(), file.Close()); err != nil {
+		return err
+	}
+	if err := applyExportTargetMetadata(file.Name(), target); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), destination)
+}
+
+func inspectExportTarget(destination string) (exportTarget, error) {
+	info, err := os.Lstat(destination)
+	if errors.Is(err, os.ErrNotExist) {
+		return exportTarget{}, nil
+	}
+	if err != nil {
+		return exportTarget{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return exportTarget{}, fmt.Errorf("诊断包目标不是普通文件")
+	}
+	return exportTarget{info: info}, nil
+}
+
 type limitedArchiveWriter struct {
 	remaining int
 	failure   error

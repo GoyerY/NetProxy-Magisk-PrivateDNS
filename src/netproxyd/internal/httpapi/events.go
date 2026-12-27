@@ -324,8 +324,13 @@ func (h *eventHub) replay() {
 }
 
 func (h *eventHub) run() {
-	defer close(h.done)
-	defer h.cancel()
+	defer func() {
+		h.cancel()
+		h.mu.Lock()
+		h.latest = nil
+		h.mu.Unlock()
+		close(h.done)
+	}()
 	watcher, err := fsnotify.NewWatcher()
 	if err == nil {
 		defer watcher.Close()

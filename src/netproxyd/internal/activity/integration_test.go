@@ -111,7 +111,7 @@ func TestLocalCore(t *testing.T) {
 		t.Fatal(err)
 	}
 	closed := wait(func(s Snapshot) bool { return s.Total == 0 && len(s.Items) > 0 && s.Items[0].End != 0 }).Items[0]
-	report, err := m.Report("day", 0, "node", "test-out")
+	report, err := m.Report(t.Context(), "day", 0, "node", "test-out")
 	if err != nil || report.Direct != (Bytes{closed.Up, closed.Down}) || report.Total != report.Direct {
 		t.Fatal(err, report, closed)
 	}

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -48,10 +47,6 @@ func (w *diagnosticWriter) Write(content []byte) (int, error) {
 	n, err := w.output.Write(content)
 	w.remaining -= int64(n)
 	return n, err
-}
-
-type exportTarget struct {
-	info fs.FileInfo
 }
 
 // LogSnapshot 是 logs.show 对客户端返回的文本和结构化日志快照。
@@ -98,47 +93,6 @@ func ClearLog(options Options, kind string) error {
 		return err
 	}
 	return logfile.Clear(path)
-}
-
-// ExportLogs 生成不包含节点凭据和订阅鉴权信息的诊断包。
-func ExportLogs(options Options, destination string) error {
-	if strings.TrimSpace(destination) == "" {
-		return fmt.Errorf("诊断包路径不能为空")
-	}
-	target, err := inspectExportTarget(destination)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(filepath.Dir(destination), ".diagnostics-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	archiveErr := ExportDiagnostics(options, file)
-	if err := errors.Join(archiveErr, file.Sync(), file.Close()); err != nil {
-		return err
-	}
-	if err := applyExportTargetMetadata(file.Name(), target); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), destination)
-}
-
-func inspectExportTarget(destination string) (exportTarget, error) {
-	info, err := os.Lstat(destination)
-	if errors.Is(err, os.ErrNotExist) {
-		return exportTarget{}, nil
-	}
-	if err != nil {
-		return exportTarget{}, err
-	}
-	if !info.Mode().IsRegular() {
-		return exportTarget{}, fmt.Errorf("诊断包目标不是普通文件")
-	}
-	return exportTarget{info: info}, nil
 }
 
 // ExportDiagnostics 输出完整脱敏诊断包；调用方负责 output 的同步、关闭和完整传输。

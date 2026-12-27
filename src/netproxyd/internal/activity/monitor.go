@@ -21,15 +21,15 @@ type Monitor struct {
 	enabled  bool
 	since    int64
 	active   map[string]*serviceapi.Connection
-	recent   []serviceapi.Connection
+	recent   []*serviceapi.Connection
 	revision uint64
 	history
 }
 
 type Snapshot struct {
-	Online bool                    `json:"online"`
-	Total  int                     `json:"total"`
-	Items  []serviceapi.Connection `json:"items"`
+	Online bool                     `json:"online"`
+	Total  int                      `json:"total"`
+	Items  []*serviceapi.Connection `json:"items"`
 }
 
 func New(path string, enabled bool, connect func(context.Context) (*serviceapi.Client, error)) *Monitor {
@@ -53,6 +53,7 @@ func (m *Monitor) SetEnabled(enabled bool) {
 	defer m.mu.Unlock()
 	if m.enabled != enabled {
 		m.enabled = enabled
+		m.cache = nil
 		m.since = time.Now().UnixMilli()
 		m.signal()
 	}
@@ -75,16 +76,19 @@ func (m *Monitor) Snapshot(previous uint64) (Snapshot, uint64) {
 	result := Snapshot{Online: m.online}
 	if m.online {
 		result.Total = len(m.active)
-		result.Items = make([]serviceapi.Connection, 0, len(m.active)+len(m.recent))
+		// 活动连接还会变化，集中复制；已关闭记录只读，多个快照共享。
+		active := make([]serviceapi.Connection, 0, result.Total)
+		result.Items = make([]*serviceapi.Connection, 0, result.Total+len(m.recent))
 		for _, c := range m.active {
-			result.Items = append(result.Items, *c)
+			active = append(active, *c)
+			result.Items = append(result.Items, &active[len(active)-1])
 		}
 		for i := len(m.recent) - 1; i >= 0; i-- {
 			result.Items = append(result.Items, m.recent[i])
 		}
 	}
 	m.mu.Unlock()
-	slices.SortFunc(result.Items[:result.Total], func(a, b serviceapi.Connection) int {
+	slices.SortFunc(result.Items[:result.Total], func(a, b *serviceapi.Connection) int {
 		return cmp.Or(cmp.Compare(b.Start, a.Start), strings.Compare(a.ID, b.ID))
 	})
 	return result, revision
@@ -128,7 +132,6 @@ func (m *Monitor) Run(ctx context.Context) {
 					client, err := m.Connect(session)
 					if err == nil {
 						_ = client.SubscribeConnections(session, m.consume)
-						client.Close()
 					}
 					m.mu.Lock()
 					m.online = false
@@ -165,6 +168,7 @@ func (m *Monitor) consume(reset bool, events []serviceapi.ConnectionEvent) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := time.Now()
+	day, hour := now.Format(time.DateOnly), now.Hour()
 	previous := m.active
 	if reset {
 		previous = make(map[string]*serviceapi.Connection, len(m.active)+len(m.recent))
@@ -172,7 +176,7 @@ func (m *Monitor) consume(reset bool, events []serviceapi.ConnectionEvent) {
 			previous[id] = c
 		}
 		for i := range m.recent {
-			previous[m.recent[i].ID] = &m.recent[i]
+			previous[m.recent[i].ID] = m.recent[i]
 		}
 		clear(m.active)
 		m.recent = nil
@@ -188,7 +192,7 @@ func (m *Monitor) consume(reset bool, events []serviceapi.ConnectionEvent) {
 			current.UpRate, current.DownRate = event.Up, event.Down
 			current.Up += event.Up
 			current.Down += event.Down
-			m.add(now, current, event.Up, event.Down)
+			m.add(day, hour, current, event.Up, event.Down)
 			continue
 		}
 		if c == nil {
@@ -201,7 +205,7 @@ func (m *Monitor) consume(reset bool, events []serviceapi.ConnectionEvent) {
 			}
 		}
 		if event.Kind == 2 {
-			if m.active[c.ID] == nil && slices.ContainsFunc(m.recent, func(old serviceapi.Connection) bool { return c.ID == old.ID }) {
+			if m.active[c.ID] == nil && slices.ContainsFunc(m.recent, func(old *serviceapi.Connection) bool { return c.ID == old.ID }) {
 				continue
 			}
 			c.End = event.End
@@ -209,19 +213,20 @@ func (m *Monitor) consume(reset bool, events []serviceapi.ConnectionEvent) {
 		}
 		// 首次快照仅设基线；断线重连和关闭帧都按累计值补差，不能再加一次总量。
 		if prior := previous[c.ID]; prior != nil {
-			m.add(now, c, c.Up-prior.Up, c.Down-prior.Down)
+			m.add(day, hour, c, c.Up-prior.Up, c.Down-prior.Down)
 		} else if c.Start >= m.since {
-			m.add(now, c, c.Up, c.Down)
+			m.add(day, hour, c, c.Up, c.Down)
 		}
 		if c.End == 0 {
 			m.active[c.ID] = c
 		} else {
 			delete(m.active, c.ID)
-			m.recent = append(m.recent, *c)
+			m.recent = append(m.recent, c)
 		}
 	}
-	if len(m.recent) > 1000 {
-		m.recent = m.recent[len(m.recent)-1000:]
+	if excess := len(m.recent) - 1000; excess > 0 {
+		clear(m.recent[:excess])
+		m.recent = m.recent[excess:]
 	}
 	m.revision++
 }

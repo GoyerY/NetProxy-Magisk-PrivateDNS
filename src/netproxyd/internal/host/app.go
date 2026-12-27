@@ -3,12 +3,10 @@ package host
 
 import (
 	"context"
-	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -91,6 +89,23 @@ type PrepareResult struct {
 	Network *NetworkEvaluation `json:"-"`
 }
 
+// ServiceOptions 统一 HTTP 请求和后台任务使用的控制参数。
+func (options Options) ServiceOptions() service.Options {
+	return service.Options{
+		Platform:       options.Platform,
+		HostConfig:     options.HostConfig,
+		SingBoxConfig:  paths.SingBoxConfig(options.SingBoxDir),
+		InboundConfig:  options.InboundConfig,
+		CatalogRoot:    options.CatalogRoot,
+		StateFile:      options.StateFile,
+		ProgressDir:    options.ProgressDir,
+		WorkerPIDFile:  options.WorkerPIDFile,
+		SingBoxPath:    options.SingBoxPath,
+		ServiceAPI:     options.ServiceAPI,
+		RequestTimeout: options.RequestTimeout,
+	}
+}
+
 // AppPolicy 描述分应用代理的持久设置。
 type AppPolicy struct {
 	Enabled    bool   `json:"enabled"`
@@ -168,68 +183,6 @@ func Check(ctx context.Context, options Options) (PrepareResult, error) {
 		return prepared, errors.New("sing-box 路径为空")
 	}
 	return prepared, checkPreparedConfiguration(ctx, options, prepared)
-}
-
-func UpdateApp(ctx context.Context, options Options, action, value string) (data AppPolicy, err error) {
-	persisted := false
-	defer func() { logOperation(options, "app", "app-policy.update", "分应用策略更新", persisted, err) }()
-	if err := options.validate(); err != nil {
-		return AppPolicy{}, err
-	}
-	options, release, err := lockConfigApply(ctx, options, options.InboundConfig, false)
-	if err != nil {
-		return AppPolicy{}, err
-	}
-	defer release()
-	content, err := os.ReadFile(options.InboundConfig)
-	if err != nil {
-		return AppPolicy{}, err
-	}
-	config, err := inbound.ParseFor(content, options.Platform)
-	if err != nil {
-		return AppPolicy{}, err
-	}
-	policy := config.App
-	switch action {
-	case "mode":
-		if value != "blacklist" && value != "whitelist" {
-			return AppPolicy{}, errors.New("应用模式应为 blacklist 或 whitelist")
-		}
-		policy.Enabled = true
-		policy.Mode = value
-	case "add":
-		ref, err := inbound.ParsePackageRef(value)
-		if err != nil {
-			return AppPolicy{}, err
-		}
-		if policy.Mode == "whitelist" {
-			policy.ProxyApps = addPackageRef(policy.ProxyApps, ref.String())
-		} else {
-			policy.BypassApps = addPackageRef(policy.BypassApps, ref.String())
-		}
-		policy.Enabled = true
-	case "remove":
-		ref, err := inbound.ParsePackageRef(value)
-		if err != nil {
-			return AppPolicy{}, err
-		}
-		policy.ProxyApps = slices.DeleteFunc(policy.ProxyApps, func(item string) bool { return item == ref.String() })
-		policy.BypassApps = slices.DeleteFunc(policy.BypassApps, func(item string) bool { return item == ref.String() })
-	case "enable", "disable":
-		policy.Enabled = action == "enable"
-	default:
-		return AppPolicy{}, fmt.Errorf("未知应用操作: %s", action)
-	}
-	content, err = json.Marshal(map[string]inbound.AppPolicy{"app": policy}, json.Deterministic(true))
-	if err != nil {
-		return AppPolicy{}, err
-	}
-	if _, err := applyConfigLocked(ctx, options, "inbound/app", options.InboundConfig, content, false, ""); err != nil {
-		return AppPolicy{}, err
-	}
-	persisted = true
-	config.App = policy
-	return appPolicy(config), nil
 }
 
 func appPolicy(config inbound.Config) AppPolicy {
@@ -311,13 +264,6 @@ func (options Options) validate() error {
 		}
 	}
 	return nil
-}
-
-func addPackageRef(current []string, value string) []string {
-	if slices.Contains(current, value) {
-		return current
-	}
-	return append(current, value)
 }
 
 // RecordActivity 仅记录公共客户端的活跃；停服入口不能为统计重新启动 Worker。
