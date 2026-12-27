@@ -29,16 +29,26 @@ permissions:
 
 jobs:
   linux:
-    needs: web
     uses: ./.github/workflows/build-linux.yml
     with:
-      upload: true
+      prepare: true
+
+  package-linux:
+    needs: [linux, web]
+    uses: ./.github/workflows/package-desktop.yml
+    with:
+      target: linux
 
   windows:
-    needs: web
     uses: ./.github/workflows/build-windows.yml
     with:
-      installer: true
+      prepare: true
+
+  package-windows:
+    needs: [windows, web]
+    uses: ./.github/workflows/package-desktop.yml
+    with:
+      target: windows
 
   module:
     name: 验证并构建模块内容
@@ -135,7 +145,7 @@ jobs:
           overwrite: true
 
   package:
-    name: 汇合模块与管理器
+    name: 封装并验证 Android 完整版与 Lite
     needs: [module, android, web]
     runs-on: ubuntu-latest
     timeout-minutes: 5

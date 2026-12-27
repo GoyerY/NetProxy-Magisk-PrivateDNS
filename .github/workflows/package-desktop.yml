@@ -1,0 +1,60 @@
+name: 封装桌面安装包
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: 封装并验证 ${{ inputs.target }} 完整版与 Lite
+    runs-on: ${{ inputs.target == 'windows' && 'windows-2025' || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: |
+            src/packaging/${{ inputs.target }}
+            src/manager/android/src/main/assets/licenses
+            .github/scripts
+            tests
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.target }}-image
+          path: ${{ inputs.target }}-package
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-panel
+          path: web-panel
+
+      - name: 生成 MSI
+        if: inputs.target == 'windows'
+        run: ./src/packaging/windows/package.ps1 -OutputDirectory windows-package -PanelDirectory web-panel -Phase package
+
+      - name: 生成 DEB 和 RPM
+        if: inputs.target == 'linux'
+        run: |
+          if ! command -v rpmbuild >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends rpm
+          fi
+          bash src/packaging/linux/package.sh linux-package web-panel package
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.target }}-package
+          path: |
+            ${{ inputs.target }}-package/*.msi
+            ${{ inputs.target }}-package/*.deb
+            ${{ inputs.target }}-package/*.rpm
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true

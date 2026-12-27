@@ -36,7 +36,8 @@ jobs:
       linux: ${{ steps.detect.outputs.linux }}
       core: ${{ steps.detect.outputs.core }}
       android: ${{ steps.detect.outputs.android }}
-      web: ${{ steps.detect.outputs.web }}
+      # Linux 打包已在同一任务内构建面板并执行浏览器验证。
+      web: ${{ steps.detect.outputs.web == 'true' && steps.detect.outputs.linux != 'true' }}
       docs: ${{ steps.detect.outputs.docs }}
     steps:
       - name: 拉取代码

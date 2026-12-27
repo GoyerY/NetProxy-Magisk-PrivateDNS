@@ -80,8 +80,25 @@ for script in "$VERIFY_SCRIPT" "$ROOT/src/packaging/linux/package.sh" "$ROOT/src
   assert_contains "$script" 'main.build='
   assert_contains "$script" ' $telemetry"'
 done
+DESKTOP_WORKFLOW="$ROOT/.github/workflows/package-desktop.yml"
+assert_contains "$DESKTOP_WORKFLOW" 'name: web-panel'
+assert_contains "$DESKTOP_WORKFLOW" 'name: ${{ inputs.target }}-image'
+assert_contains "$DESKTOP_WORKFLOW" 'name: ${{ inputs.target }}-package'
+for ext in msi deb rpm; do
+  assert_contains "$DESKTOP_WORKFLOW" '${{ inputs.target }}-package/*.'"$ext"
+done
+assert_not_contains "$DESKTOP_WORKFLOW" '\.tar$|/\*+$'
+assert_contains "$DESKTOP_WORKFLOW" '-Phase package'
+assert_contains "$DESKTOP_WORKFLOW" 'linux-package web-panel package'
+assert_not_contains "$DESKTOP_WORKFLOW" 'setup-go|setup-java|setup-gradle'
+assert_not_contains "$SHARED_WORKFLOW" 'needs: web$'
+assert_contains "$PR_VERIFY_WORKFLOW" "steps.detect.outputs.web == 'true' && steps.detect.outputs.linux != 'true'"
+assert_contains "$ROOT/.github/workflows/build-linux.yml" 'uses: ./.github/actions/build-web'
 for target in linux windows; do
-  assert_contains "$ROOT/.github/workflows/build-$target.yml" 'name: web-panel'
+  assert_contains "$SHARED_WORKFLOW" "needs: [$target, web]"
+  assert_contains "$ROOT/.github/workflows/build-$target.yml" "name: $target-image"
+  assert_contains "$ROOT/.github/workflows/build-$target.yml" "path: $target-package/$target-image.tar"
+  assert_not_contains "$ROOT/.github/workflows/build-$target.yml" 'download-artifact'
   assert_contains "$ROOT/.github/workflows/build-$target.yml" 'vars.POSTHOG_PROJECT_TOKEN'
   assert_contains "$ROOT/.github/workflows/build-$target.yml" 'vars.POSTHOG_HOST'
 done
