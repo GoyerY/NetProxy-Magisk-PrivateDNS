@@ -346,7 +346,7 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 
 ## Linux 宿主
 
-- 桌面入口与 Windows 共用。systemd 以独立账户运行宿主，使用 CAP_NET_ADMIN、CAP_NET_RAW 和 CAP_BPF。宿主响应 SIGTERM 时等待请求退出并停止内核；保留 systemd cgroup 归属，不执行 Android 启动或厂商网络逻辑。
+- 桌面入口与 Windows 共用。systemd 以独立账户运行宿主，使用 CAP_NET_ADMIN、CAP_NET_RAW、CAP_BPF 和 CAP_SYS_ADMIN。TUN 与 eBPF 共用这组权限，其中 CAP_SYS_ADMIN 用于 `socket_assign` 创建和进入网络命名空间。宿主响应 SIGTERM 时等待请求退出并停止内核；保留 systemd cgroup 归属，不执行 Android 启动或厂商网络逻辑。
 - 持久目录和运行目录均为 0700，仅供服务使用。普通用户直接通过管理 API 连接，无需加入服务组。
 - `platform.OS` 明确入站校验、管理接口与能力声明。Linux 默认 TUN，可切换 eBPF。桌面端复用 Wi-Fi 策略，分应用路由使用原生 process_name 与 process_path，Android 仍使用包名和 UID。
 
