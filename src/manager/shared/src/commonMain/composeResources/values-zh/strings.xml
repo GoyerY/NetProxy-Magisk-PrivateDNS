@@ -247,6 +247,9 @@
     <string name="kernel_logs">内核日志</string>
     <string name="raw_view">原始视图</string>
     <string name="card_view">卡片视图</string>
+    <string name="log_level">日志级别</string>
+    <string name="log_unclassified">未分级</string>
+    <string name="no_matching_logs">该级别暂无日志</string>
     <string name="log_jump">跳转</string>
     <string name="log_export">导出日志</string>
     <string name="scroll_to_top">滚动到顶部</string>
@@ -317,6 +320,8 @@
     <string name="no_module_summary">请确认模块后台正在运行，点击重新连接</string>
 
     <!-- About -->
+    <string name="about_core">内核信息</string>
+    <string name="about_core_tags">内核标签</string>
     <string name="about_source_code">在 GitHub 查看源码</string>
     <string name="about_telegram">加入我们的 Telegram 频道</string>
 

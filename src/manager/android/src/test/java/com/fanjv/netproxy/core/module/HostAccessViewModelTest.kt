@@ -129,6 +129,13 @@ class HostAccessViewModelTest {
         assertEquals(false, caps.autoStart)
     }
 
+    @Test fun coreBuildIsReportedByTheConnectedHost() {
+        val info = ModuleApiResponse("api.info", "", Json.parseToJsonElement(
+            """{"version":"v9.2.1","core":{"version":"1.15.0-beta.6","arch":"arm64","tags":["with_quic"]}}"""
+        ))
+        assertEquals(CoreInfo("1.15.0-beta.6", "arm64", listOf("with_quic")), HostAvailability.fromInfo(info).core)
+    }
+
     @Test fun infoWithoutAddressDoesNotUseTheConnectionAddress() {
         val info = ModuleApiResponse("api.info", "", Json.parseToJsonElement("{}"))
         assertEquals(HostAvailability(ApiConnectionState.READY), HostAvailability.fromInfo(info))

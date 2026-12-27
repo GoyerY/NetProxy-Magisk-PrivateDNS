@@ -116,6 +116,7 @@ fun LogsScreen(
 
     var selectedTabIndex by remember { mutableIntStateOf(0) }
     var isCardView by remember { mutableStateOf(true) }
+    var level by remember { mutableStateOf<LogLevel?>(null) }
     var clearTarget by remember { mutableStateOf<LogType?>(null) }
 
     val currentType = remember(selectedTabIndex) {
@@ -130,9 +131,9 @@ fun LogsScreen(
     }
 
     val content = logsState[currentType]
-    val logs = content.entries
+    val logs = remember(content.entries, level) { content.filtered(level) }
     LaunchedEffect(currentType, content.error) {
-        if (content.error.isNotEmpty() && logs.isNotEmpty()) showMessage(content.error, isError = true)
+        if (content.error.isNotEmpty() && content.entries.isNotEmpty()) showMessage(content.error, isError = true)
     }
 
     val export = reportActions(::showMessage)
@@ -148,7 +149,7 @@ fun LogsScreen(
     }
     val backdrop = rememberBlurBackdrop()
 
-    val canChangeView = !content.loading && (logs.isNotEmpty() || content.error.isEmpty())
+    val canChangeView = !content.loading && (content.entries.isNotEmpty() || content.error.isEmpty())
     val canScroll = logs.isNotEmpty()
     val handoffDistance = with(LocalDensity.current) { 1.dp.toPx() }
     var jumpJob by remember { mutableStateOf<Job?>(null) }
@@ -205,6 +206,24 @@ fun LogsScreen(
                         onClick = { isCardView = !isCardView },
                     ),
                     DropdownItem(
+                        text = stringResource(Res.string.log_level),
+                        children = (listOf(null) + LogLevel.entries).map { option ->
+                            DropdownItem(
+                                text = option?.label() ?: stringResource(Res.string.activity_all),
+                                selected = level == option,
+                                onClick = {
+                                    if (level != option) {
+                                        jumpJob?.cancel()
+                                        level = option
+                                        listState.requestScrollToItem(0)
+                                        scrollBehavior.state.heightOffset = 0f
+                                        scrollBehavior.state.contentOffset = 0f
+                                    }
+                                },
+                            )
+                        },
+                    ),
+                    DropdownItem(
                         text = stringResource(Res.string.log_jump),
                         enabled = canScroll,
                         children = listOf(
@@ -245,7 +264,7 @@ fun LogsScreen(
             topBar = {
                 BlurredBar(backdrop) {
                     TopAppBar(
-                        title = stringResource(Res.string.logs),
+                        title = stringResource(Res.string.logs) + (level?.let { " · ${it.label()}" } ?: ""),
                         navigationIcon = {
                             BackIconButton(onClick = onBack)
                         },
@@ -293,7 +312,11 @@ fun LogsScreen(
                     item {
                         ContentStatus(
                             padding = PaddingValues(0.dp),
-                            text = stringResource(if (content.error.isNotEmpty()) Res.string.logs_read_failed else Res.string.no_logs),
+                            text = stringResource(when {
+                                content.entries.isNotEmpty() -> Res.string.no_matching_logs
+                                content.error.isNotEmpty() -> Res.string.logs_read_failed
+                                else -> Res.string.no_logs
+                            }),
                             loading = content.loading,
                             modifier = Modifier.fillParentMaxSize(),
                         )
@@ -514,15 +537,18 @@ private fun LatencyBadge(latency: String, latencyMs: Int?) {
 }
 
 @Composable
+private fun LogLevel.label() = if (this == LogLevel.UNKNOWN) stringResource(Res.string.log_unclassified) else name
+
+@Composable
 fun LogLevelBadge(level: LogLevel) {
     val tone = when (level) {
         LogLevel.INFO -> BadgeTone.INFO
         LogLevel.WARN -> BadgeTone.WARNING
         LogLevel.ERROR -> BadgeTone.ERROR
-        LogLevel.DEBUG -> BadgeTone.SUCCESS
+        LogLevel.DEBUG, LogLevel.TRACE -> BadgeTone.SUCCESS
         LogLevel.UNKNOWN -> BadgeTone.NEUTRAL
     }
-    AppBadge(text = level.name, tone = tone)
+    AppBadge(text = level.label(), tone = tone)
 }
 
 @Composable

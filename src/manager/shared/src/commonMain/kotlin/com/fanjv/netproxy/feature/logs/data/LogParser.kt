@@ -14,10 +14,11 @@ enum class LogType {
 
 /** 日志级别。 */
 enum class LogLevel {
-    DEBUG,
-    INFO,
-    WARN,
     ERROR,
+    WARN,
+    INFO,
+    DEBUG,
+    TRACE,
     UNKNOWN
 }
 
@@ -51,15 +52,15 @@ object LogParser {
 
     // 格式 1：2026-05-31T18:14:00Z INFO routing: message
     private val kernelLogPattern1 =
-        Regex("""^([\d\-T:.Z+]+)\s+([A-Z]+)\s+([^:]+):\s+(.*)$""")
+        Regex("""^([\d\-T:.Z+]+)\s+([A-Z]+)\s+(?:([^:]+):\s+)?(.*)$""")
 
     // 格式 2：INFO[0000] routing: message 或 INFO[0000] [12345] routing: message
     private val kernelLogPattern2 =
-        Regex("""^([A-Z]+)\[\d+\]\s+([^:]+):\s+(.*)$""")
+        Regex("""^([A-Z]+)\[\d+\]\s+(?:([^:]+):\s+)?(.*)$""")
 
     // 格式 3：+0800 2026-05-31 16:12:12 INFO network: message
     private val kernelLogPattern3 =
-        Regex("""^([+-]\d{4})\s+([\d\-:\s]+)\s+([A-Z]+)\s+([^:]+):\s+(.*)$""")
+        Regex("""^([+-]\d{4})\s+([\d\-:\s]+)\s+([A-Z]+)\s+(?:([^:]+):\s+)?(.*)$""")
 
     private val connectionPattern =
         Regex("""^\[(\d+)(?:\s+([^\]\s]+))?\s*\]\s*(.*)$""")
@@ -149,7 +150,7 @@ object LogParser {
             rawLine = rawLine,
             timestamp = timestamp,
             level = parseLogLevel(level),
-            tag = cleanTag,
+            tag = cleanTag.ifEmpty { "Kernel" },
             message = cleanMessage,
             outboundFlow = parseOutboundFlow(cleanMessage) ?: parseDetailOutboundFlow(cleanMessage, cleanTag),
             connectionId = connection?.groups?.get(1)?.value,
@@ -170,6 +171,7 @@ object LogParser {
 
     private fun parseLogLevel(levelStr: String): LogLevel {
         return when (levelStr.uppercase()) {
+            "TRACE" -> LogLevel.TRACE
             "DEBUG" -> LogLevel.DEBUG
             "INFO" -> LogLevel.INFO
             "WARN", "WARNING" -> LogLevel.WARN

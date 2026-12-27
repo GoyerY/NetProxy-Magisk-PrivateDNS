@@ -239,6 +239,9 @@
     <string name="kernel_logs">Core logs</string>
     <string name="raw_view">Raw view</string>
     <string name="card_view">Card view</string>
+    <string name="log_level">Log level</string>
+    <string name="log_unclassified">Unclassified</string>
+    <string name="no_matching_logs">No logs at this level</string>
     <string name="log_jump">Jump to</string>
     <string name="log_export">Export logs</string>
     <string name="scroll_to_top">Scroll to top</string>
@@ -301,6 +304,8 @@
     <string name="module_address">Local HTTP address</string>
     <string name="module_address_invalid">Use a numeric loopback HTTP address, such as http://127.0.0.1:9090</string>
     <string name="no_module_summary">Check that the module background service is running. Tap to reconnect.</string>
+    <string name="about_core">Core information</string>
+    <string name="about_core_tags">Build tags</string>
     <string name="about_source_code">View source on GitHub</string>
     <string name="about_telegram">Join our Telegram channel</string>
     <string name="settings_theme">Appearance</string>

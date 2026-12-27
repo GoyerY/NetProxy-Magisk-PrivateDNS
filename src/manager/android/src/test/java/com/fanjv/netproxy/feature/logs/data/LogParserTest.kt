@@ -1,5 +1,6 @@
 package com.fanjv.netproxy.feature.logs.data
 
+import com.fanjv.netproxy.feature.logs.presentation.LogContent
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import org.junit.Assert.assertEquals
@@ -7,6 +8,24 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LogParserTest {
+    @Test
+    fun filterUsesParsedLevelAndKeepsOriginalLinesInOrder() {
+        val lines = listOf(
+            "TRACE[0001] dns: INFO in message",
+            "INFO[0002] sing-box started",
+            "stack frame",
+            "+0800 2026-10-09 12:00:00 TRACE event",
+            "FATAL[0003] startup failed",
+        )
+        val content = LogContent(LogParser.parseKernel(lines.joinToString("\n")))
+        assertEquals(listOf(lines[0], lines[3]), content.filtered(LogLevel.TRACE).map(LogItem::rawLine))
+        assertEquals(lines[1], content.filtered(LogLevel.INFO).single().rawLine)
+        assertEquals(lines[2], content.filtered(LogLevel.UNKNOWN).single().rawLine)
+        assertEquals(lines[4], content.filtered(LogLevel.ERROR).single().rawLine)
+        assertEquals(emptyList<LogItem>(), content.filtered(LogLevel.WARN))
+        assertEquals(lines, content.filtered(null).map(LogItem::rawLine))
+    }
+
     @Test
     fun parseNativeUsesStructuredComponentEventAndResult() {
         val entries = Json.parseToJsonElement(

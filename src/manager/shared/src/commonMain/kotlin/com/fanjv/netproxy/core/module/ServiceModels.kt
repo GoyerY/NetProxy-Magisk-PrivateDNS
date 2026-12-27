@@ -24,6 +24,9 @@ data class HostCapabilities(
     val tunOnly get() = inboundBackends.singleOrNull() == "tun"
 }
 
+@Serializable
+data class CoreInfo(val version: String, val arch: String, val tags: List<String> = emptyList())
+
 data class HostAvailability(
     val state: ApiConnectionState,
     val deviceIpv4: String? = null,
@@ -32,6 +35,7 @@ data class HostAvailability(
     val version: String = "",
     val build: Long? = null,
     val platform: String = "",
+    val core: CoreInfo? = null,
 ) {
     val available: Boolean get() = state == ApiConnectionState.READY
 
@@ -46,7 +50,8 @@ data class HostAvailability(
             val interfaces = data?.get("interfaces")?.let { json.decodeFromJsonElement<List<String>>(it) }.orEmpty()
             fun value(key: String) = (data?.get(key) as? JsonPrimitive)?.content.orEmpty()
             return HostAvailability(ApiConnectionState.READY, ip, caps ?: HostCapabilities(), interfaces,
-                value("version"), value("version_code").toLongOrNull(), value("platform"))
+                value("version"), value("version_code").toLongOrNull(), value("platform"),
+                (data?.get("core") as? JsonObject)?.let { json.decodeFromJsonElement<CoreInfo>(it) })
         }
     }
 }

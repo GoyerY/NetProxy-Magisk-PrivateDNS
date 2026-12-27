@@ -133,6 +133,7 @@
                     "instance_id": "example",
                     "pid": 1234,
                     "platform": "android",
+                    "core": { "version": "1.15.0-beta.6-reF1nd", "arch": "arm64", "tags": ["with_quic", "with_utls", "with_ebpf"] },
                     "capabilities": { "inbound_backends": ["ebpf", "tun"], "app_proxy": true, "process_proxy": false, "network_matching": true, "auto_start": true, "tun_auto_redirect": true },
                     "memory": {
                       "heap_alloc_bytes": 0,
@@ -4409,6 +4410,16 @@
           "instance_id": { "type": "string" },
           "pid": { "type": "integer" },
           "platform": { "type": "string" },
+          "core": {
+            "type": "object",
+            "description": "当前宿主所安装的 sing-box 构建信息。无法读取时省略。",
+            "required": ["version", "arch", "tags"],
+            "properties": {
+              "version": { "type": "string" },
+              "arch": { "type": "string", "description": "内核目标架构，如 arm64、amd64。" },
+              "tags": { "type": "array", "items": { "type": "string" } }
+            }
+          },
           "interfaces": { "type": "array", "items": { "type": "string" }, "description": "Android 宿主入站过滤可选的网络接口名称；不可用时省略。" },
           "device_ipv4": {
             "type": "string",

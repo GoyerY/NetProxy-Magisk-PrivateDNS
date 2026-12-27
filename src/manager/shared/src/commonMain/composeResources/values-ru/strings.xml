@@ -235,6 +235,9 @@
     <string name="kernel_logs">Журнал ядра</string>
     <string name="raw_view">Исходный вид</string>
     <string name="card_view">Карточки</string>
+    <string name="log_level">Уровень журнала</string>
+    <string name="log_unclassified">Без уровня</string>
+    <string name="no_matching_logs">Нет записей этого уровня</string>
     <string name="log_jump">Перейти</string>
     <string name="log_export">Экспорт журналов</string>
     <string name="scroll_to_top">В начало</string>
@@ -297,6 +300,8 @@
     <string name="module_address">Локальный HTTP-адрес</string>
     <string name="module_address_invalid">Укажите HTTP-адрес с числовым loopback IP, например http://127.0.0.1:9090</string>
     <string name="no_module_summary">Проверьте, что фоновая служба модуля работает. Нажмите для подключения.</string>
+    <string name="about_core">Информация о ядре</string>
+    <string name="about_core_tags">Теги сборки</string>
     <string name="about_source_code">Исходный код на GitHub</string>
     <string name="about_telegram">Наш канал в Telegram</string>
     <string name="settings_theme">Оформление</string>

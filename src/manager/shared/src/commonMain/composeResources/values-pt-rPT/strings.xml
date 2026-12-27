@@ -223,6 +223,9 @@
     <string name="kernel_logs">Registos do núcleo</string>
     <string name="raw_view">Vista em bruto</string>
     <string name="card_view">Vista em cartões</string>
+    <string name="log_level">Nível de registo</string>
+    <string name="log_unclassified">Sem nível</string>
+    <string name="no_matching_logs">Nenhum registo neste nível</string>
     <string name="log_jump">Ir para</string>
     <string name="log_export">Exportar registos</string>
     <string name="scroll_to_top">Deslocar para o topo</string>
@@ -285,6 +288,8 @@
     <string name="module_address">Endereço HTTP local</string>
     <string name="module_address_invalid">Utilize um endereço HTTP de loopback numérico, como http://127.0.0.1:9090</string>
     <string name="no_module_summary">Verifique se o serviço do módulo está em execução em segundo plano. Toque para voltar a ligar.</string>
+    <string name="about_core">Informações do núcleo</string>
+    <string name="about_core_tags">Etiquetas de compilação</string>
     <string name="about_source_code">Ver código-fonte no GitHub</string>
     <string name="about_telegram">Aderir ao nosso canal do Telegram</string>
     <string name="settings_theme">Aspeto</string>
