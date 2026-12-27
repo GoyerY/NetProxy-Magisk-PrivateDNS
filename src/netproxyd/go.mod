@@ -10,7 +10,7 @@ require (
 	github.com/sagernet/bbolt v0.0.0-20261124060517-2ab7bd6d2bff
 	github.com/sagernet/netlink v0.0.0-20261125120807-b006b90aa077
 	github.com/sagernet/sing v0.9.7-0.20261221092956-36ef201ba833
-	github.com/sagernet/sing-box v1.15.0-beta.6-reF1nd
+	github.com/sagernet/sing-box v1.15.0-beta.6-reF1nd.1
 	github.com/sagernet/sing-tun v0.9.7-0.20261222125858-302c4921e72c
 	golang.org/x/sys v0.51.0
 	golang.zx2c4.com/wireguard/windows v1.1.1
@@ -18,7 +18,7 @@ require (
 	gopkg.in/yaml.v3 v3.0.1
 )
 
-replace github.com/sagernet/sing-box => github.com/reF1nd/sing-box v1.15.0-beta.6-reF1nd
+replace github.com/sagernet/sing-box => github.com/reF1nd/sing-box v1.15.0-beta.6-reF1nd.1
 
 require (
 	github.com/andybalholm/brotli v1.3.0 // indirect

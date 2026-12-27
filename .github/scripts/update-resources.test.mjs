@@ -6,6 +6,18 @@ import test from 'node:test'
 import { buildReport } from './render-update-report.mjs'
 import { actionSpecs, checkAction, goReport, npmReport, updateRule } from './update-resources.mjs'
 
+test('内核标签匹配 reF1nd 原版和数字修订版，排除主线和开发快照', () => {
+  const { singBox } = JSON.parse(readFileSync(new URL('../resources.json', import.meta.url)))
+  const pattern = new RegExp(singBox.tagPattern)
+  const tag = 'v1.15.0-beta.6-reF1nd'
+  assert.match(tag, pattern)
+  assert.match(tag + '.1', pattern)
+  assert.match(tag + '.10', pattern)
+  assert.doesNotMatch('v1.15.0-beta.6', pattern)
+  assert.doesNotMatch(tag + '-next.1', pattern)
+  assert.doesNotMatch(tag + '.rc', pattern)
+})
+
 test('资源更新记录来源、散列与条目，重复文件和下载失败不覆盖资源', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'netproxy-update-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
