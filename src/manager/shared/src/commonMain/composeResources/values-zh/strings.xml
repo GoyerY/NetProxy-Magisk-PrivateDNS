@@ -86,6 +86,8 @@
     <string name="dashboard_traffic">上传 %1$s · 下载 %2$s</string>
     <string name="dashboard_outbound_mode">出站模式</string>
     <string name="dashboard_mode_unknown">未知</string>
+    <string name="dashboard_current_node">当前节点</string>
+    <string name="dashboard_not_selected">未选择</string>
     <string name="dashboard_service_up">已运行 %1$s</string>
     <string name="dashboard_service_failed">服务异常</string>
     <string name="dashboard_service_started">服务已启动</string>

@@ -80,6 +80,8 @@
     <string name="dashboard_traffic">Отдача %1$s · Приём %2$s</string>
     <string name="dashboard_outbound_mode">Режим маршрутизации</string>
     <string name="dashboard_mode_unknown">Неизвестно</string>
+    <string name="dashboard_current_node">Текущий узел</string>
+    <string name="dashboard_not_selected">Не выбран</string>
     <string name="dashboard_service_up">Работает %1$s</string>
     <string name="dashboard_service_failed">Сбой службы</string>
     <string name="dashboard_service_started">Служба запущена</string>

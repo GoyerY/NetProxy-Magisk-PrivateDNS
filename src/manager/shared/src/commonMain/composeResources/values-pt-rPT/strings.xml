@@ -80,6 +80,8 @@
     <string name="dashboard_traffic">Envio %1$s · Transferência %2$s</string>
     <string name="dashboard_outbound_mode">Modo de saída</string>
     <string name="dashboard_mode_unknown">Desconhecido</string>
+    <string name="dashboard_current_node">Nó atual</string>
+    <string name="dashboard_not_selected">Não selecionado</string>
     <string name="dashboard_service_up">Em execução há %1$s</string>
     <string name="dashboard_service_failed">Falha no serviço</string>
     <string name="dashboard_service_started">Serviço iniciado</string>

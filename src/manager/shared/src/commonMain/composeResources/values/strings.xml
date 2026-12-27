@@ -80,6 +80,8 @@
     <string name="dashboard_traffic">Upload %1$s · Download %2$s</string>
     <string name="dashboard_outbound_mode">Outbound mode</string>
     <string name="dashboard_mode_unknown">Unknown</string>
+    <string name="dashboard_current_node">Current node</string>
+    <string name="dashboard_not_selected">Not selected</string>
     <string name="dashboard_service_up">Running for %1$s</string>
     <string name="dashboard_service_failed">Service failed</string>
     <string name="dashboard_service_started">Service started</string>
