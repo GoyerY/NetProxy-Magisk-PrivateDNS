@@ -25,9 +25,8 @@ export function classifyChanges(paths) {
   const shared = [...sourceSets].some(name => !['android', 'desktop', 'web', 'jvmCommon', 'skiko', 'wasmJs'].includes(name))
   const jvm = shared || sourceSets.has('jvmCommon')
   const android = build || daemon || jvm || sourceSets.has('android') || touches('src/defaults/config/', 'src/defaults/inbound/')
-  // Skiko、许可和图标同时参与 Web 与桌面打包。
-  const skiko = shared || sourceSets.has('skiko') || touches('src/manager/android/src/main/assets/',
-    'src/manager/android/src/main/res/drawable-nodpi/netproxy_icon_artwork.png', 'LICENSE', 'NOTICE', 'VERSION')
+  // Skiko 和许可同时参与 Web 与桌面打包。
+  const skiko = shared || sourceSets.has('skiko') || touches('src/manager/android/src/main/assets/', 'LICENSE', 'NOTICE', 'VERSION')
   const web = skiko || sourceSets.has('wasmJs') || sourceSets.has('web') || touches('.github/actions/build-manager/',
     '.github/actions/build-web/', '.github/scripts/stage-web-panel.sh')
   const desktop = build || jvm || skiko || sourceSets.has('desktop') || touches('src/defaults/') ||

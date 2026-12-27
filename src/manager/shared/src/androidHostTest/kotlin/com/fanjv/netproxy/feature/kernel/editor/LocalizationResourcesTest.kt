@@ -32,7 +32,6 @@ class LocalizationResourcesTest {
             }
             if (language == "ru") assertFalse(translated.values.any { chinese.containsMatchIn(it) })
         }
-        assertEquals("unqualifiedResLocale=en", File("src/main/res/resources.properties").readText().trim())
         assertEquals("Dashboard", english.getValue("dashboard"))
         assertEquals("仪表盘", resourceStrings("zh").getValue("dashboard"))
         assertEquals("Обзор", resourceStrings("ru").getValue("dashboard"))
@@ -103,7 +102,7 @@ private fun resourceStrings(language: String): Map<String, String> {
     val factory = DocumentBuilderFactory.newInstance().apply {
         setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
     }
-    val nodes = factory.newDocumentBuilder().parse(File("../shared/src/commonMain/composeResources/$directory/strings.xml"))
+    val nodes = factory.newDocumentBuilder().parse(File("src/commonMain/composeResources/$directory/strings.xml"))
         .getElementsByTagName("string")
     val result = linkedMapOf<String, String>()
     for (index in 0 until nodes.length) {

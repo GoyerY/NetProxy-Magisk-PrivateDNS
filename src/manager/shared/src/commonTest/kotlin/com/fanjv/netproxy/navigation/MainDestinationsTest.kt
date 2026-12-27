@@ -1,7 +1,6 @@
 package com.fanjv.netproxy.navigation
 
-import org.junit.Assert.*
-import org.junit.Test
+import kotlin.test.*
 
 class MainDestinationsTest {
     @Test fun unavailableModuleKeepsOnlyDashboardAndSettings() {

@@ -73,7 +73,7 @@ internal class SkikoInputRequest(private val engine: EditorEngine) : PlatformTex
         override val text get() = value().text
         override val selection get() = value().selection
         override val composition get() = value().composition
-        override val length get() = text.length
+        override val length get() = engine.buffer.totalLength()
         override fun get(index: Int) = text[index]
         override fun subSequence(startIndex: Int, endIndex: Int) = text.subSequence(startIndex, endIndex)
     }
@@ -104,11 +104,7 @@ internal class SkikoInputRequest(private val engine: EditorEngine) : PlatformTex
         for (command in commands) {
             when (command) {
                 is SetSelectionCommand -> if (!useEngineSelection) select(command.start, command.end)
-                is CommitTextCommand -> when {
-                    command.text == "\n" && engine.composing == null -> engine.insertNewlineAutoIndent()
-                    command.text.length == 1 && engine.composing == null -> engine.typeCharacter(command.text)
-                    else -> engine.commitText(command.text, command.newCursorPosition)
-                }
+                is CommitTextCommand -> engine.commitInput(command.text, command.newCursorPosition)
                 is SetComposingTextCommand -> engine.setComposingText(command.text, command.newCursorPosition)
                 is SetComposingRegionCommand -> engine.setComposingRegion(command.start, command.end)
                 is FinishComposingTextCommand -> engine.finishComposing()

@@ -2,8 +2,7 @@ package com.fanjv.netproxy.feature.inbound.presentation
 
 import com.fanjv.netproxy.feature.inbound.data.*
 import kotlinx.serialization.json.jsonObject
-import org.junit.Assert.*
-import org.junit.Test
+import kotlin.test.*
 
 class InboundListInputTest {
     @Test fun nativeArraysRoundTripWithoutSplittingOrTrimmingTokens() {

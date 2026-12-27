@@ -7,19 +7,17 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 class BrowserModuleTransport : ModuleApiTransport {
-    private val codec = ModuleApiCodec(Json { ignoreUnknownKeys = true; explicitNulls = false })
     private var connection: ApiConnection? = null
 
     override suspend fun reconnect(candidate: ApiConnection): ModuleApiResponse {
         val validated = candidate.validate()
         val response = fetch(validated, "/info", method = "GET")
-        val info = codec.decode(response.status, response)
+        val info = moduleCodec.decode(response.status, response)
         if (info.code != "api.info") throw ModuleApiException("api.invalid_response", "Not a NetProxy API")
         connection = validated
         return info
@@ -36,7 +34,7 @@ class BrowserModuleTransport : ModuleApiTransport {
     override suspend fun image(path: String): ByteArray {
         val response = fetch(activeConnection(), path, kind = "image", timeout = 15_000)
         val bytes = response.bytes ?: run {
-            codec.decode(response.status, response)
+            moduleCodec.decode(response.status, response)
             throw ModuleApiException("api.image_failed", "Cannot read application icon")
         }
         return ByteArray(byteLength(bytes)) { byteAt(bytes, it).toByte() }
@@ -44,12 +42,12 @@ class BrowserModuleTransport : ModuleApiTransport {
 
     override suspend fun download(path: String, query: Map<String, String>, destination: ModuleDownloadTarget) {
         val response = fetch(activeConnection(), path, query, kind = "download", filename = destination.name, timeout = 150_000)
-        if (response.status !in 200..299) codec.decode(response.status, response)
+        if (response.status !in 200..299) moduleCodec.decode(response.status, response)
     }
 
     override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit) {
         val target = activeConnection()
-        val url = endpoint(target, "/events", mapOf("topics" to topics.sorted().joinToString(",")))
+        val url = target.endpoint("/events", eventQuery(topics))
         callbackFlow {
             val handle = watchBrowser(url, target.secret, RESPONSE_LIMIT,
                 { name, content -> name in topics && trySend(ModuleEvent(name, content)).isSuccess },
@@ -70,18 +68,10 @@ class BrowserModuleTransport : ModuleApiTransport {
             "image" -> ICON_LIMIT
             else -> RESPONSE_LIMIT
         }
-        val handle = requestBrowser(endpoint(target, path, query), target.secret, method, body?.toString(), kind, filename, timeout, limit,
+        val handle = requestBrowser(target.endpoint(path, query), target.secret, method, body?.toString(), kind, filename, timeout, limit,
             { status, content, bytes -> continuation.resume(BrowserResponse(status, content, bytes)) },
             { continuation.resumeWithException(ModuleApiException("api.connection_failed", "Cannot connect to the NetProxy API")) })
         continuation.invokeOnCancellation { abort(handle) }
-    }
-
-    private fun endpoint(target: ApiConnection, path: String, query: Map<String, String>): String {
-        require(path.startsWith('/') && '?' !in path && '#' !in path)
-        val url = target.address.trimEnd('/') + "/api/v1" + path
-        return if (query.isEmpty()) url else url + query.entries.joinToString(prefix = "?", separator = "&") {
-            encodeModulePathSegment(it.key) + "=" + encodeModulePathSegment(it.value)
-        }
     }
 
     private class BrowserResponse(val status: Int, override val text: String, val bytes: JsAny?) : ModuleResponseBody()
@@ -114,6 +104,7 @@ private external fun byteAt(bytes: JsAny, index: Int): Int
         if (!response.ok) limit = Math.min(limit, 65536);
         if (!response.body || Number(response.headers.get('Content-Length')) > limit) throw new Error('Invalid length');
         const reader = response.body.getReader();
+        const decoder = output === 'json' ? new TextDecoder() : null;
         const chunks = [];
         let length = 0;
         try {
@@ -122,11 +113,14 @@ private external fun byteAt(bytes: JsAny, index: Int): Int
                 if (done) break;
                 length += value.byteLength;
                 if (length > limit) throw new Error('Response too large');
-                chunks.push(value);
+                chunks.push(decoder ? decoder.decode(value, {stream: true}) : value);
             }
         } finally { reader.releaseLock(); }
-        const blob = new Blob(chunks, {type: mime});
-        if (output === 'download') {
+        if (decoder) {
+            chunks.push(decoder.decode());
+            receive(response.status, chunks.join(''), null);
+        } else if (output === 'download') {
+            const blob = new Blob(chunks, {type: mime});
             if (!length) throw new Error('Empty response');
             const link = document.createElement('a');
             link.href = URL.createObjectURL(blob);
@@ -134,10 +128,12 @@ private external fun byteAt(bytes: JsAny, index: Int): Int
             link.click();
             setTimeout(() => URL.revokeObjectURL(link.href), 1000);
             receive(response.status, '', null);
-        } else if (output === 'image') {
-            receive(response.status, '', new Uint8Array(await blob.arrayBuffer()));
         } else {
-            receive(response.status, await blob.text(), null);
+            if (chunks.length === 1) return receive(response.status, '', chunks[0]);
+            const bytes = new Uint8Array(length);
+            let offset = 0;
+            for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+            receive(response.status, '', bytes);
         }
     })().catch(() => { controller.abort(); fail(); }).finally(() => clearTimeout(timer));
     return controller;
@@ -160,32 +156,35 @@ private external fun requestBrowser(
         const response = await fetch(url, {headers, credentials: 'omit', redirect: 'error', signal: controller.signal});
         if (!response.ok || !response.body || !/^text\/event-stream(?:;|$)/i.test(response.headers.get('Content-Type') || '')) return;
         const decoder = new TextDecoder('utf-8', {fatal: true});
-        const encoder = new TextEncoder();
         const reader = response.body.getReader();
-        let pending = '', name = '', data = '';
+        let pending = '', name = '', data = '', size = 0;
         try {
             for (;;) {
                 const {value, done} = await reader.read();
                 if (done) return;
                 resetTimeout();
-                pending += decoder.decode(value, {stream: true});
-                let start = 0, end;
-                while ((end = pending.indexOf('\n', start)) >= 0) {
-                    const line = pending.slice(start, end).replace(/\r$/, '');
-                    start = end + 1;
-                    if (line.length > limit) return;
+                // 只扫描新到的字节，保留跨块的 UTF-8 字符和未结束的行。
+                let start = 0;
+                while (start < value.length) {
+                    const end = value.indexOf(10, start);
+                    const stop = end < 0 ? value.length : end + 1;
+                    size += stop - start;
+                    if (size > limit) return;
+                    pending += decoder.decode(value.subarray(start, end < 0 ? stop : end), {stream: end < 0});
+                    if (end < 0) break;
+                    const line = pending.endsWith('\r') ? pending.slice(0, -1) : pending;
+                    pending = '';
+                    start = stop;
                     if (line === '') {
-                        if (data && (encoder.encode(data).length > limit || !receive(name, data))) return;
+                        size = 0;
+                        if (data && !receive(name, data)) return;
                         name = data = '';
                     } else if (line.startsWith('event:')) {
                         name = line.slice(6).replace(/^ /, '');
                     } else if (line.startsWith('data:')) {
                         data += (data ? '\n' : '') + line.slice(5).replace(/^ /, '');
                     }
-                    if (data.length > limit) return;
                 }
-                pending = pending.slice(start);
-                if (pending.length > limit) return;
             }
         } finally { reader.releaseLock(); }
     })().catch(() => {}).finally(() => { clearTimeout(timer); controller.abort(); finish(); });

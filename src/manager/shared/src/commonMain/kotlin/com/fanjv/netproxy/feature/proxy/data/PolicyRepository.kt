@@ -8,7 +8,6 @@ import com.fanjv.netproxy.core.config.policyGroupTypes
 import com.fanjv.netproxy.core.config.text
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -50,31 +49,39 @@ data class PolicyMember(
     val supportsDelay: Boolean get() = type != "block"
 }
 
-fun PolicySnapshot.withRuntime(runtime: PolicySnapshot?): PolicySnapshot {
+fun PolicySnapshot.withRuntime(runtime: PolicySnapshot?) = withRuntime(runtime, null)
+
+internal fun PolicySnapshot.withRuntime(runtime: PolicySnapshot?, previous: PolicySnapshot?): PolicySnapshot {
     if (runtime == null || !runtime.live || runtime.coreIdentity <= 0) return this
     val liveGroups = runtime.groups.associateBy { it.tag }
     return copy(
         live = true,
         canSelectOffline = false,
         coreIdentity = runtime.coreIdentity,
-        groups = groups.map { configured ->
+        groups = groups.mapIndexed { groupIndex, configured ->
             val live = liveGroups[configured.tag]?.takeIf { it.type.equals(configured.type, ignoreCase = true) }
-                ?: return@map configured
+                ?: return@mapIndexed configured
             // 顺序一致时直接按位置配对，只有成员增删或乱序才需要索引。
             val members by lazy(LazyThreadSafetyMode.NONE) { live.items.associateBy { it.tag } }
             var selected = ""
-            val items = configured.items.mapIndexed { index, member ->
+            // 上一帧由同一份配置生成，按配置下标增量替换，保留未改变的组和成员。
+            val old = previous?.groups?.get(groupIndex) ?: configured
+            var changed: MutableList<PolicyMember>? = null
+            configured.items.forEachIndexed { index, member ->
                 val active = live.items.getOrNull(index)?.takeIf { it.tag == member.tag } ?: members[member.tag]
                 if (active != null && active.tag == live.selected) selected = active.tag
-                member.copy(
-                    delay = if (active != null && active.supportsDelay) active.delay.coerceAtLeast(0) else 0,
-                    runtimeAvailable = active != null,
-                )
+                val delay = if (active != null && active.supportsDelay) active.delay.coerceAtLeast(0) else 0
+                val last = old.items[index]
+                if (last.delay != delay || last.runtimeAvailable != (active != null)) {
+                    val items = changed ?: old.items.toMutableList().also { changed = it }
+                    items[index] = member.copy(delay = delay, runtimeAvailable = active != null)
+                }
             }
-            configured.copy(
+            if (changed == null && old.selectable == live.selectable && old.selected == selected) old
+            else configured.copy(
                 selectable = live.selectable,
                 selected = selected,
-                items = items,
+                items = changed ?: old.items,
             )
         },
     )
@@ -157,17 +164,14 @@ class PolicyRepository(
     suspend fun runtimeSnapshot(): PolicySnapshot = client.read("/policy-groups")
 
     // 运行帧只提供状态；停服帧由模块直接读取持久配置，包含完整成员。
-    fun changes() = client.observe(setOf("groups")).map { result ->
-        result.mapCatching { it.getValue("groups").decode<PolicySnapshot>() }
-    }
+    fun changes() = client.observeTopic<PolicySnapshot>("groups")
 
     suspend fun select(identity: Long, group: String, member: String): PolicySnapshot =
-        client.json.decodeFromJsonElement(PolicySnapshot.serializer(),
-            client.post("/policy-groups/select", buildJsonObject {
-                put("core_started_at_millis", identity)
-                put("group_tag", group)
-                put("member_tag", member)
-            }).data)
+        client.postTyped("/policy-groups/select", buildJsonObject {
+            put("core_started_at_millis", identity)
+            put("group_tag", group)
+            put("member_tag", member)
+        })
 
     suspend fun delay(identity: Long, group: String) {
         client.post("/policy-groups/delay", buildJsonObject {

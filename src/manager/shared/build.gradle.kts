@@ -60,17 +60,14 @@ kotlin {
     }
 }
 
-val androidAppDir = project(":android").layout.projectDirectory
-
 tasks.withType<Test>().configureEach {
-    workingDir(androidAppDir)
     inputs.files(fileTree("src/commonMain/composeResources") { include("values*/strings.xml") },
-        layout.projectDirectory.file("src/commonMain/composeResources/files/sing-box.schema.json"), androidAppDir.file("src/main/res/resources.properties"),
+        layout.projectDirectory.file("src/commonMain/composeResources/files/sing-box.schema.json"),
         rootProject.file("../defaults/config/singbox/config.json")).withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 val copySharedArtwork = tasks.register<Sync>("copySharedArtwork") {
-    from(androidAppDir.file("src/main/res/drawable-nodpi/netproxy_icon_artwork.png")) {
+    from(layout.projectDirectory.file("artwork/drawable-nodpi/netproxy_icon_artwork.png")) {
         into("drawable")
     }
     into(layout.buildDirectory.dir("panelResources"))

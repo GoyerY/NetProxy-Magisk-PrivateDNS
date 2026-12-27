@@ -11,7 +11,7 @@ import org.junit.Test
 import java.io.File
 
 class SingBoxSchemaValidatorTest {
-    private val schemaFile = File("../shared/src/commonMain/composeResources/files/sing-box.schema.json")
+    private val schemaFile = File("src/commonMain/composeResources/files/sing-box.schema.json")
 
     private fun validator(schema: String) = SingBoxSchemaValidator(testEditorSchema(schema), localizedSchemaText("zh"))
 

@@ -3,6 +3,7 @@ package com.fanjv.netproxy.feature.proxy.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fanjv.netproxy.shared.resources.*
+import com.fanjv.netproxy.core.api.FIRST_FRAME_GRACE_MS
 import com.fanjv.netproxy.core.ui.UiText
 import com.fanjv.netproxy.core.ui.toUiText
 import com.fanjv.netproxy.feature.proxy.data.PolicyGroup
@@ -24,15 +25,25 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-data class PolicyData(
+class PolicyData(
     val configured: PolicySnapshot? = null,
     val runtime: PolicySnapshot? = null,
     val runtimeConfirmed: Boolean = runtime != null,
     val runtimeUnavailable: Boolean = false,
+    previous: PolicyData? = null,
 ) {
-    val snapshot: PolicySnapshot? by lazy {
-        configured?.withRuntime(runtime.takeUnless { runtimeUnavailable })
-    }
+    val snapshot: PolicySnapshot? = configured?.withRuntime(
+        runtime.takeUnless { runtimeUnavailable },
+        previous?.takeIf { configured === it.configured }?.snapshot,
+    )
+
+    fun copy(
+        configured: PolicySnapshot? = this.configured,
+        runtime: PolicySnapshot? = this.runtime,
+        runtimeConfirmed: Boolean = this.runtimeConfirmed,
+        runtimeUnavailable: Boolean = this.runtimeUnavailable,
+    ) = PolicyData(configured, runtime, runtimeConfirmed, runtimeUnavailable,
+        previous = this)
 }
 
 data class PolicyState(
@@ -133,14 +144,24 @@ class PolicyViewModel(
             mutable.update { it.copy(data = it.data.copy(runtimeConfirmed = false), testing = emptySet()) }
             return
         }
-        refreshConfig()
-        refreshRuntime()
+        val cold = mutable.value.data.configured == null
+        if (!cold) {
+            // 恢复前台时不能单靠同一会话重放的旧帧确认选中状态。
+            refreshConfig()
+            refreshRuntime()
+        }
         changes = viewModelScope.launch {
+            val fallback = if (cold) launch {
+                kotlinx.coroutines.delay(FIRST_FRAME_GRACE_MS)
+                refreshConfig()
+                refreshRuntime()
+            } else null
             repository.changes().collect { result ->
+                fallback?.cancel()
                 val snapshot = result.getOrNull()
                 val revision = snapshot?.configRevision.orEmpty()
                 val current = mutable.value
-                if (revision.isEmpty() || revision != configuredEventRevision || current.stale) {
+                if (revision != configuredEventRevision || current.stale || (current.data.configured == null && read?.isActive != true)) {
                     configuredEventRevision = revision
                     if (snapshot != null && !snapshot.live && snapshot.coreIdentity == 0L && revision.isNotEmpty() &&
                         current.data.runtime?.live != true && !current.operating
@@ -153,6 +174,7 @@ class PolicyViewModel(
                     }
                 }
                 if (snapshot != null && (snapshot.live || mutable.value.data.runtime?.live != true)) {
+                    runtimeRead?.cancel()
                     runtimeRevision++
                     applyRuntime(snapshot, notified = true)
                 } else {
@@ -217,7 +239,7 @@ class PolicyViewModel(
         val testing = activeTests()
         if (current.data.runtimeConfirmed && previous == snapshot && tested == current.tested && testing == current.testing) return
         mutable.value = current.copy(
-            data = PolicyData(current.data.configured, snapshot),
+            data = current.data.copy(runtime = snapshot, runtimeConfirmed = true, runtimeUnavailable = false),
             tested = tested,
             testing = testing,
         )

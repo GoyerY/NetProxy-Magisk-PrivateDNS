@@ -1,74 +1,34 @@
 package com.fanjv.netproxy.feature.catalog.presentation.nodes.edit.components
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import org.jetbrains.compose.resources.stringResource
-import androidx.compose.ui.unit.dp
+import com.fanjv.netproxy.feature.catalog.presentation.nodes.edit.NodeEditFields
 import com.fanjv.netproxy.shared.resources.*
+import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import com.fanjv.netproxy.core.ui.component.AppDropdown as OverlayDropdownPreference
+import com.fanjv.netproxy.core.ui.component.AppDropdown
 
-/** 传输层配置区。 */
+private val types = listOf("none", "ws", "grpc", "http", "httpupgrade")
+private val labels = types.map { if (it == "none") "DIRECT (TCP)" else it.uppercase() }
+
 @Composable
-internal fun TransportSection(
-    transportType: String,
-    path: String,
-    host: String,
-    serviceName: String,
-    onTransportTypeChange: (String) -> Unit,
-    onPathChange: (String) -> Unit,
-    onHostChange: (String) -> Unit,
-    onServiceNameChange: (String) -> Unit,
-    onImeDone: () -> Unit
-) {
-    val types = listOf("none", "ws", "grpc", "http", "httpupgrade")
-    Column(verticalArrangement = Arrangement.Top) {
-        SmallTitle(
-            text = stringResource(Res.string.transport_settings),
-            insideMargin = PaddingValues(start = 26.dp, top = 8.dp, bottom = 8.dp, end = 26.dp)
-        )
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .padding(bottom = 12.dp)
-        ) {
-            OverlayDropdownPreference(
+internal fun TransportSection(draft: NodeEditFields, update: UpdateNode) = with(draft) {
+    Column {
+        EditorTitle(stringResource(Res.string.transport_settings))
+        Card(modifier = editorItem) {
+            AppDropdown(
                 title = stringResource(Res.string.transport_protocol),
-                items = types.map { if (it == "none") "DIRECT (TCP)" else it.uppercase() },
+                items = labels,
                 selectedIndex = types.indexOf(transportType).coerceAtLeast(0),
-                onSelectedIndexChange = { index -> onTransportTypeChange(types[index]) }
+                onSelectedIndexChange = { update { copy(transportType = types[it]) } },
             )
         }
-        if (transportType in setOf("ws", "httpupgrade", "http", "h2")) {
-            EditorField(
-                value = path,
-                label = stringResource(Res.string.path_default),
-                onValueChange = onPathChange,
-                onImeDone = onImeDone
-            )
-            EditorField(
-                value = host,
-                label = stringResource(Res.string.domain_name_host),
-                onValueChange = onHostChange,
-                onImeDone = onImeDone
-            )
-        }
-        if (transportType == "grpc") {
-            EditorField(
-                value = serviceName,
-                label = stringResource(Res.string.service_name),
-                onValueChange = onServiceNameChange,
-                onImeDone = onImeDone
-            )
+        when (transportType) {
+            "ws", "httpupgrade", "http", "h2" -> {
+                EditorField(path, Res.string.path_default) { update { copy(path = it) } }
+                EditorField(host, Res.string.domain_name_host) { update { copy(host = it) } }
+            }
+            "grpc" -> EditorField(serviceName, Res.string.service_name) { update { copy(serviceName = it) } }
         }
     }
 }
-
-

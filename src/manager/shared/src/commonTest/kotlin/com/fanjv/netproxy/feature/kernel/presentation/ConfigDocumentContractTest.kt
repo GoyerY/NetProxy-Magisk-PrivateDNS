@@ -5,9 +5,9 @@ import com.fanjv.netproxy.core.api.*
 import com.fanjv.netproxy.core.config.ConfigSnapshot
 import com.fanjv.netproxy.core.config.ManagedConfigDocument
 import kotlinx.serialization.json.Json
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.Test
 
 class ConfigDocumentContractTest {
     private val json = Json { ignoreUnknownKeys = true }
@@ -28,7 +28,7 @@ class ConfigDocumentContractTest {
 
     @Test
     fun conflictsRemainActionableErrors() {
-        val error = assertThrows(ModuleApiException::class.java) {
+        val error = assertFailsWith<ModuleApiException> {
             ModuleApiCodec(json).decode(409,
                 """{"schema":1,"ok":false,"code":"config.conflict","message":"配置已被修改，请重新加载后再保存"}""")
         }

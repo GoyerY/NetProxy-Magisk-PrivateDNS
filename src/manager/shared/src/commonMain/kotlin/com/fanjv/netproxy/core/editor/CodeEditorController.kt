@@ -195,10 +195,9 @@ class CodeEditorController internal constructor(initialText: String = "") {
          *  用通用 Saver 而非 listSaver：超限文档要 save 出 null（跳过保存），listSaver 不允许。 */
         internal val Saver: Saver<CodeEditorController, Any> = Saver(
             save = { c ->
-                val text = c.getText()
-                if (text.length > SAVE_TEXT_LIMIT) null
+                if (c.engine.buffer.totalLength() > SAVE_TEXT_LIMIT) null
                 else listOf(
-                    text,
+                    c.getText(),
                     c.engine.selectionAnchor.line, c.engine.selectionAnchor.column,
                     c.caret.line, c.caret.column,
                     c.isModified,

@@ -23,9 +23,15 @@ class TextBuffer(initialText: String = "") {
     var version: Int by mutableIntStateOf(0)
         private set
 
-    // 整篇拼接缓存：小文档未编辑时复用，省 getText / 相等比较的 O(n) 重建；超过 CACHE_TEXT_LIMIT 的大文档
-    // 不缓存（那只是一份多余的 N 常驻）。任何改动都置空，见 replace/setText。
+    // 一次编辑后，输入法、补全与校验共用同一份快照。大文件空闲后不再保留拼接结果。
     private var cachedText: String? = null
+    private var editingLargeText = false
+    internal val needsSnapshotRelease get() = editingLargeText
+
+    internal fun releaseSnapshot() {
+        if (editingLargeText) cachedText = null
+        editingLargeText = false
+    }
 
     init {
         setText(initialText)
@@ -52,13 +58,16 @@ class TextBuffer(initialText: String = "") {
         val r = range.normalized()
         val s = tree.offsetAt(clamp(r.start))
         val e = tree.offsetAt(clamp(r.end))
-        return tree.substring(s, e - s)
+        return substring(s, e)
     }
+
+    internal fun substring(start: Int, end: Int): String =
+        if (start == 0 && end == tree.length) text() else tree.substring(start, end - start)
 
     fun text(): String {
         cachedText?.let { return it }
         val whole = tree.getText()
-        if (whole.length <= CACHE_TEXT_LIMIT) cachedText = whole
+        if (editingLargeText || whole.length <= CACHE_TEXT_LIMIT) cachedText = whole
         return whole
     }
 
@@ -76,6 +85,7 @@ class TextBuffer(initialText: String = "") {
         tree.delete(s, e - s)
         tree.insert(s, repl)
         cachedText = null
+        editingLargeText = tree.length > CACHE_TEXT_LIMIT
         version++
         return tree.positionAt(s + repl.length)
     }
@@ -83,8 +93,9 @@ class TextBuffer(initialText: String = "") {
     fun setText(text: String) {
         val normalized = normalizeNewlines(text)
         tree.reset(normalized)
-        // 小文档预热缓存（省首次 getText 重建）；大文档不缓存、避免多留一份 N。
-        cachedText = if (normalized.length <= CACHE_TEXT_LIMIT) normalized else null
+        // 原始文本已经由 PieceTree 持有，直接复用引用。
+        cachedText = normalized
+        editingLargeText = false
         version++
     }
 

@@ -3,9 +3,9 @@ package com.fanjv.netproxy.feature.logs.data
 import com.fanjv.netproxy.feature.logs.presentation.LogContent
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.Test
 
 class LogParserTest {
     @Test

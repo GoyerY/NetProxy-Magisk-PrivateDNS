@@ -521,6 +521,16 @@ class EditorEngine(initialText: String = "") {
         insert("\n" + lineText.substring(0, i))
     }
 
+    // 输入法提交候选词时不能把单个符号当成按键，否则会破坏组合区和光标位置。
+    internal fun commitInput(text: String, newCursorPosition: Int, typedKey: Boolean = true) {
+        when {
+            composing != null || text.length != 1 -> commitText(text, newCursorPosition)
+            text[0] == '\n' -> insertNewlineAutoIndent()
+            typedKey -> typeCharacter(text)
+            else -> commitText(text, newCursorPosition)
+        }
+    }
+
     fun commitText(text: String, newCursorPosition: Int) {
         val target = (composing ?: selection).normalized()
         val wasComposing = composing != null
@@ -676,13 +686,13 @@ class EditorEngine(initialText: String = "") {
     private fun textBeforeCursorString(n: Int): String {
         val off = buffer.offsetAt(selStart)
         val start = (off - n).coerceAtLeast(0)
-        return buffer.textInRange(TextRange(buffer.positionAt(start), selStart))
+        return buffer.substring(start, off)
     }
 
     private fun textAfterCursorString(n: Int): String {
         val off = buffer.offsetAt(selEnd)
-        val end = (off + n).coerceAtMost(buffer.totalLength())
-        return buffer.textInRange(TextRange(selEnd, buffer.positionAt(end)))
+        val end = off + n.coerceAtMost(buffer.totalLength() - off)
+        return buffer.substring(off, end)
     }
 
     private fun charsForCodePoints(window: String, codePoints: Int, fromEnd: Boolean): Int {

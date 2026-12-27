@@ -4,12 +4,13 @@ import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.JsonObject
 
 internal class NodeEditViewModel : ViewModel() {
     private val _draft = MutableStateFlow<NodeEditDraft?>(null)
     val draft = _draft.asStateFlow()
 
-    fun initialize(content: String) {
+    fun initialize(content: JsonObject) {
         if (_draft.value == null) _draft.value = NodeEditDraft.parse(content)
     }
 

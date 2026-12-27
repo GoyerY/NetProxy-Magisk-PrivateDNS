@@ -19,6 +19,14 @@ data class ApiConnection(
         return this
     }
 
+    internal fun endpoint(path: String, query: Map<String, String>): String {
+        require(path.startsWith('/') && '?' !in path && '#' !in path)
+        val url = address.trimEnd('/') + "/api/v1" + path
+        return if (query.isEmpty()) url else url + query.entries.joinToString(prefix = "?", separator = "&") {
+            encodeModulePathSegment(it.key) + "=" + encodeModulePathSegment(it.value)
+        }
+    }
+
     override fun toString() = "ApiConnection(address=$address)"
 
     companion object {

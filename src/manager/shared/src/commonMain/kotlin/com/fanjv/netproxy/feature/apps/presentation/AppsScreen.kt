@@ -45,6 +45,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import com.fanjv.netproxy.core.ui.userMessage
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -128,7 +130,13 @@ fun AppIcon(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val icon = remember(app.iconKey, AppIconCache.revision) { AppIconCache.cachedIcon(app.iconKey) }
+    val key = app.iconKey
+    val icon = remember(key) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            AppIconCache.revision
+            AppIconCache.cachedIcon(key)
+        }
+    }.value
 
     Box(
         modifier = modifier

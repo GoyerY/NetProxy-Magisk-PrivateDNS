@@ -5,9 +5,6 @@ package com.fanjv.netproxy.core.ui.component
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.text.PlatformTextStyle
-
-internal actual fun platformNoFontPadding(): PlatformTextStyle? = null
 
 @Composable
 internal actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {

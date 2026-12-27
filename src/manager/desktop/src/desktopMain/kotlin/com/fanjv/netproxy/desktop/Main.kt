@@ -27,6 +27,7 @@ import java.awt.FileDialog
 import java.io.File
 import java.util.prefs.Preferences
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -54,7 +55,7 @@ fun main() = application {
                 persistContent = { preferences.put("apiConnection", it); preferences.flush() },
             )
         }
-        val api = remember { NetProxyApiClient(LocalHttpTransport(connections), scope) }
+        val api = remember { NetProxyApiClient(LocalHttpTransport(connections), scope + Dispatchers.IO) }
         val access = remember { HostAccessViewModel(LocalHostEnvironment(api), scope) }
         val parent = window
         val version = remember { System.getProperty("netproxy.client.version", "") }

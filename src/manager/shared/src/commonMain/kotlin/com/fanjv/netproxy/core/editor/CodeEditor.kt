@@ -511,8 +511,10 @@ internal fun CodeEditor(
     // 整表丢弃、可见行全部重测。失效改由下方按行「内容 + 着色段」比对精确处理（本行被编辑、或上游块标量
     // 状态改变本行着色才重测；插入/删除行的下标平移也会因内容不符自然重测）。有界 LRU：超上限淘汰最久未用。
     // engine 入 key 同 narrowCache：跨文档的 version 快路径不可比。
-    val layoutCache = remember(engine, softWrap, widthBucket, fontSizeSp, colors, highlighter) {
-        LruCache<Int, CachedLayout>(4096)
+    // 缓存约四屏，按 32 行分档，键盘动画期间不逐帧重建。
+    val cacheLines = ((viewportHeight / lineHeightPx).toInt() / 32 + 1).coerceIn(2, 8) * 128
+    val layoutCache = remember(engine, softWrap, widthBucket, fontSizeSp, colors, highlighter, cacheLines) {
+        LruCache<Int, CachedLayout>(cacheLines)
     }
 
     fun layoutFor(line: Int): TextLayoutResult? {
@@ -809,6 +811,10 @@ internal fun CodeEditor(
         caretHandleVisible = false
         showTouchMenu = false
         showContextMenu = false
+        if (engine.buffer.needsSnapshotRelease) {
+            delay(1_000)
+            engine.buffer.releaseSnapshot()
+        }
     }
 
     // 触屏悬浮条在「拖手柄 / 长按框选」结算后复现：观察 (handleDragActive || selectionDragActive) 的真→假沿，
@@ -1848,6 +1854,7 @@ internal fun CodeEditor(
         ) {
             EditorCanvas(
                 engine = engine,
+                cacheLines = cacheLines,
                 colors = colors,
                 textMeasurer = measurer,
                 textStyle = textStyle,

@@ -24,6 +24,7 @@ val managerVersion = rootProject.extra["netproxyClientVersion"].toString()
 val managerBuildId = providers.gradleProperty("netproxyManagerBuildId").orNull ?: "local"
 
 android {
+    sourceSets.getByName("main").res.srcDir(rootProject.file("shared/artwork"))
     namespace = "com.fanjv.netproxy"
     compileSdk {
         version = release(37) {

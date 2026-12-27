@@ -7,6 +7,13 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 
 class TextBufferTest {
+    @Test fun fullSelectionReusesTextAndPartialSelectionKeepsItsBounds() {
+        val initial = "ab\n字符"
+        val buffer = TextBuffer(initial)
+        assertSame(initial, buffer.substring(0, initial.length))
+        assertEquals("b\n字", buffer.substring(1, 4))
+    }
+
     @Test
     fun splitsInitialTextIntoLines() {
         val b = TextBuffer("a\nbb\nccc")
@@ -81,13 +88,20 @@ class TextBufferTest {
     }
 
     @Test
-    fun largeTextNotCachedToAvoidResidentCopy() {
-        // 超过缓存上限的大文档不常驻整篇：每次 text() 重建，避免多留一份 N（IME 已窗口化、不再高频拉全篇）。
-        val big = "a".repeat(1_100_000) // > CACHE_TEXT_LIMIT (1_000_000)
-        val b = TextBuffer(big)
-        val first = b.text()
-        assertEquals(big.length, first.length)
-        assertNotSame(first, b.text()) // 未缓存：两次不同实例
+    fun largeTextReusesOriginalAndReleasesEditedSnapshotWhenIdle() {
+        val big = "a".repeat(1_100_000)
+        val buffer = TextBuffer(big)
+        assertSame(big, buffer.text())
+        buffer.replace(TextRange.cursor(buffer.endPosition()), "b")
+        val edited = buffer.text()
+        assertEquals(big + "b", edited)
+        assertSame(edited, buffer.text())
+        buffer.releaseSnapshot()
+        assertNotSame(edited, buffer.text())
+        assertNotSame(buffer.text(), buffer.text())
+        buffer.replace(TextRange.cursor(buffer.endPosition()), "c")
+        assertSame(buffer.text(), buffer.text())
+        assertEquals(big + "bc", buffer.text())
     }
 
     @Test

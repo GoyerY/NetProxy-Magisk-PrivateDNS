@@ -2,8 +2,7 @@ package com.fanjv.netproxy.feature.inbound.data
 
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import org.junit.Assert.*
-import org.junit.Test
+import kotlin.test.*
 
 class InboundJsonTest {
     @Test fun ebpfMissingAndEmptyDataPlanesUseModuleDefaultWithoutWritingIt() {
@@ -43,7 +42,7 @@ class InboundJsonTest {
         assertEquals(listOf("socket_assign", "cgroup"), LOCAL_EBPF_DATA_PLANES)
         assertEquals(listOf("socket_assign", "packet_rewrite"), SHARED_EBPF_DATA_PLANES)
         for ((path, plane) in listOf("local" to "tc", "local" to "packet_rewrite", "shared" to "cgroup", "shared" to "tc", "other" to "socket_assign")) {
-            assertThrows(IllegalArgumentException::class.java) { original.withEbpfDataPlane(path, plane) }
+            assertFailsWith<IllegalArgumentException> { original.withEbpfDataPlane(path, plane) }
         }
         assertEquals("tc", original.objectAt("local").ebpfDataPlane())
         assertEquals("tc", original.withPath(listOf("shared", "allow_default_upstream_interface"), JsonPrimitive(true)).objectAt("local").ebpfDataPlane())

@@ -501,6 +501,16 @@ class LocalHttpTransportTest {
         assertEquals(before.connectionIndex, after.connectionIndex)
     }
 
+    @Test fun sseJoinsMultilineUtf8AndResetsAtFrameBoundaries() = runBlocking {
+        server.enqueue(MockResponse.Builder().addHeader("Content-Type", "text/event-stream")
+            .body("event: status\r\ndata: 中文\r\ndata: 第二行\r\n\r\nevent: status\ndata:X\n\n")
+            .throttleBody(3, 2, TimeUnit.MILLISECONDS).build())
+        val frames = mutableListOf<ModuleEvent>()
+        val error = runCatching { transport.watch(setOf("status")) { frames += it } }.exceptionOrNull()
+        assertEquals("api.disconnected", (error as ModuleApiException).resultCode)
+        assertEquals(listOf(ModuleEvent("status", "中文\n第二行"), ModuleEvent("status", "X")), frames)
+    }
+
     @Test fun sseEndOfStreamIsAnExplicitFailure() = runBlocking {
         server.enqueue(MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body(": heartbeat\n\n").build())
         val error = runCatching { transport.watch(setOf("status")) {} }.exceptionOrNull() as ModuleApiException
