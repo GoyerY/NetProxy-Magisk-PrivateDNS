@@ -2978,7 +2978,7 @@
         "summary": "使用浏览器或认证密钥登录 Tailscale",
         "parameters": [],
         "requestBody": {
-          "description": "留空或发送空对象以获取浏览器登录链接。提供认证密钥会重载服务，仅适用于尚未登录的受管端点。",
+          "description": "留空或发送空对象以获取浏览器登录链接。提供认证密钥会重载服务，仅适用于尚未登录的受管端点。自建服务器的密钥登录还需传入端点的 control_url。",
           "content": {
             "application/json": {
               "schema": {
@@ -2988,10 +2988,18 @@
                   "auth_key": {
                     "type": "string",
                     "writeOnly": true,
-                    "pattern": "^tskey-auth-\\S+$",
+                    "pattern": "^\\S+$",
                     "maxLength": 4096
+                  },
+                  "control_url": {
+                    "type": "string",
+                    "pattern": "^https://[^/?#@\\s]+$",
+                    "description": "与受管端点完全一致的 HTTPS 来源，用于确认密钥接收方。官方服务省略。"
                   }
-                }
+                },
+                "if": { "required": ["control_url"] },
+                "then": { "required": ["auth_key"] },
+                "else": { "properties": { "auth_key": { "pattern": "^tskey-auth-\\S+$" } } }
               },
               "example": {}
             }
@@ -4337,7 +4345,8 @@
           },
           "auth_url": {
             "type": "string",
-            "pattern": "^https://login\\.tailscale\\.com/"
+            "pattern": "^https://[^/?#@\\s]+/",
+            "description": "官方登录域名或当前自建控制服务器的同源登录链接，不应记录或缓存。"
           },
           "key_auth": {
             "type": "boolean",

@@ -62,6 +62,40 @@ class TailnetTest {
     }
 
     @Test
+    fun controlServerRoundTripAndLogin() {
+        val official = Tailnet(original).update(true)
+        val base = Tailnet(NativeRules.parse(official))
+        assertTrue(base.acceptsLoginUrl("https://login.tailscale.com/a/example"))
+        assertFalse(base.acceptsLoginUrl("https://hs.example.org/register/example"))
+        assertFalse(base.validKey("preauth-example"))
+        assertTrue(base.validKey("tskey-auth-example"))
+        val control = Tailnet.normalizeControlUrl(" HTTPS://HS.Example.org:8443/ ")
+        assertEquals("https://hs.example.org:8443", control)
+        val custom = Tailnet(NativeRules.parse(base.update(true, control = control)))
+        assertTrue(custom.editable)
+        assertTrue(custom.validKey("preauth-example"))
+        assertFalse(custom.validKey("bad key"))
+        assertTrue(custom.acceptsLoginUrl("$control/register/example"))
+        for (url in listOf("https://hs.example.org/a", "https://login.tailscale.com/a", "$control@other.example.org/a", "javascript:example")) {
+            assertFalse(custom.acceptsLoginUrl(url))
+        }
+        val renamed = Tailnet(NativeRules.parse(custom.update(true, true, "desk")))
+        assertEquals(control, renamed.controlUrl)
+        assertEquals(official, custom.update(true, control = ""))
+        assertEquals(original.root, NativeRules.parse(custom.update(false)).root)
+    }
+
+    @Test
+    fun controlServerValidation() {
+        assertEquals("", Tailnet.normalizeControlUrl("https://controlplane.tailscale.com:443/"))
+        assertTrue(Tailnet.validControlUrl("https://[2001:db8::1]:8443"))
+        for (input in listOf("/", "http://hs.example.org", "https://host:65536", "https://user@host", "https://host/?token=1",
+            "https://host/#part", "https://host/admin", "https://host:0", "https://.invalid", "https://a..b", "https://[::::]")) {
+            assertFalse(Tailnet.validControlUrl(Tailnet.normalizeControlUrl(input)), input)
+        }
+    }
+
+    @Test
     fun customEntriesAreNotOverwritten() {
         val managed = Tailnet(original).update(true)
         for (content in listOf(

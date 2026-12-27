@@ -804,6 +804,9 @@
     <string name="tailnet_start">Iniciar serviço</string>
     <string name="tailnet_loading">Verificando o status do Tailscale…</string>
     <string name="tailnet_sign_in">Entrar</string>
+    <string name="tailnet_control">Servidor de controle</string>
+    <string name="tailnet_official">Oficial</string>
+    <string name="tailnet_control_hint">Informe um endereço HTTPS com porta opcional. Deixe em branco para usar o serviço oficial do Tailscale.</string>
     <string name="tailnet_paused">Tailscale pausado</string>
     <string name="tailnet_login">Entrar pelo navegador</string>
     <string name="tailnet_key_login">Entrar com chave de autenticação</string>

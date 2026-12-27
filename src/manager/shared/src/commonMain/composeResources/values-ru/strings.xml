@@ -800,6 +800,9 @@
     <string name="tailnet_start">Запустить службу</string>
     <string name="tailnet_loading">Проверка состояния Tailscale…</string>
     <string name="tailnet_sign_in">Вход</string>
+    <string name="tailnet_control">Сервер управления</string>
+    <string name="tailnet_official">Официальный</string>
+    <string name="tailnet_control_hint">Введите HTTPS-адрес с портом или без него. Оставьте поле пустым для использования сервиса Tailscale.</string>
     <string name="tailnet_paused">Подключение к Tailscale приостановлено</string>
     <string name="tailnet_login">Войти через браузер</string>
     <string name="tailnet_key_login">Войти по ключу авторизации</string>

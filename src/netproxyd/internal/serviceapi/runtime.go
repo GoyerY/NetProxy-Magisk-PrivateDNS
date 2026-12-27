@@ -18,7 +18,7 @@ type Runtime struct {
 	active *Endpoint
 }
 
-type Endpoint struct{ address, secret string }
+type Endpoint struct{ address, secret, tailscaleControl string }
 
 func Load(path string) (*Endpoint, error) {
 	data, err := os.ReadFile(path)
@@ -26,6 +26,11 @@ func Load(path string) (*Endpoint, error) {
 		return nil, err
 	}
 	var config struct {
+		Endpoints []struct {
+			Type       string `json:"type"`
+			Tag        string `json:"tag"`
+			ControlURL string `json:"control_url"`
+		} `json:"endpoints"`
 		Services []struct {
 			Type   string `json:"type"`
 			Listen string `json:"listen"`
@@ -71,10 +76,15 @@ func Load(path string) (*Endpoint, error) {
 		if s.Secret == "" || strings.TrimSpace(s.Secret) != s.Secret || strings.ContainsAny(s.Secret, "\r\n\x00") {
 			return nil, errors.New("Service API 密钥为空或格式无效")
 		}
-		endpoint = &Endpoint{net.JoinHostPort(addr.String(), strconv.Itoa(int(s.Port))), s.Secret}
+		endpoint = &Endpoint{address: net.JoinHostPort(addr.String(), strconv.Itoa(int(s.Port))), secret: s.Secret}
 	}
 	if endpoint == nil {
 		return nil, errors.New("缺少 type 为 api 的 Service API 服务")
+	}
+	for _, ep := range config.Endpoints {
+		if ep.Type == "tailscale" && ep.Tag == TailscaleTag {
+			endpoint.tailscaleControl = ep.ControlURL
+		}
 	}
 	return endpoint, nil
 }
@@ -102,5 +112,9 @@ func (r *Runtime) Client() (*Client, error) {
 }
 
 func (e *Endpoint) Client() (*Client, error) {
-	return New(e.address, e.secret)
+	client, err := New(e.address, e.secret)
+	if err == nil {
+		client.tailscaleControl = e.tailscaleControl
+	}
+	return client, err
 }

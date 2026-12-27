@@ -19,7 +19,7 @@ func TestTailscaleLoginOnlyStagesRuntimeKey(t *testing.T) {
 	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	restore, err := stageTailscaleKey(path, key)
+	restore, err := stageTailscaleKey(path, TailscaleLogin{Key: key})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,8 +39,30 @@ func TestTailscaleLoginOnlyStagesRuntimeKey(t *testing.T) {
 	}
 	for _, replace := range []string{`"tag":"custom"`, `"tag":"netproxy-tailscale","control_url":"https://example.org"`, `"tag":"netproxy-tailscale","auth_key":"custom"`} {
 		config := strings.Replace(original, `"tag":"netproxy-tailscale"`, replace, 1)
-		if _, err := withTailscaleKey([]byte(config), key); err == nil {
+		if _, err := withTailscaleKey([]byte(config), TailscaleLogin{Key: key}); err == nil {
 			t.Fatal("不应向自定义端点传递密钥")
+		}
+	}
+}
+
+func TestTailscaleKeyBoundToControlServer(t *testing.T) {
+	const server = "https://hs.example.org:8443"
+	config := []byte(`{"endpoints":[{"type":"tailscale","tag":"netproxy-tailscale","control_url":"` + server + `"}]}`)
+	login := TailscaleLogin{ControlURL: server, Key: "preauth-fixture"}
+	staged, err := withTailscaleKey(config, login)
+	if err != nil || !strings.Contains(string(staged), login.Key) || !strings.Contains(string(staged), server) {
+		t.Fatal("未正确写入自建服务器临时密钥")
+	}
+	clean, err := withTailscaleKey(staged, TailscaleLogin{})
+	if err != nil || strings.Contains(string(clean), login.Key) || !strings.Contains(string(clean), server) {
+		t.Fatal("运行配置必须隐藏密钥，保留控制服务器")
+	}
+	for _, other := range []TailscaleLogin{
+		{Key: "tskey-auth-fixture"}, {ControlURL: "https://hs.example.org", Key: login.Key},
+		{ControlURL: server, Key: "invalid key"},
+	} {
+		if _, err := withTailscaleKey(config, other); err == nil {
+			t.Fatal("不能向不匹配的控制服务器提交密钥")
 		}
 	}
 }

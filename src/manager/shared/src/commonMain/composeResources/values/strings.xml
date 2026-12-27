@@ -804,6 +804,9 @@
     <string name="tailnet_start">Start service</string>
     <string name="tailnet_loading">Checking Tailscale status…</string>
     <string name="tailnet_sign_in">Sign in</string>
+    <string name="tailnet_control">Control server</string>
+    <string name="tailnet_official">Official</string>
+    <string name="tailnet_control_hint">Enter an HTTPS address with an optional port. Leave blank to use Tailscale.</string>
     <string name="tailnet_paused">Tailscale is paused</string>
     <string name="tailnet_login">Sign in with a browser</string>
     <string name="tailnet_key_login">Sign in with an auth key</string>

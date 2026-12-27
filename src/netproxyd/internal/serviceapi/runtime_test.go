@@ -29,3 +29,34 @@ func TestServiceConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestTailscaleControlOrigin(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	const doc = `{"services":[{"type":"api","listen":"127.0.0.1","listen_port":3456,"secret":"fixture"}],
+		"endpoints":[{"type":"tailscale","tag":"netproxy-tailscale","control_url":"https://hs.example.org:8443"},
+			{"type":"tailscale","tag":"other","control_url":"https://other.example.org"}]}`
+	if err := os.WriteFile(path, []byte(doc), 0600); err != nil {
+		t.Fatal(err)
+	}
+	client, err := (&Runtime{Config: path}).Client()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	control := client.tailscaleControl
+	if !validTailscaleLoginURL(control, "https://hs.example.org:8443/register/example?ok=1") ||
+		!validTailscaleLoginURL("", "https://login.tailscale.com/a/example") ||
+		!validTailscaleLoginURL("https://hs.example.org:443", "https://hs.example.org/register/example") {
+		t.Fatal("应接受当前控制服务器的同源登录链接")
+	}
+	for _, link := range []string{
+		"https://login.tailscale.com/a/example", "https://other.example.org/register/example",
+		"https://hs.example.org/register/example", "https://hs.example.org.invalid:8443/register/example",
+		"https://user@hs.example.org:8443/register/example", "http://hs.example.org:8443/register/example",
+		"https://hs.example.org:8443@other.example.org/register/example", "javascript:alert(1)",
+	} {
+		if validTailscaleLoginURL(control, link) {
+			t.Errorf("不应允许 %q", link)
+		}
+	}
+}

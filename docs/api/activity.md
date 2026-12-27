@@ -25,7 +25,9 @@
 
 会话操作返回 `accepted: true` 表示已提交，不代表已登录。`NeedsLogin` 时由用户打开登录链接，`Running` 时显示设备。端点或服务不可用时返回 `502 tailscale.unavailable`。登录地址、设备名和 IP 都是敏感信息，不要记录或缓存响应。
 
-认证密钥仅通过 JSON 请求体传递，不能放在 URL 中。密钥登录会重载运行实例，不修改主配置。若快照同时返回 `key_auth: true` 和 `NeedsLogin`，可提示用户检查密钥或改用浏览器。设备名称通过主配置端点的 `hostname` 设置，不属于登录参数。
+控制服务器由主配置受管端点的 `control_url` 指定，省略时使用官方服务。浏览器登录只返回官方登录域名或与当前自建控制服务器同源的 HTTPS 链接。管理器关闭组网时用 `netproxy/last_tailscale_control_url` 记住地址，重新开启时写回端点。此分区不改变正在运行的服务器。
+
+密钥登录仅通过 JSON 请求体传递密钥，不放在 URL 中。官方服务提交 `{"auth_key":"tskey-auth-…"}`；自建服务提交 `{"control_url":"https://hs.example.com","auth_key":"…"}`。该地址必须与端点一致，只用于核对密钥接收方，不能用于切换服务器。密钥登录会重载运行实例，不修改主配置。若快照同时返回 `key_auth: true` 和 `NeedsLogin`，可提示用户检查密钥或改用浏览器。设备名称通过主配置端点的 `hostname` 设置，不属于登录参数。
 
 ## 查询历史流量
 

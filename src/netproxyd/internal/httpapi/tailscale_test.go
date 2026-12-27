@@ -13,6 +13,23 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
+func TestLastTailscaleServer(t *testing.T) {
+	s := resourceFixture(t)
+	defer s.activity.Close()
+	const path = "/api/v1/configs/netproxy%2Flast_tailscale_control_url"
+	var snapshot map[string]string
+	resourceAssertSuccess(t, s, "GET", path, "", "config.read", &snapshot)
+	for _, control := range []string{"https://hs.example.org:8443", ""} {
+		content := resourceJSON(t, map[string]string{"last_tailscale_control_url": control})
+		input := resourceJSON(t, map[string]string{"revision": snapshot["revision"], "content": content})
+		resourceAssertSuccess(t, s, "PUT", path, input, "config.apply", nil)
+		resourceAssertSuccess(t, s, "GET", path, "", "config.read", &snapshot)
+		if !bytes.Contains([]byte(snapshot["content"]), []byte(`"`+control+`"`)) {
+			t.Fatal("未恢复上次控制服务器选择")
+		}
+	}
+}
+
 func TestPublicTailscale(t *testing.T) {
 	s := resourceFixture(t)
 	defer s.activity.Close()
@@ -23,7 +40,10 @@ func TestPublicTailscale(t *testing.T) {
 	if w, _ := resourceRequest(t, s, "POST", path+"/session", `{"tag":"other"}`); w.Code != 400 {
 		t.Fatal(w.Code)
 	}
-	for _, body := range []string{`{"auth_key":""}`, `{"auth_key":"invalid"}`, `{"auth_key":"tskey-auth-secret extra"}`} {
+	for _, body := range []string{`{"auth_key":""}`, `{"auth_key":"invalid"}`, `{"auth_key":"tskey-auth-secret extra"}`,
+		`{"control_url":"https://hs.example.org"}`, `{"control_url":"https://user@hs.example.org","auth_key":"preauth"}`,
+		`{"control_url":"https://hs.example.org:65536","auth_key":"preauth"}`, `{"control_url":"https://hs.example.org?q=1","auth_key":"preauth"}`,
+		`{"control_url":"http://hs.example.org","auth_key":"preauth"}`} {
 		w, _ := resourceRequest(t, s, "POST", path+"/session", body)
 		if w.Code != 400 || bytes.Contains(w.Body.Bytes(), []byte("tskey-")) {
 			t.Fatal("应拒绝无效密钥，不能回显原始值")

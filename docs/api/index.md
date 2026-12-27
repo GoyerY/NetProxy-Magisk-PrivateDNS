@@ -40,7 +40,7 @@ Linux 支持 TUN 和 eBPF，Windows 只支持 TUN。三端均可通过 `GET /api
 
 ## 修改配置
 
-后台配置目标为 `netproxy`、`netproxy/api`、`netproxy/wifi`、`netproxy/auto_start` 和 `netproxy/traffic_statistics`。先读 `GET /configs` 取得目标，检查 editable。在保存前使用同一份 revision 校验。revision 是不透明字符串，不等于资源的数字修订号。
+后台配置目标为 `netproxy`、`netproxy/api`、`netproxy/wifi`、`netproxy/auto_start`、`netproxy/traffic_statistics` 和 `netproxy/last_tailscale_control_url`。先读 `GET /configs` 取得目标，检查 editable。在保存前使用同一份 revision 校验。revision 是不透明字符串，不等于资源的数字修订号。
 
 ```js
 async function request(path, method = 'GET', body) {

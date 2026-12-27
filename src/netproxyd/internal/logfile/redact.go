@@ -26,7 +26,7 @@ var (
 		"hwid": {}, "hostname": {}, "password": {}, "pre_shared_key": {}, "private_key": {},
 		"private_key_passphrase": {}, "private_key_path": {}, "proxy_authorization": {},
 		"psk": {}, "public_key": {}, "secret": {}, "short_id": {}, "token": {},
-		"url": {}, "user_agent": {}, "username": {}, "uuid": {},
+		"url": {}, "control_url": {}, "last_tailscale_control_url": {}, "user_agent": {}, "username": {}, "uuid": {},
 		"proxy_apps": {}, "bypass_apps": {}, "include_package": {}, "exclude_package": {},
 	}
 )

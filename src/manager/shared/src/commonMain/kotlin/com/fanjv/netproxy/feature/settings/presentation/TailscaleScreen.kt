@@ -19,6 +19,7 @@ import com.fanjv.netproxy.feature.routing.model.Tailnet
 import com.fanjv.netproxy.shared.resources.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
@@ -30,7 +31,11 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles
 
-private enum class TailnetField { Hostname, Key }
+private enum class TailnetField(val title: StringResource, val hint: StringResource, val keyboard: KeyboardType) {
+    Hostname(Res.string.tailnet_hostname, Res.string.tailnet_hostname_hint, KeyboardType.Ascii),
+    Control(Res.string.tailnet_control, Res.string.tailnet_control_hint, KeyboardType.Uri),
+    Key(Res.string.tailnet_key_login, Res.string.tailnet_key_hint, KeyboardType.Password),
+}
 
 @Composable
 internal fun TailscaleScreen(model: TailscaleViewModel, back: () -> Unit) {
@@ -41,7 +46,7 @@ internal fun TailscaleScreen(model: TailscaleViewModel, back: () -> Unit) {
     val enabled = pendingEnabled ?: (current?.enabled == true)
     val showDetails = enabled && current?.editable == true
     val status = if (showDetails && current?.enabled == true)
-        model.status.collectAsStateWithLifecycle(null).value else null
+        key(current.controlUrl) { model.status.collectAsStateWithLifecycle(null).value } else null
     val uri = LocalUriHandler.current
     val clipboard = LocalClipboard.current
     val copied = stringResource(Res.string.apps_copied)
@@ -51,7 +56,8 @@ internal fun TailscaleScreen(model: TailscaleViewModel, back: () -> Unit) {
     var failed by remember { mutableStateOf(false) }
     var device by remember { mutableStateOf<TailDevice?>(null) }
     var logout by remember { mutableStateOf(false) }
-    var editor by remember { mutableStateOf<TailnetField?>(null) }
+    val signedIn = status?.state in listOf("Running", "NeedsMachineAuth", "NeedsTailnetLock")
+    var editor by remember(signedIn, current?.controlUrl) { mutableStateOf<TailnetField?>(null) }
 
     fun run(action: suspend () -> Unit) {
         if (busy) return
@@ -115,7 +121,7 @@ internal fun TailscaleScreen(model: TailscaleViewModel, back: () -> Unit) {
                 })
             }
         }, titleTopPadding = firstSectionTitleTopPadding)
-        if (!showDetails) return@SettingsList
+        if (!showDetails || current == null) return@SettingsList
         if (status == null) {
             item("tailnet:loading") {
                 Row(
@@ -130,6 +136,11 @@ internal fun TailscaleScreen(model: TailscaleViewModel, back: () -> Unit) {
             }
             return@SettingsList
         }
+        val control = CardItem("control") {
+            ArrowPreference(title = stringResource(Res.string.tailnet_control),
+                summary = current.controlUrl.removePrefix("https://").ifEmpty { stringResource(Res.string.tailnet_official) },
+                onClick = { if (!busy) editor = TailnetField.Control })
+        }
         when (status.state) {
             "Running" -> groupedCardSection("devices", {
                 status.network.ifBlank { stringResource(Res.string.tailnet_devices) }
@@ -143,8 +154,9 @@ internal fun TailscaleScreen(model: TailscaleViewModel, back: () -> Unit) {
                 if (isEmpty()) add(CardItem("empty") { BasicComponent(title = stringResource(Res.string.tailnet_empty)) })
             })
             "NeedsLogin" -> groupedCardSection("login", { stringResource(Res.string.tailnet_sign_in) }, listOf(
+                control,
                 CardItem("browser") {
-                    if (status.authUrl.startsWith("https://login.tailscale.com/")) {
+                    if (current.acceptsLoginUrl(status.authUrl)) {
                         val error = stringResource(Res.string.tailnet_browser_error)
                         ArrowPreference(title = stringResource(Res.string.tailnet_login),
                             summary = stringResource(Res.string.tailnet_auth), enabled = !busy, onClick = {
@@ -163,7 +175,7 @@ internal fun TailscaleScreen(model: TailscaleViewModel, back: () -> Unit) {
                         enabled = !busy, onClick = { editor = TailnetField.Key })
                 },
             ))
-            else -> groupedCardItems("status", listOf(CardItem("state") {
+            else -> groupedCardItems("status", listOfNotNull(control.takeUnless { signedIn }, CardItem("state") {
                 when (status.state) {
                     "ServiceStopped" -> ArrowPreference(
                         title = stringResource(Res.string.tailnet_start), summary = stringResource(Res.string.service_stopped),
@@ -177,7 +189,7 @@ internal fun TailscaleScreen(model: TailscaleViewModel, back: () -> Unit) {
                 }
             }), outerTopPadding = 12.dp)
         }
-        if (status.state in listOf("Running", "NeedsMachineAuth", "NeedsTailnetLock")) {
+        if (signedIn) {
             groupedCardItems("session", listOf(CardItem("logout") {
                 BasicComponent(title = stringResource(Res.string.tailnet_logout),
                     titleColor = BasicComponentDefaults.titleColor(colorScheme.error),
@@ -186,11 +198,12 @@ internal fun TailscaleScreen(model: TailscaleViewModel, back: () -> Unit) {
         }
     }
     editor?.let { field ->
-        if (current != null) TailnetInput(field, current.hostname, { editor = null }) { value ->
+        if (current != null) TailnetInput(field, current, { editor = null }) { value ->
             editor = null
             run {
                 when (field) {
                     TailnetField.Hostname -> model.change(true, current.acceptRoutes, value)
+                    TailnetField.Control -> model.change(true, current.acceptRoutes, control = value)
                     TailnetField.Key -> model.session(true, value)
                 }
             }
@@ -227,26 +240,38 @@ internal fun TailscaleScreen(model: TailscaleViewModel, back: () -> Unit) {
 }
 
 @Composable
-private fun TailnetInput(field: TailnetField, hostname: String, dismiss: () -> Unit, submit: (String) -> Unit) {
+private fun TailnetInput(field: TailnetField, current: Tailnet, dismiss: () -> Unit, submit: (String) -> Unit) {
     val secret = field == TailnetField.Key
-    var input by remember(field) { mutableStateOf(if (secret) "" else hostname) }
-    val value = input.trim()
-    val valid = if (secret) value.startsWith("tskey-auth-") && value.length in 12..4096 && value.none(Char::isWhitespace)
-        else Tailnet.validHostname(value)
-    val title = stringResource(if (secret) Res.string.tailnet_key_login else Res.string.tailnet_hostname)
-    AppBottomSheet(true, title, dismiss) {
+    val initial = when (field) {
+        TailnetField.Hostname -> current.hostname
+        TailnetField.Control -> current.controlUrl
+        TailnetField.Key -> ""
+    }
+    var input by remember(field, initial) { mutableStateOf(initial) }
+    val value = if (field == TailnetField.Control) Tailnet.normalizeControlUrl(input) else input.trim()
+    val valid = when (field) {
+        TailnetField.Hostname -> Tailnet.validHostname(value)
+        TailnetField.Control -> Tailnet.validControlUrl(value)
+        TailnetField.Key -> current.validKey(value)
+    }
+    val label = when (field) {
+        TailnetField.Hostname -> stringResource(Res.string.tailnet_default_name)
+        TailnetField.Control -> "https://hs.example.com"
+        TailnetField.Key -> current.controlUrl.ifEmpty { "tskey-auth-…" }
+    }
+    AppBottomSheet(true, stringResource(field.title), dismiss) {
         Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             GlassTextField(value = input, onValueChange = { input = it }, modifier = Modifier.fillMaxWidth(),
-                label = if (secret) "tskey-auth-…" else stringResource(Res.string.tailnet_default_name),
+                label = label,
                 colors = dialogTextFieldColors(!valid && value.isNotEmpty()), singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Ascii),
+                keyboardOptions = KeyboardOptions(keyboardType = field.keyboard),
                 visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None)
-            Text(stringResource(if (secret) Res.string.tailnet_key_hint else Res.string.tailnet_hostname_hint),
+            Text(stringResource(field.hint),
                 style = textStyles.footnote1, color = colorScheme.onSurfaceVariantSummary)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AppDialogButton(stringResource(Res.string.common_cancel), dismiss, Modifier.weight(1f))
                 AppDialogButton(stringResource(Res.string.common_confirm), { submit(value) }, Modifier.weight(1f),
-                    role = DialogActionRole.Primary, enabled = valid && (secret || value != hostname))
+                    role = DialogActionRole.Primary, enabled = valid && value != initial)
             }
         }
     }
