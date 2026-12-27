@@ -2,21 +2,46 @@ package com.fanjv.netproxy.feature.settings.data
 
 import com.fanjv.netproxy.core.config.ConfigRepository
 import com.fanjv.netproxy.feature.settings.model.ApiSettings
+import com.fanjv.netproxy.feature.settings.model.DnsStrategy
 import com.fanjv.netproxy.feature.settings.model.HostApi
 import com.fanjv.netproxy.feature.settings.model.HostAutoStartConfig
 import com.fanjv.netproxy.feature.settings.model.HostWifiConfig
 import com.fanjv.netproxy.feature.settings.model.WifiPolicySettings
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 private val moduleJson = Json {
     encodeDefaults = true
     explicitNulls = false
+}
+
+internal const val DNS_CONFIG = "singbox/dns"
+
+internal class DnsSettings(private val fields: JsonObject, private val revision: String) {
+    val strategy = when (val value = fields["strategy"]?.jsonPrimitive?.contentOrNull) {
+        null, "", "as_is" -> DnsStrategy.Default
+        else -> DnsStrategy.entries.first { it.value == value }
+    }
+
+    suspend fun save(repository: ConfigRepository, selected: DnsStrategy): DnsSettings {
+        val next = JsonObject(if (selected == DnsStrategy.Default) fields - "strategy"
+            else fields + ("strategy" to JsonPrimitive(selected.value)))
+        val content = JsonObject(mapOf("dns" to next)).toString()
+        return DnsSettings(next, repository.apply(DNS_CONFIG, content, revision))
+    }
+}
+
+internal suspend fun ConfigRepository.readDns(): DnsSettings = readSnapshot(DNS_CONFIG).let {
+    val dns = moduleJson.parseToJsonElement(it.content).jsonObject["dns"]
+    DnsSettings(if (dns == null || dns == JsonNull) JsonObject(emptyMap()) else dns.jsonObject, it.revision)
 }
 
 suspend fun ConfigRepository.readApi(): HostApi = readSnapshot("netproxy/api").let {

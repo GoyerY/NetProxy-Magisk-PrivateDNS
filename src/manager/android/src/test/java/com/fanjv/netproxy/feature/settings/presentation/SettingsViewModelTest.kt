@@ -4,6 +4,7 @@ import com.fanjv.netproxy.core.api.*
 
 import com.fanjv.netproxy.core.config.*
 import com.fanjv.netproxy.core.config.ConfigRepository
+import com.fanjv.netproxy.feature.settings.model.DnsStrategy
 import com.fanjv.netproxy.feature.settings.model.HostApi
 import com.fanjv.netproxy.feature.settings.model.HostAutoStartConfig
 import com.fanjv.netproxy.feature.settings.model.HostWifiConfig
@@ -32,6 +33,57 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 class SettingsViewModelTest {
     @get:Rule val folder = TemporaryFolder()
+
+    @Test fun dnsEditsOnlyChangeStrategyAndUseTheLatestRevision() = runBlocking {
+        val fields = """"rules":[{"strategy":"ipv6_only"}],"servers":[{"tag":"dns"}],"custom":true"""
+        var content = """{"dns":{$fields,"strategy":"prefer_ipv4"}}"""
+        var version = 0
+        val writes = ConfigurationWrites(this)
+        val client = NetProxyApiClient(transport = TestApiTransport { request ->
+            assertEquals("singbox/dns", request.target)
+            if (request.method == "GET") {
+                apiSuccess("""{"revision":"v$version","content":${Json.encodeToString(content)}}""")
+            } else {
+                assertEquals("PUT", request.method)
+                assertEquals("v$version", request.text("revision"))
+                content = request.text("content")
+                apiSuccess("""{"revision":"v${++version}"}""")
+            }
+        })
+        val vm = SettingsViewModel(ConfigRepository(client, writes::await), this, writes)
+        vm.loadDns()
+        assertEquals(DnsStrategy.PreferIPv4, withTimeout(5000) { vm.state.first { !it.isLoading }.dnsStrategy })
+        vm.setDnsStrategy(DnsStrategy.PreferIPv4)
+        vm.saved()
+        assertEquals(0, version)
+        for (value in listOf(DnsStrategy.IPv4Only, DnsStrategy.PreferIPv6, DnsStrategy.IPv6Only, DnsStrategy.Default)) {
+            vm.setDnsStrategy(value)
+            vm.saved()
+            val expected = if (value == DnsStrategy.Default) """{"dns":{$fields}}"""
+                else """{"dns":{$fields,"strategy":"${value.value}"}}"""
+            assertEquals(Json.parseToJsonElement(expected), Json.parseToJsonElement(content))
+        }
+        assertEquals(4, version)
+    }
+
+    @Test fun staleDnsWriteReloadsWithoutOverwritingNewerConfiguration() = runBlocking {
+        var attempts = 0
+        val writes = ConfigurationWrites(this)
+        val client = NetProxyApiClient(transport = TestApiTransport { request ->
+            if (request.method == "PUT") {
+                attempts++
+                throw ModuleApiException("config.conflict", "conflict")
+            }
+            val content = if (attempts == 0) "{}" else """{"dns":{"strategy":"prefer_ipv6"}}"""
+            apiSuccess("""{"revision":"v$attempts","content":${Json.encodeToString(content)}}""")
+        })
+        val vm = SettingsViewModel(ConfigRepository(client, writes::await), this, writes)
+        vm.loadDns()
+        assertEquals(DnsStrategy.Default, withTimeout(5000) { vm.state.first { !it.isLoading }.dnsStrategy })
+        vm.setDnsStrategy(DnsStrategy.IPv4Only)
+        withTimeout(5000) { vm.state.first { it.dnsStrategy == DnsStrategy.PreferIPv6 } }
+        assertEquals(1, attempts)
+    }
 
     @Test fun serverSettingsPreserveOriginsAndUseTheirOwnRevision() = runBlocking {
         val client = NetProxyApiClient(transport = TestApiTransport { request ->
