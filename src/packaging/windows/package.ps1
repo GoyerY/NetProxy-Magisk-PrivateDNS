@@ -114,8 +114,8 @@ $hostExe = Join-Path $run 'netproxyd.exe'
 Move-Item -LiteralPath "$bin/netproxyd.exe" -Destination $hostExe
 
 # 按构建及变体隔离宿主路径，同一构建切换版本也不会覆盖仍在运行的文件。
-function Build-Installer($image, $hostVersion, $work, $artifact, [bool]$lite) {
-    Invoke-Build heat.exe @('dir', $image, '-nologo', '-ag', '-scom', '-sreg', '-srd', '-sfrag', '-dr', 'INSTALLDIR', '-cg', 'Image', '-var', 'var.Image', '-out', "$work/Image.wxs")
+function Start-Installer($image, $hostVersion, $work, [bool]$lite) {
+    Invoke-Build heat.exe @('dir', $image, '-nologo', '-ag', '-scom', '-sreg', '-srd', '-sfrag', '-dr', 'INSTALLDIR', '-cg', 'Image', '-var', 'var.Image', '-out', "$work/Image.wxs") | Out-Host
     [xml]$imageXml = Get-Content "$work/Image.wxs" -Raw
     $coreFile = $imageXml.SelectSingleNode(('//*[local-name()="File" and @Source="$(var.Image)\app\resources\host\{0}\bin\sing-box.exe"]' -f $hostVersion))
     $hostDirectory = $coreFile.ParentNode.ParentNode.Id
@@ -144,9 +144,19 @@ function Build-Installer($image, $hostVersion, $work, $artifact, [bool]$lite) {
     $imageXml.Save("$work/Image.wxs")
     Invoke-Build candle.exe @('-nologo', '-arch', 'x64', '-ext', 'WixUtilExtension', "-dImage=$image", "-dHost=$hostExe", "-dHostDirectory=$hostDirectory",
         "-dManagerCheck=$run\ManagerCheck.CA.dll", "-dIcon=$run/NetProxy.ico", "-dBanner=$run/Setup.bmp", "-dOpenTarget=$target", "-dOpenLabel=$label", "-dProductTitle=$title", "-dVersion=$msiVersion", "-dDisplayVersion=$version",
-        '-out', "$work\", "$PSScriptRoot/Product.wxs", "$PSScriptRoot/InstallerUI.wxs", "$work/Image.wxs")
-    Invoke-Build light.exe @('-nologo', '-ext', 'WixUtilExtension', '-ext', 'WixUIExtension', '-cultures:zh-cn',
-        '-out', "$work/NetProxy-$msiVersion.msi", "$work/Product.wixobj", "$work/InstallerUI.wixobj", "$work/Image.wixobj")
+        '-out', "$work\", "$PSScriptRoot/Product.wxs", "$PSScriptRoot/InstallerUI.wxs", "$work/Image.wxs") | Out-Host
+    # 两个版本的 WiX 输出目录独立，链接和压缩可以重叠执行。
+    Start-Job -ScriptBlock {
+        $ErrorActionPreference = 'Stop'
+        $work = $using:work
+        $msiVersion = $using:msiVersion
+        light.exe -nologo -ext WixUtilExtension -ext WixUIExtension -cultures:zh-cn `
+            -out "$work/NetProxy-$msiVersion.msi" "$work/Product.wixobj" "$work/InstallerUI.wixobj" "$work/Image.wixobj" 2>&1
+        if ($LASTEXITCODE) { throw "light.exe failed ($LASTEXITCODE): $work" }
+    }
+}
+
+function Test-Installer($work, $artifact, [bool]$lite) {
     $msi = "$work/NetProxy-$msiVersion.msi"
     $installer = New-Object -ComObject WindowsInstaller.Installer
     $database = $installer.OpenDatabase($msi, 0)
@@ -250,5 +260,13 @@ $liteHost = "$liteImage/app/resources/host"
 New-Item -ItemType Directory -Path $liteHost -Force | Out-Null
 Copy-Item -LiteralPath $hostDir -Destination "$liteHost/$build-lite" -Recurse
 Copy-Item -LiteralPath "$root/LICENSE", "$root/NOTICE" -Destination $liteImage
-Build-Installer $image $build $run "$base.msi" $false
-Build-Installer $liteImage "$build-lite" "$run/lite" "${base}_lite.msi" $true
+$jobs = @()
+try {
+    $jobs += Start-Installer $image $build $run $false
+    $jobs += Start-Installer $liteImage "$build-lite" "$run/lite" $true
+    $jobs | Receive-Job -Wait -ErrorAction Stop
+} finally {
+    if ($jobs) { Remove-Job -Job $jobs -Force }
+}
+Test-Installer $run "$base.msi" $false
+Test-Installer "$run/lite" "${base}_lite.msi" $true

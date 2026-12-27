@@ -73,20 +73,31 @@ for variant in _lite ''; do
   printf '%s\n' 'Package: netproxy' "Version: ${version/-/\~}-$build" 'Architecture: amd64' \
     'Maintainer: NetProxy <Fanju6@users.noreply.github.com>' \
     "Depends: $deps" "Description: $description" > "$stage/DEBIAN/control"
-  dpkg-deb --root-owner-group -Zxz -z4 --build "$stage" "$file"
-  bash tests/linux_package_test.sh "$file"
-  rpmbuild -bb --define "_topdir $work/rpmbuild$variant" --define "stage $stage" \
-    --define "app_version ${version/-/\~}" --define "build_number $build" --define "lite $lite" "$pack/netproxy.spec"
-  cp "$work/rpmbuild$variant"/RPMS/x86_64/*.rpm "$rpm_file"
-  rpmkeys --checksig "$rpm_file"
-  rpm -qpl "$rpm_file" > "$work/rpm-files"
-  for entry in /opt/netproxy/host/{bin/{sing-box,netproxyd},webroot/index.html} /usr/lib/systemd/system/netproxyd.service; do
-    grep -Fxq "$entry" "$work/rpm-files"
-  done
-  if [[ -z $variant ]]; then
-    grep -Fxq /opt/netproxy/bin/NetProxy "$work/rpm-files"
-  elif grep -Eq '^/opt/netproxy/(bin|lib)/|netproxy\.desktop$' "$work/rpm-files"; then
-    exit 1
-  fi
+  # 两种格式只读同一个暂存目录，均结束后才能追加管理器或清理目录。
+  (
+    dpkg-deb --root-owner-group -Zxz -z4 --build "$stage" "$file"
+    bash tests/linux_package_test.sh "$file"
+  ) &
+  deb_pid=$!
+  (
+    rpmbuild -bb --define "_topdir $work/rpmbuild$variant" --define "stage $stage" \
+      --define "app_version ${version/-/\~}" --define "build_number $build" --define "lite $lite" "$pack/netproxy.spec"
+    cp "$work/rpmbuild$variant"/RPMS/x86_64/*.rpm "$rpm_file"
+    rpmkeys --checksig "$rpm_file"
+    rpm -qpl "$rpm_file" > "$work/rpm-files"
+    for entry in /opt/netproxy/host/{bin/{sing-box,netproxyd},webroot/index.html} /usr/lib/systemd/system/netproxyd.service; do
+      grep -Fxq "$entry" "$work/rpm-files"
+    done
+    if [[ -z $variant ]]; then
+      grep -Fxq /opt/netproxy/bin/NetProxy "$work/rpm-files"
+    elif grep -Eq '^/opt/netproxy/(bin|lib)/|netproxy\.desktop$' "$work/rpm-files"; then
+      exit 1
+    fi
+  ) &
+  rpm_pid=$!
+  status=0
+  wait "$deb_pid" || status=$?
+  wait "$rpm_pid" || status=$?
+  if (( status != 0 )); then exit "$status"; fi
   sha256sum "$file" "$rpm_file"
 done

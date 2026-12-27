@@ -354,7 +354,7 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 
 - 带预发布后缀的版本仍校验模块身份，以 GitHub Pre-release 发布，不生成稳定更新清单，不发送正式通知，也不进入 KernelSU 正式分发。
 
-- CI 与 Release 通过 `build-module.yml` 并行构建模块、Android 管理器、Web 面板和两个桌面镜像。桌面镜像以 tar 保留权限和符号链接，`package-desktop.yml` 只等待对应平台镜像和同次构建的 Web 面板，分别封装并验证安装包。Android 并行构建 Go/Shell 模块、签名 APK 和框架辅助 DEX，打包校验辅助程序固定的公开证书指纹。每个平台复用同一宿主、内核与默认配置，Lite 仅不附带原生管理器及其专用运行库。
+- CI 与 Release 通过 `build-module.yml` 并行构建模块、Android 管理器、Web 面板和两个桌面镜像。桌面镜像以 tar 保留权限和符号链接，`package-desktop.yml` 只等待对应平台镜像和同次构建的 Web 面板，分别封装并验证安装包。Windows 使用独立目录并行链接两版 MSI；Linux 对同一份暂存目录并行封装 DEB 和 RPM，两者校验通过后才能追加原生管理器。Android 并行构建 Go/Shell 模块、签名 APK 和框架辅助 DEX，打包校验辅助程序固定的公开证书指纹。每个平台复用同一宿主、内核与默认配置，Lite 仅不附带原生管理器及其专用运行库。
 - `verify.yml` 面向 Pull Request 与手动源码验证，只读取公开源码并按变更范围执行 Native、Android、Windows、Linux、Web 生产构建或文档检查；需要 Linux 验证时，由该任务完成 Web 生产构建和浏览器验证，打包验证后即丢弃。验证任务不得读取签名、发布、Telegram 或统计 Secrets，不得上传或发布产物。只有 `main` 上的 `ci.yml` 和 tag 发布工作流可以构建签名管理器与模块包。
 - CI 变更范围从同分支上次成功验证的提交计算，不能只比较本次 push：前一轮被取消或失败的改动仍须验证；基线不可用时执行全部检查。仅改测试、周更工具或文档不发布开发包；PR 按 Gradle 源码集验证：`commonMain` 覆盖全部客户端，`jvmCommonMain` 覆盖 Android 和桌面，`skikoMain` 覆盖桌面和 Web。平台专属代码单独验证，共用图标、许可等仍覆盖引用方。
 - 模块构建和 PR 核心验证在一次 Go 全量测试中采集 HTTP 与 SSE 样本，并按 OpenAPI 校验；独立文档部署只运行契约所需的 Go 测试。
