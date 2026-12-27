@@ -193,7 +193,7 @@ app 关闭时保留原生 UID 筛选；开启时合并去重同向 UID/range，�
 ### eBPF 与 TUN
 
 - eBPF 数据路径由 `ebpf.local.enabled` 与 `ebpf.shared.enabled` 独立启用，选择 eBPF 时至少开启一条；本机 `data_plane` 只允许 `socket_assign/cgroup`，共享网络只允许 `socket_assign/packet_rewrite`。模块两路径缺省均显式投影为 `socket_assign`，不依赖核心的不同默认值；`cgroup` 和 `packet_rewrite` 为手动兼容选择，不接受旧 `tc` 别名或静默回退。禁用路径可保存全部偏好，但运行时只输出 `enabled: false`；`shared.allow_default_upstream_interface` 默认关闭，仅按用户配置允许同一上游接口接管。
-- 受管 TUN 固定 `auto_route=true` 与 `auto_redirect=true`，地址必须有效；不额外固定 MTU、stack、strict_route、marks 或 NFQUEUE 默认值。端口 bypass 使用主配置 route 的原生 pre-match 规则，不伪装成 TUN 字段或自动注入第四个 runtime。
+- 受管 TUN 固定 `auto_route=true`，地址必须有效。Android 和 Linux 的 `auto_redirect` 默认关闭，可手动开启；Windows 不支持该字段。不额外固定 MTU、stack、strict_route、marks 或 NFQUEUE 默认值。端口 bypass 使用主配置 route 的原生 pre-match 规则，不伪装成 TUN 字段或自动注入第四个 runtime。
 
 eBPF 本机与热点下游接管分别由 `local.enabled`、`shared.enabled` 控制。模板的两条路径都选 `socket_assign`；本机启用并使用 `respect_policy` DNS，共享路径关闭并保存 `hijack` DNS 与 `wlan2` 接口偏好。启用共享网络时必须配置至少一个下游接口。
 
@@ -347,7 +347,7 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 
 - 桌面入口与 Windows 共用。systemd 以独立账户运行宿主，使用 CAP_NET_ADMIN、CAP_NET_RAW 和 CAP_BPF。宿主响应 SIGTERM 时等待请求退出并停止内核；保留 systemd cgroup 归属，不执行 Android 启动或厂商网络逻辑。
 - 持久目录和运行目录均为 0700，仅供服务使用。普通用户直接通过管理 API 连接，无需加入服务组。
-- `platform.OS` 明确入站校验、管理接口与能力声明。Linux 默认 TUN 并强制 auto_redirect，可切换 eBPF。桌面端复用 Wi-Fi 策略，分应用路由使用原生 process_name 与 process_path，Android 仍使用包名和 UID。
+- `platform.OS` 明确入站校验、管理接口与能力声明。Linux 默认 TUN，可切换 eBPF。桌面端复用 Wi-Fi 策略，分应用路由使用原生 process_name 与 process_path，Android 仍使用包名和 UID。
 
 ## 构建与发布
 

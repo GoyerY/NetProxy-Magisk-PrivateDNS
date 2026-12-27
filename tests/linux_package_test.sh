@@ -83,7 +83,8 @@ for (const section of ['inbound%2Ftun','inbound%2Febpf','inbound%2Fbackend','inb
 assert.ok(Array.isArray((await (await get('network/wifi')).json()).data.ssids))
 assert.equal((await get('configs/netproxy%2Fauto_start')).status,200)
 const tun = JSON.parse(readFileSync('home/config/singbox/inbound.json')).tun
-assert.ok(tun.auto_route && tun.auto_redirect)
+assert.equal(tun.auto_route, true)
+assert.equal(tun.auto_redirect, false)
 JS
 grep -q 'install-' DEBIAN/postinst
 "$host/bin/netproxyd" check

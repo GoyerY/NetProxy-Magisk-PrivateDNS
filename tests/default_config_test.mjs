@@ -177,7 +177,7 @@ test('默认 TUN 只接管本机，不固定上游路由和性能参数', () => 
   assert.deepEqual(managed.tun, {
     type: 'tun', tag: 'netproxy-in', interface_name: 'netproxy',
     address: ['172.19.0.1/30'],
-    auto_route: true, auto_redirect: true, include_interface: ['lo'], dns_mode: 'hijack',
+    auto_route: true, auto_redirect: false, include_interface: ['lo'], dns_mode: 'hijack',
   })
   assert.equal(config.route.auto_detect_interface, true)
   assert.ok(config.inbounds.every(inbound => !['ebpf', 'tun'].includes(inbound.type) && inbound.tag !== 'netproxy-in'))
