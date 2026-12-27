@@ -96,6 +96,25 @@ func TestExportShadowsocksRoundTrip(t *testing.T) {
 	}
 }
 
+func TestExportHysteria2HoppingWithoutSinglePort(t *testing.T) {
+	doc, err := provider.ParseDocument(t.Context(), []byte(`{"outbounds":[{"type":"hysteria2","tag":"hop","server":"2001:db8::1","server_ports":["20000:30000"],"password":"test"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := sharelink.Export(doc, "hop")
+	if err != nil || !strings.Contains(result.Link, "@[2001:db8::1]?") {
+		t.Fatalf("expected IPv6 server without :0, got %s (%v)", result.Link, err)
+	}
+	parsed, err := convert.Content(t.Context(), result.Link, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := parsed.Document.Outbounds[0].Options.(*option.Hysteria2OutboundOptions)
+	if len(options.ServerPorts) != 1 || options.ServerPorts[0] != "20000:30000" {
+		t.Fatalf("lost hopping ports: %v", options.ServerPorts)
+	}
+}
+
 func TestExportRejectsUnknownTag(t *testing.T) {
 	_, err := sharelink.Export(provider.Document{}, "missing")
 	if err == nil {

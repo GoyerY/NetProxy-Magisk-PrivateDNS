@@ -493,7 +493,7 @@
     <string name="server_name">Nome do servidor (SNI)</string>
     <string name="server_port_empty">A porta do servidor não pode ficar vazia</string>
     <string name="server_port_label">Porta do servidor</string>
-    <string name="server_ports_hop">Salto de portas (portas separadas por vírgula)</string>
+    <string name="server_ports_hop">Salto de portas (2000:3000,4000:5000)</string>
     <string name="service_name">Nome do serviço</string>
     <string name="transport_protocol">Protocolo de transporte</string>
     <string name="transport_settings">Configurações de transporte</string>

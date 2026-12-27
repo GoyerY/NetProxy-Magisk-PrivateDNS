@@ -61,8 +61,6 @@ internal fun ServerConfigSection(draft: NodeEditFields, update: UpdateNode) = wi
                 if (obfsType != "none") {
                     EditorField(obfsPassword, Res.string.obfs_password) { update { copy(obfsPassword = it) } }
                 }
-                EditorField(serverPorts, Res.string.server_ports_hop, numeric = true) { update { copy(serverPorts = it) } }
-                EditorField(hopInterval, Res.string.hop_interval_seconds) { update { copy(hopInterval = it) } }
             }
             "tuic" -> {
                 EditorField(uuid, Res.string.user_id_uuid) { update { copy(uuid = it) } }
@@ -83,6 +81,10 @@ internal fun ServerConfigSection(draft: NodeEditFields, update: UpdateNode) = wi
                 }
                 EditorField(heartbeat, Res.string.heartbeat_interval_seconds) { update { copy(heartbeat = it) } }
             }
+        }
+        if (supportsPortHopping) {
+            EditorField(serverPorts, Res.string.server_ports_hop) { update { copy(serverPorts = it) } }
+            EditorField(hopInterval, Res.string.hop_interval_seconds) { update { copy(hopInterval = it) } }
         }
     }
 }

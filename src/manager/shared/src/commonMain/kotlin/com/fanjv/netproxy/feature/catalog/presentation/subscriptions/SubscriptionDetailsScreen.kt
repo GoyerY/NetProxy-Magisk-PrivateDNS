@@ -179,7 +179,7 @@ fun SubscriptionDetailsScreen(
                     ) {
                         BasicComponent(
                             title = node.tag,
-                            summary = "${node.protocol.uppercase()} · ${node.server}:${node.port}",
+                            summary = "${node.protocol.uppercase()} · ${node.server}" + if (node.port > 0) ":${node.port}" else "",
                         )
                     }
                 }
