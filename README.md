@@ -58,7 +58,7 @@ NetProxy 是基于 sing-box 的跨平台透明代理工具。通过本机管理�
 ## 界面预览
 
 <div align="center">
-  <img src="https://raw.githubusercontent.com/NetProxy-Project/NetProxy/main/docs/public/Screenshot.jpg" width="100%" alt="NetProxy 仪表盘、代理、资源和设置" />
+  <img src="https://raw.githubusercontent.com/NetProxy-Project/NetProxy/main/docs/public/Screenshot.jpg" width="100%" alt="NetProxy 桌面端仪表盘和 Android 代理页" />
 </div>
 
 ## 常用文档

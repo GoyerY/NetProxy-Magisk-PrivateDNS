@@ -58,7 +58,7 @@ TUN is the default. The management API listens on `http://127.0.0.1:9090` with t
 ## Screenshot
 
 <div align="center">
-  <img src="docs/public/Screenshot.jpg" width="100%" alt="NetProxy dashboard, proxy, resources, and settings" />
+  <img src="docs/public/Screenshot.jpg" width="100%" alt="NetProxy desktop dashboard and Android proxy screen" />
 </div>
 
 ## Guides (Chinese)

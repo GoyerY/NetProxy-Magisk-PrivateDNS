@@ -41,6 +41,6 @@ features:
     link: /guide/faq
 ---
 
-<img class="home-screenshot" src="/Screenshot.jpg" alt="NetProxy 仪表盘、代理、资源和设置" />
+<img class="home-screenshot" src="/Screenshot.jpg" alt="NetProxy 桌面端仪表盘和 Android 代理页" />
 
 感谢每一位支持 NetProxy 的伙伴。[去通路工坊看看股东名册](/mascot/supporters)。

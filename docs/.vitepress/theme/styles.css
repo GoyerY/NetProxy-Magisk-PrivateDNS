@@ -88,7 +88,7 @@ html {
   border-radius: 8px;
 }
 
-.home-screenshot {
+.vp-doc img.home-screenshot {
   display: block;
   width: min(100%, 860px);
   margin: 48px auto 0;
