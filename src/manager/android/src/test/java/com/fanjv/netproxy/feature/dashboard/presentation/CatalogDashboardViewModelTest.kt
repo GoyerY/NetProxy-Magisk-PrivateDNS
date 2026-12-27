@@ -4,7 +4,9 @@ import com.fanjv.netproxy.core.api.*
 
 import com.fanjv.netproxy.core.module.HostAvailability
 import com.fanjv.netproxy.core.module.ApiConnectionState
+import com.fanjv.netproxy.core.module.ServiceControl
 import com.fanjv.netproxy.core.module.ServiceRepository
+import com.fanjv.netproxy.core.module.ServiceStatusSnapshot
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
@@ -16,6 +18,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.job
@@ -120,6 +123,51 @@ class CatalogDashboardViewModelTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    private class DashboardSource : ServiceControl {
+        val events = MutableSharedFlow<Result<ServiceStatusSnapshot>>()
+        val reply = CompletableDeferred<ServiceStatusSnapshot>()
+        var reads = 0
+        override suspend fun status(): ServiceStatusSnapshot {
+            reads++
+            return reply.await()
+        }
+        override fun observe() = events
+        override suspend fun action(action: String) = error(action)
+        override suspend fun setMode(mode: String) = error(mode)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun reconnectRefreshesVisibleDashboardOnceWithoutEvents() = runTest {
+        val source = DashboardSource()
+        val vm = CatalogDashboardViewModel(source, backgroundScope)
+        source.reply.complete(ServiceStatusSnapshot("ready"))
+        vm.setVisible(true)
+        vm.setAvailability(HostAvailability(ApiConnectionState.UNAVAILABLE))
+        vm.setAvailability(HostAvailability(ApiConnectionState.READY))
+        runCurrent()
+        assertTrue(vm.state.value.canToggleService)
+        vm.setAvailability(HostAvailability(ApiConnectionState.READY, "10.0.0.2"))
+        runCurrent()
+        assertEquals(1, source.reads)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun eventDisconnectDoesNotInvalidatePendingStatusRead() = runTest {
+        val source = DashboardSource()
+        val vm = CatalogDashboardViewModel(source, backgroundScope)
+        vm.setAvailability(HostAvailability(ApiConnectionState.READY))
+        vm.setVisible(true)
+        runCurrent()
+        assertEquals(1, source.reads)
+        source.events.emit(Result.failure(IllegalStateException("disconnected")))
+        runCurrent()
+        assertTrue(vm.state.value.serviceError.isNotBlank())
+        source.reply.complete(ServiceStatusSnapshot("ready"))
+        runCurrent()
+        assertTrue(vm.state.value.canToggleService)
+        assertEquals("", vm.state.value.serviceError)
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
