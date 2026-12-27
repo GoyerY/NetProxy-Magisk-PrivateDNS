@@ -51,7 +51,7 @@ jobs:
             if ($env:PREPARE -eq 'true') {
               ./src/packaging/windows/package.ps1 -OutputDirectory windows-package -Phase prepare
             } else {
-              ./src/manager/gradlew.bat -p src/manager :shared:desktopTest :desktop:createDistributable --build-cache --console=plain
+              ./src/manager/gradlew.bat -p src/manager :shared:desktopTest :desktop:createReleaseDistributable --build-cache --console=plain
               if ($LASTEXITCODE) { throw '桌面客户端验证失败' }
             }
             Receive-Job $checks -Wait -ErrorAction Stop

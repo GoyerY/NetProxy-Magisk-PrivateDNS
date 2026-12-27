@@ -23,14 +23,14 @@ stage="$work/root"
 app="$stage/opt/netproxy"
 host="$app/host"
 pack=src/packaging/linux
-desktop=src/manager/desktop/build/compose/binaries/main/app/NetProxy
+desktop=src/manager/desktop/build/compose/binaries/main-release/app/NetProxy
 if [[ $phase == package ]]; then
   tar -xf "$out/linux-image.tar" -C "$work"
   desktop="$work/NetProxy"
 else
   mkdir -p "$app" "$host/bin" "$stage/DEBIAN"
 
-  tasks=(:shared:desktopTest :desktop:createDistributable)
+  tasks=(:shared:desktopTest :desktop:createReleaseDistributable)
   if [[ $phase == all && -z ${2:-} ]]; then tasks+=(:web:wasmJsBrowserDistribution); fi
   (cd src/manager && sh gradlew "${tasks[@]}" --build-cache --console=plain)
   cp -a src/defaults "$host/"
@@ -75,7 +75,7 @@ for variant in _lite ''; do
     "Depends: $deps" "Description: $description" > "$stage/DEBIAN/control"
   # 两种格式只读同一个暂存目录，均结束后才能追加管理器或清理目录。
   (
-    dpkg-deb --root-owner-group -Zxz -z4 --build "$stage" "$file"
+    dpkg-deb --root-owner-group -Zxz -z9 --build "$stage" "$file"
     bash tests/linux_package_test.sh "$file"
   ) &
   deb_pid=$!

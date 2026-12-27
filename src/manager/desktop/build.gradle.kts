@@ -70,6 +70,10 @@ compose.desktop {
         // Gradle 守护进程固定使用 Temurin，桌面分发包使用构建环境提供的 JBR SDK。
         System.getenv("JAVA_HOME")?.let { javaHome = it }
         mainClass = "com.fanjv.netproxy.desktop.MainKt"
+        buildTypes.release.proguard {
+            optimize.set(false)
+            configurationFiles.from(project.file("desktop.pro"))
+        }
         jvmArgs += "-Dnetproxy.client.version=${rootProject.extra["netproxyClientVersion"]}"
         if (System.getProperty("os.name").startsWith("Windows")) jvmArgs += "--enable-native-access=ALL-UNNAMED"
         nativeDistributions {

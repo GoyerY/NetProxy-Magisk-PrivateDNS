@@ -52,7 +52,7 @@ if ($Phase -eq 'package') {
     $env:GOAMD64 = 'v1'
     $env:CGO_ENABLED = '0'
     $telemetry = Invoke-Build node @("$root/.github/scripts/telemetry-flags.mjs")
-    $tasks = @(':shared:desktopTest', ':desktop:createDistributable', '--build-cache', '--console=plain')
+    $tasks = @(':shared:desktopTest', ':desktop:createReleaseDistributable', '--build-cache', '--console=plain')
     if ($Phase -eq 'all' -and !$PanelDirectory) {
         $PanelDirectory = "$manager/web/build/dist/wasmJs/productionExecutable"
         $tasks += ':web:wasmJsBrowserDistribution'
@@ -71,7 +71,7 @@ if ($Phase -eq 'package') {
         "/reference:$dtf", "/out:$run\ManagerCheck.dll", "$PSScriptRoot\ManagerCheck.cs")
     Invoke-Build "$sdk/MakeSfxCA.exe" @("$run\ManagerCheck.CA.dll", "$sdk\x64\sfxca.dll", "$run\ManagerCheck.dll",
         $dtf, "$PSScriptRoot\CustomAction.config")
-    Copy-Item -LiteralPath "$desktop/build/compose/binaries/main/app/NetProxy" -Destination $stage -Recurse
+    Copy-Item -LiteralPath "$desktop/build/compose/binaries/main-release/app/NetProxy" -Destination $stage -Recurse
     Copy-Item -LiteralPath "$desktop/build/icons/NetProxy.ico", "$desktop/build/icons/Setup.bmp" -Destination $run
 
     # JDK 25 的 Windows AWT 菜单缺少 UTF-8 中文映射，复用运行时自带的简体中文字体序列。
@@ -150,7 +150,7 @@ function Start-Installer($image, $hostVersion, $work, [bool]$lite) {
         $ErrorActionPreference = 'Stop'
         $work = $using:work
         $msiVersion = $using:msiVersion
-        light.exe -nologo -ext WixUtilExtension -ext WixUIExtension -cultures:zh-cn `
+        light.exe -nologo -dcl:high -ext WixUtilExtension -ext WixUIExtension -cultures:zh-cn `
             -out "$work/NetProxy-$msiVersion.msi" "$work/Product.wixobj" "$work/InstallerUI.wixobj" "$work/Image.wixobj" 2>&1
         if ($LASTEXITCODE) { throw "light.exe failed ($LASTEXITCODE): $work" }
     }

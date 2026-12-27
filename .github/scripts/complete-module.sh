@@ -24,7 +24,7 @@ sh "$(dirname -- "$0")/stage-web-panel.sh" "$4" "$stage/webroot"
 (
   cd "$stage"
   7z a -tzip -mx=0 "$module" bin/android-platform.dex
-  7z a -tzip -mm=Deflate -mx=9 "$module" webroot
+  7z a -tzip -mm=XZ:d=64m -mx=9 "$module" webroot
   cp "$module" "$lite"
   7z x -so "$module" module.prop > module.prop
   sed -i 's/^name=NetProxy$/name=NetProxy Lite/;s|/update\.json$|/update-lite.json|' module.prop

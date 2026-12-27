@@ -261,7 +261,7 @@ web_js=netproxy.0123456789abcdefabcd.js
 printf '<script defer src="./%s"></script>\n' "$web_js" > "$web/index.html"
 printf '%s\n' 'anonymous JS fixture' > "$web/${web_js}"
 printf '%s\n' 'anonymous source map fixture' > "$web/${web_js}.map"
-printf '%s\n' 'anonymous Wasm fixture' > "$web/panel.wasm"
+cp "$TEMP/module/bin/netproxyd" "$web/panel.wasm"
 printf '%s\n' 'anonymous Compose resource fixture' > "$web/composeResources/catalog/strings.cvr"
 cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$web/licenses/"
 if sh "$ROOT/.github/scripts/stage-web-panel.sh" "$web" "$TEMP/unlicensed"; then
@@ -315,6 +315,8 @@ lite="$TEMP/output/module_lite.zip"
 assert_not_contains "$TEMP/lite.list" '^Path = NetProxy\.apk$'
 assert_contains "$TEMP/lite.list" 'Path = bin/android-platform.dex'
 assert_contains "$TEMP/lite.list" 'Path = webroot/index.html'
+7z l -slt "$lite" webroot/panel.wasm > "$TEMP/wasm.list"
+grep -Eiq '^Method = xz$' "$TEMP/wasm.list"
 test "$(grep -c '^Path = module.prop$' "$TEMP/lite.list")" -eq 1
 7z x -so "$lite" module.prop > "$TEMP/lite.prop"
 grep -qx 'lite=true' "$TEMP/lite.prop"

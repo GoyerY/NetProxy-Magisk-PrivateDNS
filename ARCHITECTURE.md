@@ -361,7 +361,8 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 - 版本计数与更新日志所需的 checkout 保留完整提交历史；可使用 `blob:none` 或稀疏检出减少历史文件下载。
 - 两版 ZIP、MSI、DEB、RPM 使用相同版本和提交数，Lite 在扩展名前加 `_lite`。发布前核对同次构建的八个文件，缺一不可，不重新打包。正式版和 nightly 的 Android 更新清单分别按包类型使用 `update.json` 和 `update-lite.json`。完整版仅首次解压要求 APK，热切换校验不得依赖它。
 - 已有 nightly 预发布原地更新：先上传全部安装包，成功后发布同一构建号的 两份更新清单，再更新说明，最后清理旧模块包与桌面安装包。nightly 标签仅用作固定下载入口，不随构建移动；实际构建源码以发布说明中的提交链接为准，不使用 GitHub 自动生成的 Source code 压缩包。查询确认不存在才创建，不删除已有 Release；正式标签不受影响。
-- 模块使用 ZIP 容器和 XZ 9 压缩，根目录唯一的 `module.prop` 必须使用 Store，供 KernelSU 索引读取；汇合任务以 Store 追加 `bin/android-platform.dex`、以 Deflate 追加 `webroot/`，再派生 Lite 包，仅向完整版以 Store 追加 APK，不重新压缩核心。
+- 模块及 `webroot/` 使用 ZIP 容器和 XZ 9 压缩，字典上限 64 MiB。根目录唯一的 `module.prop` 使用 Store，供 KernelSU 索引读取。汇合时原样追加 `bin/android-platform.dex`，派生 Lite 包后仅向完整版原样追加签名 APK，不重新压缩核心。
+- 桌面分发使用带 `jmods` 的 JBR SDK 25 和 Compose 的 `createReleaseDistributable`。ProGuard 只裁剪未使用代码，不混淆、不做字节码优化。两种版本的 MSI 使用 LZX，DEB 和 RPM 使用 XZ 9。
 - Web 管理器统一构建自 `src/manager/web`。同次构建的三端安装包和 Pages 共用 `web-panel` 产物。主分支按 Git 索引中的源码与构建输入精确缓存，排除已知的非 Web 源码集，纯文档变更或手动部署在未命中时重新构建。PR 和正式发布不复用面板产物缓存。分发前校验 Wasm、资源和许可证，不分发调试 sourcemap；KernelSU 入口为 `webroot/index.html`，文档站使用独立静态入口 `/panel/`，不加载 VitePress 布局或广告脚本。各入口均由浏览器直连设备 API，不增加代理后端，也不改模块鉴权配置。
 - 主仓库发布前只在本地校验模块身份，不依赖 KernelSU 服务或令牌。`publish-kernelsu.yml` 通过 `workflow_run` 监听“发布（Release）”，仅在正式发布成功后自动分发。自动分发核对 tag 与发布提交；手动重试默认只验证。两者都下载已发布的完整版 ZIP，不重新构建。分发失败独立通知，不改变主仓库发布结果。
 - KernelSU 仅从公开 `NetProxy-Project/NetProxy-KernelSU` 分发不可变正式版本。只同步 `module.yaml`、`.github/kernelsu/` 展示元数据和同一 ZIP（命名为 `netproxy-<构建号>-<版本>.zip`），不镜像源码、nightly 或历史版本。已发布版本只验证不可变状态和摘要，不覆盖、删除或移动 tag。`DIST_REPO_TOKEN` 仅授权分发仓库 Contents 读写，Administration 只读可选，不与主仓库的 `RESOURCE_UPDATE_TOKEN` 混用。

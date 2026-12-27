@@ -14,7 +14,7 @@ jobs:
   package:
     name: 封装并验证 ${{ inputs.target }} 完整版与 Lite
     runs-on: ${{ inputs.target == 'windows' && 'windows-2025' || 'ubuntu-24.04' }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
