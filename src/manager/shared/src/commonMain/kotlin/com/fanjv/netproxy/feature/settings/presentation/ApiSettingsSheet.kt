@@ -1,5 +1,6 @@
 package com.fanjv.netproxy.feature.settings.presentation
 
+import com.fanjv.netproxy.core.ui.noticeMessage
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -13,7 +14,6 @@ import androidx.compose.ui.unit.dp
 import com.fanjv.netproxy.core.api.ApiConnection
 import com.fanjv.netproxy.core.api.ModuleApiException
 import com.fanjv.netproxy.core.ui.component.*
-import com.fanjv.netproxy.core.ui.userMessage
 import com.fanjv.netproxy.feature.settings.model.ApiSettings
 import com.fanjv.netproxy.feature.settings.model.HostApi
 import com.fanjv.netproxy.shared.resources.*
@@ -43,12 +43,6 @@ internal fun ApiSettingsSheet(
         allowDismiss = !saving, onDismissRequest = dismiss, onDismissFinished = { onDismiss(retry) },
     ) {
         val focus = LocalFocusManager.current
-        val message = when {
-            draft.bindHost == null -> stringResource(Res.string.api_address_invalid)
-            !draft.validPort -> stringResource(Res.string.api_port_invalid)
-            !draft.validSecret -> stringResource(Res.string.module_secret_invalid)
-            else -> error
-        }
         Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -57,18 +51,25 @@ internal fun ApiSettingsSheet(
                         label = stringResource(Res.string.api_address), colors = dialogTextFieldColors(draft.bindHost == null),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         singleLine = true, enabled = !saving, modifier = Modifier.fillMaxWidth())
-                    if (draft.bindHost == "0.0.0.0") Text(stringResource(Res.string.api_lan_hint),
+                    if (draft.bindHost == null) FieldError(stringResource(Res.string.api_address_invalid))
+                    else if (draft.bindHost == "0.0.0.0") Text(stringResource(Res.string.api_lan_hint),
                         style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
-                GlassTextField(value = draft.port, onValueChange = { draft = draft.copy(port = it); error = "" },
-                    label = stringResource(Res.string.api_port), colors = dialogTextFieldColors(!draft.validPort),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true, enabled = !saving, modifier = Modifier.fillMaxWidth())
-                GlassTextField(value = draft.secret, onValueChange = { draft = draft.copy(secret = it); error = "" },
-                    label = stringResource(Res.string.module_secret), colors = dialogTextFieldColors(!draft.validSecret),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visualTransformation = PasswordVisualTransformation(), singleLine = true,
-                    enabled = !saving, modifier = Modifier.fillMaxWidth())
+                Column {
+                    GlassTextField(value = draft.port, onValueChange = { draft = draft.copy(port = it); error = "" },
+                        label = stringResource(Res.string.api_port), colors = dialogTextFieldColors(!draft.validPort),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true, enabled = !saving, modifier = Modifier.fillMaxWidth())
+                    if (!draft.validPort) FieldError(stringResource(Res.string.api_port_invalid))
+                }
+                Column {
+                    GlassTextField(value = draft.secret, onValueChange = { draft = draft.copy(secret = it); error = "" },
+                        label = stringResource(Res.string.module_secret), colors = dialogTextFieldColors(!draft.validSecret),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        visualTransformation = PasswordVisualTransformation(), singleLine = true,
+                        enabled = !saving, modifier = Modifier.fillMaxWidth())
+                    if (!draft.validSecret) FieldError(stringResource(Res.string.module_secret_invalid))
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     GlassTextField(value = draft.origins, onValueChange = { draft = draft.copy(origins = it); error = "" },
                         label = stringResource(Res.string.api_origins), colors = dialogTextFieldColors(),
@@ -77,7 +78,7 @@ internal fun ApiSettingsSheet(
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
             }
-            if (message.isNotEmpty()) Text(message, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
+            if (error.isNotEmpty()) FieldError(error)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AppDialogButton(platformSystemLabel("cancel"), modifier = Modifier.weight(1f),
                     enabled = !saving, onClick = dismiss)
@@ -97,7 +98,7 @@ internal fun ApiSettingsSheet(
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                error = e.userMessage()
+                                error = e.noticeMessage()
                             } finally {
                                 saving = false
                             }

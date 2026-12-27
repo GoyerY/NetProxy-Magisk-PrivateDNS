@@ -1,5 +1,10 @@
 package com.fanjv.netproxy.feature.kernel.editor
 
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import com.fanjv.netproxy.core.ui.component.notifyUser
+import com.fanjv.netproxy.core.ui.component.ContentStatus
+import androidx.compose.foundation.layout.PaddingValues
 import com.fanjv.netproxy.core.ui.component.PlatformBackHandler
 import com.fanjv.netproxy.navigation.Route
 import com.fanjv.netproxy.navigation.SidebarExitHandler
@@ -7,7 +12,6 @@ import com.fanjv.netproxy.core.editor.find.editorCancelLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -82,7 +86,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.jsonObject
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import com.fanjv.netproxy.core.ui.component.AppBarButton as IconButton
@@ -173,7 +176,7 @@ fun SingBoxJsonEditScreen(
     }
 
     val formatError = stringResource(Res.string.json_format_error)
-    val inbound_conflict = stringResource(Res.string.inbound_conflict)
+    val saveConflict = stringResource(Res.string.json_save_conflict)
     val inbound_apply_unconfirmed = stringResource(Res.string.inbound_apply_unconfirmed)
     val inbound_restart_required = stringResource(Res.string.inbound_restart_required)
     val json_save_rolled_back = stringResource(Res.string.json_save_rolled_back)
@@ -212,7 +215,7 @@ fun SingBoxJsonEditScreen(
             } catch (error: CancellationException) {
                 throw error
             } catch (_: IllegalArgumentException) {
-                if (controller.documentVersion == version) snackbarHostState.showSnackbar(formatError)
+                if (controller.documentVersion == version) snackbarHostState.notifyUser(formatError, isError = true)
                 return@launch
             }
             ensureActive()
@@ -245,11 +248,11 @@ fun SingBoxJsonEditScreen(
                 documentRevision = result.revision
                 controller.markSaved(version)
                 coroutineScope.launch {
-                    snackbarHostState.showSnackbar(savedMessage)
+                    snackbarHostState.notifyUser(savedMessage)
                 }
             } else {
                 saveErrorText = if (result.errorCode == "config.conflict") {
-                    inbound_conflict
+                    saveConflict
                 } else if (result.errorCode == "inbound.not_confirmed") {
                     inbound_apply_unconfirmed
                 } else if (result.errorCode == "inbound.restart_required") {
@@ -415,7 +418,7 @@ fun SingBoxJsonEditScreen(
                 CompositionLocalProvider(
                     LocalOverscrollFactory provides null,
                 ) {
-                    CodeEditor(
+                    if (hasLoaded) CodeEditor(
                         controller = controller,
                         colors = editorColors,
                         readOnly = !isEditable || !hasLoaded || isSaving || showBackendConfirmation,
@@ -432,18 +435,12 @@ fun SingBoxJsonEditScreen(
                     )
                 }
 
-                if (configState.documentLoadError) {
-                    Text(
-                        stringResource(Res.string.json_load_failed),
-                        color = MiuixTheme.colorScheme.error,
-                        modifier = Modifier.align(Alignment.Center).padding(16.dp),
-                    )
-                } else if (!hasLoaded) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.Center).size(28.dp),
-                        strokeWidth = 3.dp,
-                    )
-                }
+                if (!hasLoaded) ContentStatus(
+                    PaddingValues(top = innerPadding.calculateTopPadding(), bottom = toolbarInset),
+                    stringResource(Res.string.json_load_failed),
+                    loading = !configState.documentLoadError,
+                    onRetry = { viewModel.openDocument(documentId) },
+                )
             }
 
             val toolbarEnabled = hasLoaded && !isSaving && !showBackendConfirmation
@@ -550,21 +547,21 @@ fun SingBoxJsonEditScreen(
                     issue.instancePath.isNotBlank() -> issue.instancePath
                     else -> null
                 }
-                Text(
-                    text = buildString {
-                        append(issue.message)
-                        if (!location.isNullOrBlank()) append("\n").append(location)
-                    },
-                    color = MiuixTheme.colorScheme.error,
-                    style = MiuixTheme.textStyles.body2,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            issue.line?.let { controller.jumpToLine((it - 1).coerceAtLeast(0)) }
+                val title = location ?: issue.message
+                val summary = issue.message.takeIf { location != null }
+                val margin = PaddingValues(vertical = 12.dp)
+                val line = issue.line
+                if (line != null) {
+                    ArrowPreference(
+                        title = title, summary = summary, insideMargin = margin,
+                        onClick = {
+                            controller.jumpToLine((line - 1).coerceAtLeast(0))
                             showSchemaIssuesDialog = false
-                        }
-                        .padding(horizontal = 4.dp, vertical = 10.dp),
-                )
+                        },
+                    )
+                } else {
+                    BasicComponent(title = title, summary = summary, insideMargin = margin)
+                }
             }
         }
     }

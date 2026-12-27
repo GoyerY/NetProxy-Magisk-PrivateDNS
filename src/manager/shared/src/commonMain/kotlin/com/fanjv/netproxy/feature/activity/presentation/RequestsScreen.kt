@@ -90,13 +90,13 @@ internal fun RequestsScreen(model: RequestsViewModel, back: () -> Unit) {
                 tabs = { RequestSearch(query) { query = it } },
                 verticalArrangement = if (rows.isEmpty()) Arrangement.Center else Arrangement.spacedBy(8.dp)) {
                 if (rows.isEmpty()) item("empty") {
-                    ActivityNotice(when {
+                    StatusMessage(when {
                         result == null -> null
                         snapshot == null -> stringResource(Res.string.activity_failed)
                         !snapshot.online -> stringResource(Res.string.activity_offline)
                         filtered == null -> null
                         else -> stringResource(Res.string.activity_empty)
-                    })
+                    }, onRetry = if (result?.isFailure == true) model::reload else null)
                 }
                 items(rows, key = { it.id }) { connection ->
                     RequestCard(connection) { selected = connection }

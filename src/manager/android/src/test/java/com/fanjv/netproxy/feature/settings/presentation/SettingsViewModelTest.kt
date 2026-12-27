@@ -1,5 +1,8 @@
 package com.fanjv.netproxy.feature.settings.presentation
 
+import com.fanjv.netproxy.shared.resources.Res
+import com.fanjv.netproxy.shared.resources.inbound_conflict
+import com.fanjv.netproxy.core.ui.UiText
 import com.fanjv.netproxy.core.api.*
 
 import com.fanjv.netproxy.core.config.*
@@ -262,6 +265,7 @@ class SettingsViewModelTest {
         vm.refresh()
         assertEquals(2, network.reads)
         assertFalse(vm.flushWifi())
+        assertEquals(UiText.SharedResource(Res.string.inbound_conflict), vm.state.value.error)
         assertEquals(listOf("draft"), vm.state.value.wifi.ssids)
         assertEquals(listOf("remote"), network.wifi.blacklist)
         assertFalse(vm.flushWifi())
@@ -455,7 +459,7 @@ class SettingsViewModelTest {
         vm.setWifiSsids(listOf("draft"))
         network.autoStartRevision++
         vm.setAutoStartEnabled(false); vm.saved()
-        assertEquals("conflict", vm.state.value.error)
+        assertEquals(UiText.SharedResource(Res.string.inbound_conflict), vm.state.value.error)
         assertTrue(vm.state.value.autoStartEnabled)
         assertEquals(listOf("draft"), vm.state.value.wifi.ssids)
         vm.setAutoStartEnabled(false); vm.refresh()
@@ -503,7 +507,7 @@ class SettingsViewModelTest {
         vm.refresh()
         withTimeout(5_000) { vm.state.first { !it.isLoading } }
         assertFalse(vm.state.value.hasLoaded)
-        assertEquals("read failed", vm.state.value.error)
+        assertEquals(UiText.Plain("read failed"), vm.state.value.error)
         network.beforeRead = {}
         vm.refresh(); vm.loaded()
         assertTrue(vm.state.value.wifi.enabled)

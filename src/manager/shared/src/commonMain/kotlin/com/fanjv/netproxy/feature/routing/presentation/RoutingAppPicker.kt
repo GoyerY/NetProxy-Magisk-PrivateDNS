@@ -1,7 +1,6 @@
 package com.fanjv.netproxy.feature.routing.presentation
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,23 +21,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
-import com.fanjv.netproxy.shared.resources.*
 import com.fanjv.netproxy.core.ui.component.AppDialogButton
 import com.fanjv.netproxy.core.ui.component.DialogActionRole
+import com.fanjv.netproxy.core.ui.component.PickerStatus
+import com.fanjv.netproxy.core.ui.component.StatusMessage
 import com.fanjv.netproxy.core.ui.component.dialogTextFieldColors
 import com.fanjv.netproxy.feature.apps.presentation.AppIcon
 import com.fanjv.netproxy.feature.apps.presentation.AppInfoModel
 import com.fanjv.netproxy.feature.apps.presentation.LoadVisibleAppIcons
 import com.fanjv.netproxy.feature.routing.model.RuleField
+import com.fanjv.netproxy.shared.resources.*
 import kotlinx.coroutines.CancellationException
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassTextField
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxLocation
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -68,7 +66,12 @@ internal fun RoutingAppPicker(
             Result.failure(error)
         }
     }
-    val installed = apps?.getOrNull().orEmpty()
+    val installed = apps?.getOrNull()
+    if (installed == null) {
+        PickerStatus(if (apps == null) null else stringResource(Res.string.routing_apps_unavailable),
+            onCancel, onRetry = { loadAttempt++ })
+        return
+    }
     LoadVisibleAppIcons(listState, installed, viewModel::loadAppIcons)
     val matches = remember(installed, query) {
         if (query.isBlank()) installed else installed.filter { it.matches(query) }
@@ -89,37 +92,21 @@ internal fun RoutingAppPicker(
             modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
             overscrollEffect = null,
         ) {
-            when {
-                apps == null -> item("loading") {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
-                        InfiniteProgressIndicator()
-                    }
-                }
-                apps?.isFailure == true -> item("error") {
-                    ArrowPreference(
-                        title = stringResource(Res.string.routing_retry_apps),
-                        summary = stringResource(Res.string.routing_apps_unavailable),
-                        onClick = { loadAttempt++ },
-                    )
-                }
-                matches.isEmpty() -> item("empty") {
-                    val label = if (installed.isEmpty()) Res.string.routing_apps_empty else Res.string.search_no_results
-                    Text(stringResource(label), Modifier.padding(vertical = 12.dp),
-                        style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                }
-                else -> items(matches, key = AppInfoModel::id, contentType = { "app" }) { app ->
-                    CheckboxPreference(
-                        title = app.label,
-                        summary = app.packageName.takeUnless { it == app.label },
-                        startAction = { AppIcon(app, Modifier.padding(end = 12.dp)) },
-                        checked = app.packageName in selected,
-                        checkboxLocation = CheckboxLocation.End,
-                        insideMargin = PaddingValues(vertical = 10.dp),
-                        onCheckedChange = { checked ->
-                            selection = ArrayList(if (checked) (selection + app.packageName).distinct() else selection - app.packageName)
-                        },
-                    )
-                }
+            if (matches.isEmpty()) item("empty") {
+                val label = if (installed.isEmpty()) Res.string.routing_apps_empty else Res.string.search_no_results
+                StatusMessage(stringResource(label), Modifier.padding(vertical = 12.dp))
+            } else items(matches, key = AppInfoModel::id, contentType = { "app" }) { app ->
+                CheckboxPreference(
+                    title = app.label,
+                    summary = app.packageName.takeUnless { it == app.label },
+                    startAction = { AppIcon(app, Modifier.padding(end = 12.dp)) },
+                    checked = app.packageName in selected,
+                    checkboxLocation = CheckboxLocation.End,
+                    insideMargin = PaddingValues(vertical = 10.dp),
+                    onCheckedChange = { checked ->
+                        selection = ArrayList(if (checked) (selection + app.packageName).distinct() else selection - app.packageName)
+                    },
+                )
             }
         }
         Text(stringResource(Res.string.routing_apps_scope),

@@ -59,7 +59,7 @@ class SubscriptionsViewModel(
                             _state.update { it.copy(groups = groups, loading = false, loadFailed = false) }
                             loaded = true
                         },
-                        onFailure = { error -> _state.update { it.copy(loading = false, error = error.toUiText(), noticeId = it.noticeId + 1) } }
+                        onFailure = { _state.update { it.copy(loading = false, loadFailed = true) } }
                     )
                 }
             }
@@ -93,12 +93,7 @@ class SubscriptionsViewModel(
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (request == refreshGeneration) _state.update {
-                    it.copy(
-                        loading = false,
-                        loadFailed = true,
-                        error = if (it.error == UiText.Empty) error.toUiText() else it.error,
-                        noticeId = it.noticeId + 1
-                    )
+                    it.copy(loading = false, loadFailed = true)
                 }
             } finally {
                 if (request == refreshGeneration) _state.update { it.copy(loading = false) }

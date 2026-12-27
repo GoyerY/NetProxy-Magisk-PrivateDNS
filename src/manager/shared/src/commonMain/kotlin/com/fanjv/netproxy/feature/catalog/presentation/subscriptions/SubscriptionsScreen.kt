@@ -1,5 +1,6 @@
 package com.fanjv.netproxy.feature.catalog.presentation.subscriptions
 
+import com.fanjv.netproxy.core.ui.component.StatusCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -194,6 +195,7 @@ fun SubscriptionsScreen(
                             bottom = innerPadding.calculateBottomPadding() + bottomPadding),
                         text = stringResource(if (state.loadFailed) Res.string.subscriptions_read_failed else Res.string.subscription_empty),
                         loading = state.loading,
+                        onRetry = if (state.loadFailed) ({ viewModel.refresh() }) else null,
                     )
 
                     else -> LazyColumn(
@@ -206,6 +208,10 @@ fun SubscriptionsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         overscrollEffect = null
                     ) {
+                        if (state.loadFailed) item {
+                            StatusCard(stringResource(Res.string.subscriptions_read_failed),
+                                summary = stringResource(Res.string.common_retry), onClick = { viewModel.refresh() })
+                        }
                         items(state.groups, key = CatalogGroupSummary::id) { group ->
                             CatalogGroupCard(
                                 group = group,

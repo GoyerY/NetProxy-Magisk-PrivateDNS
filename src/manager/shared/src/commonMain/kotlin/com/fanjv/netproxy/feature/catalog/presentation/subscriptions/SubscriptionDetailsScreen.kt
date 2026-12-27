@@ -1,5 +1,6 @@
 package com.fanjv.netproxy.feature.catalog.presentation.subscriptions
 
+import com.fanjv.netproxy.core.ui.component.ContentStatus
 import com.fanjv.netproxy.core.ui.formatInterval
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.Share
@@ -7,7 +8,6 @@ import androidx.compose.ui.platform.LocalClipboard
 import com.fanjv.netproxy.core.editor.input.plainTextClipEntry
 import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -59,7 +59,6 @@ import com.fanjv.netproxy.navigation.LocalNavigator
 import com.fanjv.netproxy.navigation.Route
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
@@ -145,15 +144,10 @@ fun SubscriptionDetailsScreen(
         contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal)
     ) { innerPadding ->
         val details = state.details
-        if (state.loading && details == null) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding), contentAlignment = Alignment.Center
-            ) {
-                InfiniteProgressIndicator()
-            }
-        } else if (details != null) {
+        if (details == null) {
+            ContentStatus(innerPadding, stringResource(Res.string.subscriptions_read_failed),
+                loading = state.loading, onRetry = { viewModel.load(id) })
+        } else {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()

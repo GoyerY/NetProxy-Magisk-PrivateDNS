@@ -57,6 +57,12 @@ val LocalManagerBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 enum class DialogActionRole { Normal, Primary, Destructive }
 
 @Composable
+internal fun FieldError(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        style = textStyles.footnote1, color = colorScheme.error)
+}
+
+@Composable
 fun dialogTextFieldColors(isError: Boolean = false): TextFieldColors {
     return GlassTextFieldDefaults.textFieldColors(
         borderColor = if (isError) colorScheme.error else colorScheme.primary,

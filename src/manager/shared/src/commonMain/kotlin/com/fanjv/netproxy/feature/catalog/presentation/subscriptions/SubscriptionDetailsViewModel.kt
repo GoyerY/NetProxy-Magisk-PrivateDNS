@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 
 data class SubscriptionDetailsUiState(
     val details: CatalogNodeGroup? = null,
-    val loading: Boolean = false,
+    val loading: Boolean = true,
     val operation: String = "",
     val error: UiText = UiText.Empty,
     val notice: UiText = UiText.Empty,
@@ -64,11 +64,8 @@ class SubscriptionDetailsViewModel(
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (request == generation) _state.update {
-                    it.copy(
-                        loading = false,
-                        error = if (it.error == UiText.Empty) error.toUiText() else it.error,
-                        noticeId = it.noticeId + 1
-                    )
+                    if (it.details == null || it.error != UiText.Empty) it
+                    else it.copy(loading = false, error = error.toUiText(), noticeId = it.noticeId + 1)
                 }
             } finally {
                 if (request == generation) _state.update { it.copy(loading = false) }

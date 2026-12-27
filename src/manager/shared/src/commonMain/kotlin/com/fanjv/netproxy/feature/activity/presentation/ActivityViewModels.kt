@@ -7,7 +7,13 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 internal class RequestsViewModel(private val repository: ActivityRepository) : ViewModel() {
-    val connections = repository.connections.stateIn(viewModelScope, SharingStarted.WhileSubscribed(0, 0), null)
+    private val refresh = MutableStateFlow(0)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val connections = refresh.flatMapLatest { repository.connections }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0, 0), null)
+
+    fun reload() { refresh.update { it + 1 } }
     suspend fun disconnect(id: String?) = repository.disconnect(id)
 }
 

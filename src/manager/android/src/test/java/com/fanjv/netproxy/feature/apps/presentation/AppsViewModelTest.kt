@@ -1,5 +1,8 @@
 package com.fanjv.netproxy.feature.apps.presentation
 
+import com.fanjv.netproxy.shared.resources.Res
+import com.fanjv.netproxy.shared.resources.inbound_conflict
+import com.fanjv.netproxy.core.ui.UiText
 import com.fanjv.netproxy.core.api.*
 
 import com.fanjv.netproxy.core.config.*
@@ -196,10 +199,10 @@ class AppsViewModelTest {
         val revision = AppIconCache.revision
         failing = true
         vm.load(force = true)
-        withTimeout(5_000) { vm.state.first { !it.isLoadingApps && it.error.isNotBlank() } }
+        withTimeout(5_000) { vm.state.first { !it.isLoadingApps && it.error != UiText.Empty } }
         assertSame(apps, vm.state.value.masterAppList)
         assertEquals(revision, AppIconCache.revision)
-        assertEquals("fixture", vm.state.value.error)
+        assertEquals(UiText.Plain("fixture"), vm.state.value.error)
     }
 
     @Test fun defaultPolicyIsOffAndLoadingPreservesSavedPolicy() = runBlocking {
@@ -461,6 +464,7 @@ class AppsViewModelTest {
         assertEquals("blacklist", vm.state.value.appProxyMode)
         assertEquals(setOf("0:beta.example"), vm.state.value.proxiedApps)
         assertTrue(vm.state.value.requiresPolicyReload)
+        assertEquals(UiText.SharedResource(Res.string.inbound_conflict), vm.state.value.error)
         vm.load(force = true)
         withTimeout(5_000) { vm.state.first { !it.isLoadingApps } }
         assertFalse(vm.flushPolicy())
@@ -713,7 +717,7 @@ class AppsViewModelTest {
         withTimeout(5_000) { vm.state.first { !it.isLoadingApps } }
         dispatcher.drain(); yield()
         assertFalse(vm.state.value.isFilteringApps)
-        assertEquals("failed", vm.state.value.error)
+        assertEquals(UiText.Plain("failed"), vm.state.value.error)
     }
 
     @Test fun reverseAndSearchReuseTheSortedCatalog() = runBlocking {

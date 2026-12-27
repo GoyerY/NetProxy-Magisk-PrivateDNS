@@ -1,5 +1,7 @@
 package com.fanjv.netproxy.feature.proxy.presentation
 
+import com.fanjv.netproxy.core.ui.component.StatusMessage
+import com.fanjv.netproxy.core.ui.component.StatusCard
 import com.fanjv.netproxy.core.config.ManagerPreferences
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +49,6 @@ import com.fanjv.netproxy.core.ui.component.AppContentCard
 import com.fanjv.netproxy.core.ui.component.AppOverlayList
 import com.fanjv.netproxy.core.ui.component.AppOverlayListDivider
 import com.fanjv.netproxy.core.ui.component.ContentStatus
-import com.fanjv.netproxy.core.ui.component.EmptyCatalog
 import com.fanjv.netproxy.core.ui.component.ManagerMenu
 import com.fanjv.netproxy.core.ui.component.appBarOverscroll
 import com.fanjv.netproxy.core.ui.component.SnackbarNoticeEffect
@@ -66,7 +67,6 @@ import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import com.fanjv.netproxy.core.ui.component.AppTopAppBar as TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -189,7 +189,9 @@ fun PolicyScreen(
                     padding = PaddingValues(top = padding.calculateTopPadding(), bottom = bottomPadding),
                     text = stringResource(if (state.stale) Res.string.nodes_read_failed else Res.string.policy_empty),
                     loading = state.loading,
+                    onRetry = if (state.stale) viewModel::retry else null,
                 )
+                return@Box
             }
             val spacing = if (density == 2) 8.dp else 10.dp
             val gridState = key(layout, if (tabbed) current?.tag else null) { rememberLazyGridState() }
@@ -205,9 +207,11 @@ fun PolicyScreen(
             ) {
                 if (groups.isNotEmpty() && (state.stale || state.data.runtimeUnavailable)) {
                     item(key = "status", span = { GridItemSpan(maxLineSpan) }) {
-                        SmallTitle(stringResource(
-                            if (state.stale) Res.string.nodes_read_failed else Res.string.policy_runtime_unavailable
-                        ))
+                        StatusCard(
+                            title = stringResource(if (state.stale) Res.string.nodes_read_failed else Res.string.policy_runtime_unavailable),
+                            summary = stringResource(Res.string.common_retry),
+                            onClick = viewModel::retry,
+                        )
                     }
                 }
                 shown.forEach { group ->
@@ -223,14 +227,15 @@ fun PolicyScreen(
                     if (open) {
                         if (group.unavailableProviders.isNotEmpty()) {
                             item(key = "providers:${group.tag}", span = { GridItemSpan(maxLineSpan) }) {
-                                SmallTitle(stringResource(Res.string.policy_providers_unavailable, group.unavailableProviders.joinToString()))
+                                StatusCard(stringResource(Res.string.policy_providers_unavailable),
+                                    summary = group.unavailableProviders.joinToString())
                             }
                         }
                         if (group.items.isEmpty()) {
                             item(key = "empty:${group.tag}", span = { GridItemSpan(maxLineSpan) }) {
-                                EmptyCatalog(
+                                StatusMessage(
                                     text = stringResource(Res.string.node_group_empty),
-                                    onRefresh = null,
+
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                                 )
                             }

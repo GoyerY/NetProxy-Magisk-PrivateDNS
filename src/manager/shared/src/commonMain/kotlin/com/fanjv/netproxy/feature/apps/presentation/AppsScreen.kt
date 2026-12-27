@@ -1,7 +1,15 @@
 package com.fanjv.netproxy.feature.apps.presentation
 
+import com.fanjv.netproxy.core.ui.resolve
+import androidx.compose.ui.platform.LocalClipboard
+import com.fanjv.netproxy.core.ui.component.copyText
+import com.fanjv.netproxy.core.ui.component.pasteText
+import com.fanjv.netproxy.core.ui.component.systemConfirmsCopy
+import com.fanjv.netproxy.core.ui.component.notifyUser
+import com.fanjv.netproxy.core.ui.noticeMessage
+import com.fanjv.netproxy.core.ui.component.StatusCard
+import com.fanjv.netproxy.core.ui.component.ContentStatus
 import com.fanjv.netproxy.core.ui.component.PlatformBackHandler
-import com.fanjv.netproxy.core.ui.component.platformUiActions
 import androidx.compose.ui.platform.LocalLocale
 import com.fanjv.netproxy.core.ui.component.platformAppIcon
 import com.fanjv.netproxy.core.ui.component.AppSnackbarHost
@@ -21,15 +29,12 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -43,7 +48,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import com.fanjv.netproxy.core.ui.userMessage
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.structuralEqualityPolicy
@@ -93,12 +97,10 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import com.fanjv.netproxy.core.ui.component.AppContentCard
 import top.yukonga.miuix.kmp.basic.Icon
 import com.fanjv.netproxy.core.ui.component.AppBarButton as IconButton
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.fanjv.netproxy.core.ui.component.AppTopAppBar as TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -182,17 +184,19 @@ fun AppsScreen(
         (apps.hasPendingPolicy || apps.requiresPolicyReload)) { leave() }
     val scroll = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()
+    val issue = apps.error.resolve()
     val pageAlpha by rememberGlassSearchBarAlpha(searching)
     val allApps = remember(apps.allApps, apps.proxiedApps, apps.appSelectedFirst,
         apps.appReverseSort) { apps.orderedApps() }
     val results = remember(apps.searchResults, apps.proxiedApps, apps.appSelectedFirst,
         apps.appReverseSort) { apps.orderedApps(apps.searchResults) }
     fun LazyListScope.appItems(entries: List<AppInfoModel>, search: Boolean = false) {
-        if (apps.error.isNotBlank()) item("error") {
-            Text(apps.error, Modifier.padding(14.dp), color = colorScheme.error)
-        }
-        if (apps.requiresPolicyReload) item("reload") {
-            TextButton(stringResource(Res.string.routing_reload_draft), viewModel::discardPolicyAndReload)
+        if (apps.requiresPolicyReload || issue.isNotBlank()) item("error") {
+            StatusCard(
+                issue.ifBlank { stringResource(Res.string.apps_read_failed) },
+                summary = stringResource(if (apps.requiresPolicyReload) Res.string.routing_reload_draft else Res.string.common_retry),
+                onClick = { if (apps.requiresPolicyReload) viewModel.discardPolicyAndReload() else viewModel.load(force = true) },
+            )
         }
         items(entries, key = AppInfoModel::id, contentType = { "app_item" }) { app ->
             AppItem(app, viewModel.desktop || apps.appShowPackageName, app.id in apps.proxiedApps, enabled = apps.appProxyEnabled) {
@@ -202,14 +206,12 @@ fun AppsScreen(
             }
         }
     }
-    val platform = platformUiActions()
+    val clipboard = LocalClipboard.current
     val snackbar = rememberAppSnackbarHostState()
     val scope = rememberCoroutineScope()
-    suspend fun showNotice(message: String) {
-        if (!platform.toast(message)) snackbar.showSnackbar(message)
-    }
+
     val ready = apps.policyConfirmed
-    fun notify(message: StringResource) { scope.launch { showNotice(getString(message)) } }
+    fun notify(message: StringResource) { scope.launch { snackbar.notifyUser(getString(message)) } }
     var pending by remember(apps.appProxyMode, ready) { mutableStateOf<Set<String>?>(null) }
     // A manual change while scanning takes precedence over the pending result.
     var scanning by remember(ready, apps.proxyApps, apps.bypassApps) { mutableStateOf(false) }
@@ -220,7 +222,7 @@ fun AppsScreen(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                showNotice(error.userMessage())
+                snackbar.notifyUser(error.noticeMessage(), isError = true)
             } finally {
                 scanning = false
             }
@@ -274,9 +276,9 @@ fun AppsScreen(
                         apps.proxiedApps.isEmpty() -> notify(Res.string.apps_empty_selection)
                         else -> {
                             scope.launch {
-                                if (platform.copy("NetProxy", apps.proxiedApps.sorted().joinToString("\n"))) {
-                                    showNotice(getString(Res.string.apps_copied))
-                                }
+                                val copied = clipboard.copyText(apps.proxiedApps.sorted().joinToString("\n"))
+                                if (!copied) snackbar.notifyUser(getString(Res.string.error_copy_failed), isError = true)
+                                else if (!systemConfirmsCopy) snackbar.notifyUser(getString(Res.string.apps_copied))
                             }
                         }
                     }
@@ -286,8 +288,8 @@ fun AppsScreen(
                         notify(Res.string.apps_not_ready)
                     } else {
                         scope.launch {
-                            val ids = apps.clipboardSelection(platform.paste().orEmpty())
-                            if (ids.isEmpty()) showNotice(getString(Res.string.apps_no_match))
+                            val ids = apps.clipboardSelection(clipboard.pasteText().orEmpty())
+                            if (ids.isEmpty()) snackbar.notifyUser(getString(Res.string.apps_no_match))
                             else pending = ids
                         }
                     }
@@ -322,12 +324,12 @@ fun AppsScreen(
             ) { padding ->
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = pageAlpha }
                     .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
-                    if (!apps.hasLoadedApps) {
-                        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                            InfiniteProgressIndicator()
-                        }
+                    if (!apps.hasLoadedApps || (apps.masterAppList.isEmpty() && !apps.requiresPolicyReload &&
+                            (apps.isLoadingApps || issue.isNotBlank()))) {
+                        ContentStatus(padding, stringResource(Res.string.apps_read_failed),
+                            loading = !apps.hasLoadedApps || apps.isLoadingApps, onRetry = { viewModel.load(force = true) })
                     } else {
-                        val contentPadding = padding.pageListPadding(top = 12.dp)
+                        val contentPadding = padding.pageListPadding(top = 12.dp, horizontal = 12.dp)
                         PullToRefresh(
                             isRefreshing = apps.isLoadingApps,
                             onRefresh = { viewModel.load(force = true) },
@@ -364,7 +366,7 @@ fun AppsScreen(
                     GlassSearchOverlayDefaults.BarHeight + GlassSearchOverlayDefaults.VerticalPadding * 2 +
                     searchResultTopPadding
                 LazyColumn(state = searchListState, modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = top).pageListPadding(),
+                    contentPadding = PaddingValues(top = top).pageListPadding(horizontal = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     overscrollEffect = null) {
                     val ready = apps.appSearchQuery == query && !apps.isFilteringApps
@@ -386,11 +388,7 @@ private fun AppItem(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
-    AppContentCard(
-        modifier = Modifier
-            .padding(horizontal = 12.dp)
-            .fillMaxWidth()
-    ) {
+    AppContentCard(Modifier.fillMaxWidth()) {
         BasicComponent(
             enabled = enabled,
             onClick = onClick.takeIf { enabled },

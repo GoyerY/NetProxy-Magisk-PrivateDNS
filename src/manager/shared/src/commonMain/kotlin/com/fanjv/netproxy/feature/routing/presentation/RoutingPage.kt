@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -17,24 +18,24 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
-import com.fanjv.netproxy.shared.resources.*
 import com.fanjv.netproxy.core.ui.component.AdaptiveTopAppBar
+import com.fanjv.netproxy.core.ui.component.AppContentCard
 import com.fanjv.netproxy.core.ui.component.BackIconButton
 import com.fanjv.netproxy.core.ui.component.BlurredBar
+import com.fanjv.netproxy.core.ui.component.StatusCard
 import com.fanjv.netproxy.core.ui.component.appBarOverscroll
 import com.fanjv.netproxy.core.ui.component.pageListPadding
 import com.fanjv.netproxy.core.ui.component.rememberBlurBackdrop
-import com.fanjv.netproxy.feature.routing.model.RuleTarget
 import com.fanjv.netproxy.feature.routing.model.RuleField
 import com.fanjv.netproxy.feature.routing.model.RuleInputError
+import com.fanjv.netproxy.feature.routing.model.RuleTarget
+import com.fanjv.netproxy.shared.resources.*
+import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
@@ -79,20 +80,27 @@ internal fun RoutingError(
     onReload: () -> Unit,
     backToList: Boolean = false,
     reloadTitle: org.jetbrains.compose.resources.StringResource? = null,
+    onEditJson: (() -> Unit)? = null,
 ) {
-    val message = if (file.invalidDocument) stringResource(Res.string.routing_invalid_document)
+    val message = if (file.invalidDocument) stringResource(Res.string.routing_invalid_title)
         else file.error.ifBlank { stringResource(Res.string.routing_read_failed) }
-    Text(message, Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-        color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2)
-    if (file.requiresReload) ArrowPreference(
-        title = stringResource(reloadTitle ?: when {
-            backToList -> Res.string.routing_back_to_list
-            state.draft != null || state.deleting != null -> Res.string.routing_reload_draft
-            else -> Res.string.inbound_reload
-        }),
-        enabled = !state.isLoading && !state.isSaving,
-        onClick = onReload,
-    )
+    val action = if (file.requiresReload) stringResource(reloadTitle ?: when {
+        backToList -> Res.string.routing_back_to_list
+        state.draft != null || state.deleting != null -> Res.string.routing_reload_draft
+        else -> Res.string.inbound_reload
+    }) else null
+    StatusCard(message, Modifier.padding(top = 12.dp), action,
+        onClick = onReload.takeIf { action != null && !state.isLoading && !state.isSaving })
+    if (file.invalidDocument && onEditJson != null) {
+        AppContentCard(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            ArrowPreference(
+                title = stringResource(Res.string.routing_raw),
+                summary = stringResource(Res.string.routing_invalid_document),
+                enabled = !state.isLoading && !state.isSaving,
+                onClick = onEditJson,
+            )
+        }
+    }
 }
 
 internal fun RuleTarget.title(): org.jetbrains.compose.resources.StringResource = when (this) {

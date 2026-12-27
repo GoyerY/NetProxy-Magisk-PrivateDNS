@@ -54,6 +54,7 @@ class SubscriptionViewModelsTest {
         }), this)
         vm.refresh()
         withTimeout(5_000) { vm.state.first { it.loadFailed } }
+        assertEquals(0L, vm.state.value.noticeId)
         vm.clearNotice()
         assertEquals(UiText.Empty, vm.state.value.error)
         assertTrue(vm.state.value.loadFailed)
@@ -201,6 +202,30 @@ class SubscriptionViewModelsTest {
         assertEquals(1, calls.size)
         assertEquals(UiText.Empty, vm.state.value.error)
         assertFalse(vm.state.value.saved)
+    }
+
+    @Test fun detailAndEditorRetryInitialReadWithoutAnExtraNotice() = runBlocking {
+        var fail = true
+        val client = catalog { request ->
+            if (fail) error("read failed")
+            if (request.path.endsWith("/settings")) editor("sample", "https://example.invalid/a")
+            else output("""{"group":{"id":"sample","name":"Sample","type":"subscription"}}""")
+        }
+        val repo = SubscriptionRepository(client)
+        val details = SubscriptionDetailsViewModel(repo, NodeRepository(client), this)
+        val editor = SubscriptionEditorViewModel(repo, this)
+        details.load("sample")
+        editor.load("sample")
+        withTimeout(5_000) {
+            assertEquals(0L, details.state.first { !it.loading }.noticeId)
+            assertEquals(0L, editor.state.first { !it.loading }.noticeId)
+        }
+        fail = false
+        details.load("sample")
+        editor.load("sample")
+        editor.loaded()
+        withTimeout(5_000) { details.state.first { it.details != null && !it.loading } }
+        assertEquals(4, calls.size)
     }
 
     @Test fun detailsUseOneRequest() = runBlocking {

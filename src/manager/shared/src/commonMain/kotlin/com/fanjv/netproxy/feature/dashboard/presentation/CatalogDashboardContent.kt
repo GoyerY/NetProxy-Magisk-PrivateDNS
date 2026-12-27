@@ -1,6 +1,19 @@
 package com.fanjv.netproxy.feature.dashboard.presentation
 
 
+import com.fanjv.netproxy.core.ui.resolve
+import com.fanjv.netproxy.core.ui.component.CopyTextButton
+import androidx.compose.foundation.layout.Column
+import com.fanjv.netproxy.core.ui.component.StatusCard
+import com.fanjv.netproxy.core.ui.component.AppBottomSheet
+import com.fanjv.netproxy.core.ui.component.DialogActionRole
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import com.fanjv.netproxy.core.ui.formatUptime
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +41,6 @@ import com.fanjv.netproxy.core.ui.component.AppContentCard
 import com.fanjv.netproxy.core.ui.component.AppSnackbarHost
 import com.fanjv.netproxy.core.ui.component.BlurredBar
 import com.fanjv.netproxy.core.ui.component.SnackbarNoticeEffect
-import com.fanjv.netproxy.core.ui.component.WarningCard
 import com.fanjv.netproxy.core.ui.component.rememberAppSnackbarHostState
 import com.fanjv.netproxy.core.ui.component.pageListPadding
 import com.fanjv.netproxy.core.ui.component.rememberBlurBackdrop
@@ -60,9 +72,7 @@ fun CatalogDashboardContent(
     val snackbarHostState = rememberAppSnackbarHostState()
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()
-    val noModuleMessage =
-        if (availability?.state == ApiConnectionState.UNAUTHORIZED) stringResource(Res.string.module_key_rejected)
-        else "${stringResource(Res.string.no_module_title)}\n${stringResource(Res.string.no_module_summary)}"
+    var detail by remember { mutableStateOf<String?>(null) }
 
     SnackbarNoticeEffect(
         eventId = state.noticeId,
@@ -71,13 +81,15 @@ fun CatalogDashboardContent(
                 DashboardNotice.Started -> stringResource(Res.string.dashboard_service_started)
                 DashboardNotice.Stopped -> stringResource(Res.string.dashboard_service_stopped)
                 DashboardNotice.ModeChanged -> stringResource(Res.string.dashboard_mode_changed)
-                is DashboardNotice.Error -> notice.message
+                is DashboardNotice.Error -> notice.message.resolve()
             }
         }.orEmpty(),
-        isError = false,
+        isError = state.notice is DashboardNotice.Error,
         hostState = snackbarHostState,
         onConsumed = onNoticeConsumed,
     )
+
+    detail?.let { message -> ErrorDetails(message) { detail = null } }
 
     Scaffold(
         snackbarHost = {
@@ -106,10 +118,20 @@ fun CatalogDashboardContent(
             ) {
                 if (state.connection != null && !state.connected) {
                     item {
-                        DashboardWarning(noModuleMessage, onReconnect)
+                        StatusCard(
+                            stringResource(if (availability?.state == ApiConnectionState.UNAUTHORIZED)
+                                Res.string.module_key_rejected else Res.string.no_module_title),
+                            Modifier.padding(top = 12.dp), stringResource(Res.string.no_module_summary), onClick = onReconnect,
+                        )
                     }
                 } else if ((!state.serviceStatusKnown || state.serviceState == "failed") && state.serviceError.isNotBlank()) {
-                    item { DashboardWarning(state.serviceError) }
+                    item {
+                        StatusCard(
+                            stringResource(if (state.serviceState == "failed") Res.string.dashboard_start_failed
+                                else Res.string.dashboard_service_status_unavailable),
+                            Modifier.padding(top = 12.dp), stringResource(Res.string.error_view_details),
+                        ) { detail = state.serviceError }
+                    }
                 }
 
                 item {
@@ -240,14 +262,15 @@ private fun ResourceUsageCard(
 }
 
 @Composable
-private fun DashboardWarning(message: String, onClick: (() -> Unit)? = null) {
-    WarningCard(
-        message = message,
-        onClick = onClick,
-        modifier = Modifier
-            .padding(top = 12.dp)
-            .fillMaxWidth(),
-    )
+private fun ErrorDetails(message: String, dismiss: () -> Unit) {
+    AppBottomSheet(true, stringResource(Res.string.error_details), dismiss) {
+        Column {
+            SelectionContainer(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                Text(message, style = MiuixTheme.textStyles.body2, modifier = Modifier.padding(horizontal = 12.dp))
+            }
+            CopyTextButton(message, Modifier.fillMaxWidth().padding(vertical = 12.dp), DialogActionRole.Primary)
+        }
+    }
 }
 
 private fun formatRate(bytes: Long): String = "${formatBytes(bytes)}/s"

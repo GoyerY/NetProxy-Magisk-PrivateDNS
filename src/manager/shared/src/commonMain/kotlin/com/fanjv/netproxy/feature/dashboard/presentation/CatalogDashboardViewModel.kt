@@ -1,5 +1,7 @@
 package com.fanjv.netproxy.feature.dashboard.presentation
 
+import com.fanjv.netproxy.core.ui.UiText
+import com.fanjv.netproxy.core.ui.toUiText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fanjv.netproxy.core.api.FIRST_FRAME_GRACE_MS
@@ -30,7 +32,7 @@ sealed interface DashboardNotice {
     data object Started : DashboardNotice
     data object Stopped : DashboardNotice
     data object ModeChanged : DashboardNotice
-    data class Error(val message: String) : DashboardNotice
+    data class Error(val message: UiText) : DashboardNotice
 }
 
 data class CatalogDashboardUiState(
@@ -288,7 +290,7 @@ class CatalogDashboardViewModel(
                             error == null && name == "stop" -> "stopped"
                             else -> it.serviceState
                         },
-                        notice = result.fold({ message -> message }, { DashboardNotice.Error(it.userMessage()) }),
+                        notice = result.fold({ message -> message }, { DashboardNotice.Error(it.toUiText()) }),
                         noticeId = it.noticeId + 1
                     )
                 }

@@ -48,13 +48,9 @@ class SubscriptionEditorViewModel(
                 val editor = repository.readEditor(id)
                 currentCoroutineContext().ensureActive()
                 if (request == generation) _state.update { it.rebase(snapshot, editor) }
-            } catch (error: CancellationException) {
-                throw error
             } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                if (request == generation) _state.update {
-                    it.copy(loading = false, error = error.toUiText(), noticeId = it.noticeId + 1)
-                }
+                if (error is CancellationException) throw error
+                // 读取失败由页面提供重试，不再发送操作通知。
             } finally {
                 if (request == generation) _state.update { it.copy(loading = false) }
             }
@@ -62,11 +58,11 @@ class SubscriptionEditorViewModel(
     }
 
     fun update(transform: (SubscriptionDraft) -> SubscriptionDraft) {
-        _state.update { it.copy(draft = transform(it.draft), saved = false) }
+        _state.update { it.copy(draft = transform(it.draft), saved = false, error = UiText.Empty) }
     }
 
     fun updateHeaders(value: String) {
-        _state.update { it.copy(headersText = value, saved = false) }
+        _state.update { it.copy(headersText = value, saved = false, error = UiText.Empty) }
     }
 
     fun save() {

@@ -1,5 +1,6 @@
 package com.fanjv.netproxy.feature.catalog.presentation.nodes.edit.components
 
+import com.fanjv.netproxy.core.ui.component.FieldError
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -29,20 +30,21 @@ internal fun EditorTitle(text: String, first: Boolean = false) {
 }
 
 @Composable
-internal fun EditorField(value: String, label: StringResource, numeric: Boolean = false, onChange: (String) -> Unit) {
+internal fun EditorField(value: String, label: StringResource, numeric: Boolean = false, error: StringResource? = null, onChange: (String) -> Unit) {
     val focus = LocalFocusManager.current
     TextField(
         value = value,
         onValueChange = onChange,
         label = stringResource(label),
         singleLine = true,
-        modifier = editorItem,
+        modifier = if (error == null) editorItem else Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         keyboardOptions = KeyboardOptions(
             imeAction = ImeAction.Done,
             keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text,
         ),
     )
+    if (error != null) FieldError(stringResource(error), Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp))
 }
 
 @Composable

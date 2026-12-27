@@ -3,7 +3,8 @@ package com.fanjv.netproxy.feature.settings.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fanjv.netproxy.core.config.ConfigurationWrites
-import com.fanjv.netproxy.core.ui.userMessage
+import com.fanjv.netproxy.core.ui.UiText
+import com.fanjv.netproxy.core.ui.toUiText
 import com.fanjv.netproxy.core.config.ConfigRepository
 import com.fanjv.netproxy.core.config.UpdateChannel
 import com.fanjv.netproxy.feature.settings.data.DNS_CONFIG
@@ -50,13 +51,13 @@ class SettingsViewModel(
 
     fun refresh(includeWifi: Boolean = true) {
         if (state.value.isLoading || state.value.isSaving || state.value.hasPendingWifi || state.value.requiresReload) return
-        mutableState.value = state.value.copy(isLoading = true, error = "")
+        mutableState.value = state.value.copy(isLoading = true, error = UiText.Empty)
         refreshJob = viewModelScope.launch {
             try {
                 mutableState.value = readSettings(includeWifi)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                mutableState.value = state.value.copy(isLoading = false, error = error.userMessage())
+                mutableState.value = state.value.copy(isLoading = false, error = error.toUiText())
             }
         }
     }
@@ -65,7 +66,7 @@ class SettingsViewModel(
         if (state.value.isSavingDns) return
         refreshJob?.cancel()
         dnsSnapshot = null
-        mutableState.update { it.copy(isLoading = true, error = "") }
+        mutableState.update { it.copy(isLoading = true, error = UiText.Empty) }
         refreshJob = viewModelScope.launch {
             try {
                 val settings = repository.readDns()
@@ -73,7 +74,7 @@ class SettingsViewModel(
                 mutableState.update { it.copy(isLoading = false, dnsStrategy = settings.strategy) }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                mutableState.update { it.copy(isLoading = false, error = error.userMessage()) }
+                mutableState.update { it.copy(isLoading = false, error = error.toUiText()) }
             }
         }
     }
@@ -131,7 +132,7 @@ class SettingsViewModel(
         refreshJob?.cancel()
         mutableState.update {
             val wifi = transform(it.wifi)
-            it.copy(wifi = wifi, isLoading = false, hasPendingWifi = wifi != confirmedWifi || it.isSavingWifi, error = "")
+            it.copy(wifi = wifi, isLoading = false, hasPendingWifi = wifi != confirmedWifi || it.isSavingWifi, error = UiText.Empty)
         }
     }
 
@@ -154,7 +155,7 @@ class SettingsViewModel(
             }
         }, onFailure = { error ->
             requestedWifi = null
-            mutableState.update { it.copy(requiresReload = true, error = error.userMessage()) }
+            mutableState.update { it.copy(requiresReload = true, error = error.toUiText()) }
         })
     }
 
@@ -168,7 +169,7 @@ class SettingsViewModel(
         if (!state.value.hasLoaded || state.value.isSavingAutoStart || state.value.isLoading) return
         val previous = autoStartSnapshot ?: return
         if (value == previous.enabled) return
-        mutableState.update { it.copy(isSavingAutoStart = true, error = "") }
+        mutableState.update { it.copy(isSavingAutoStart = true, error = UiText.Empty) }
         writes.launch("netproxy/auto_start", write = {
             try {
                 val revision = repository.applyAutoStart(value, previous.revision)
@@ -179,7 +180,7 @@ class SettingsViewModel(
             }
         }, onFailure = { error ->
             autoStartSnapshot = null
-            mutableState.update { it.copy(error = error.userMessage()) }
+            mutableState.update { it.copy(error = error.toUiText()) }
         })
     }
 

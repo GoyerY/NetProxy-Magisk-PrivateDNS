@@ -3,7 +3,8 @@ package com.fanjv.netproxy.feature.apps.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fanjv.netproxy.core.config.ConfigurationWrites
-import com.fanjv.netproxy.core.ui.userMessage
+import com.fanjv.netproxy.core.ui.UiText
+import com.fanjv.netproxy.core.ui.toUiText
 import com.fanjv.netproxy.feature.apps.data.AppIconCache
 import com.fanjv.netproxy.feature.apps.data.AppPackageRepository
 import com.fanjv.netproxy.feature.apps.data.AppPolicyRepository
@@ -59,7 +60,7 @@ class AppsViewModel(
             modelJob?.cancel()
             loaded = false
         }
-        _state.update { it.copy(isLoadingApps = true, error = "") }
+        _state.update { it.copy(isLoadingApps = true, error = UiText.Empty) }
         loadJob = viewModelScope.launch {
             try {
                 if (force || desktop) packageCatalog.invalidatePackageListingCaches()
@@ -105,7 +106,7 @@ class AppsViewModel(
                         isLoadingApps = false,
                         isFilteringApps = false,
                         hasLoadedApps = true,
-                        error = error.userMessage()
+                        error = error.toUiText()
                     )
                 }
             }
@@ -168,7 +169,7 @@ class AppsViewModel(
             }
         }, onFailure = { error ->
             requestedConfig = null
-            _state.update { it.copy(policyConfirmed = false, requiresPolicyReload = true, error = error.userMessage()) }
+            _state.update { it.copy(policyConfirmed = false, requiresPolicyReload = true, error = error.toUiText()) }
         })
     }
 
@@ -230,7 +231,7 @@ class AppsViewModel(
         bypassApps: Set<String>
     ): Set<String> = if (mode == "blacklist") bypassApps else proxyApps
 
-    private fun publishPolicy(error: String = "") {
+    private fun publishPolicy(error: UiText = UiText.Empty) {
         val config = draftConfig ?: confirmedConfig
         val proxyApps = config.proxyApps.toSet()
         val bypassApps = config.bypassApps.toSet()

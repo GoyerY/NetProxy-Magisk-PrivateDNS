@@ -1,6 +1,7 @@
 package com.fanjv.netproxy.feature.apps.presentation
 
 import androidx.compose.runtime.Immutable
+import com.fanjv.netproxy.core.ui.UiText
 import com.fanjv.netproxy.feature.apps.data.AppsSnapshot
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -63,7 +64,7 @@ data class AppsUiState(
     val hasPendingPolicy: Boolean = false,
     val isSavingPolicy: Boolean = false,
     val requiresPolicyReload: Boolean = false,
-    val error: String = ""
+    val error: UiText = UiText.Empty
 )
 
 // 只按包名估算，不读取 APK 或上传应用列表。
