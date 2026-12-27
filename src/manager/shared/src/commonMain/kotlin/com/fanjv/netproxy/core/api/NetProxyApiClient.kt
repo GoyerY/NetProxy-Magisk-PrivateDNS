@@ -104,10 +104,22 @@ class NetProxyApiClient(
         else if ("connections" in names && "connections" !in interests) topics.value = topics.value - "connections"
     }
 
-    internal inline fun <reified T> observeTopic(name: String): Flow<Result<T>> =
-        observe(setOf(name)).map { result ->
-            result.mapCatching { it.getValue(name).decode<T>() }
+    internal inline fun <reified T> observeTopic(name: String, path: String, fresh: Boolean = false): Flow<Result<T>> {
+        // 重新确认前台状态时，只忽略恢复前已缓存的那一帧，内容相同的新通知仍然有效。
+        var replay = if (fresh) snapshots.value.frames[name] else null
+        return observe(setOf(name)).mapNotNull { result ->
+            val frame = result.getOrNull()?.get(name)
+            val skip = frame != null && frame === replay
+            replay = null
+            if (skip) return@mapNotNull null
+            val decoded = result.mapCatching { it.getValue(name).decodeTopic<T>() }
+            if ((decoded.exceptionOrNull() as? ModuleApiException)?.resultCode != "api.event_too_large") decoded
+            else try {
+                Result.success(read<T>(path))
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Result.failure(e) }
         }.flowOn(eventScope.coroutineContext.minusKey(Job)).buffer(0)
+    }
 
     suspend fun get(path: String, query: Map<String, String> = emptyMap()) = request("GET", path, query = query)
     suspend fun reconnect(candidate: ApiConnection): ModuleApiResponse {

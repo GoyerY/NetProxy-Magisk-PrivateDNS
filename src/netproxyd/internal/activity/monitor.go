@@ -21,6 +21,7 @@ type Monitor struct {
 	enabled  bool
 	since    int64
 	active   map[string]*serviceapi.Connection
+	order    []*serviceapi.Connection
 	recent   []*serviceapi.Connection
 	revision uint64
 	history
@@ -63,6 +64,9 @@ func (m *Monitor) Watch(delta int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.watchers += delta
+	if m.watchers == 0 {
+		m.order = nil
+	}
 	m.signal()
 }
 
@@ -79,18 +83,40 @@ func (m *Monitor) Snapshot(previous uint64) (Snapshot, uint64) {
 		// 活动连接还会变化，集中复制；已关闭记录只读，多个快照共享。
 		active := make([]serviceapi.Connection, 0, result.Total)
 		result.Items = make([]*serviceapi.Connection, 0, result.Total+len(m.recent))
-		for _, c := range m.active {
+		appendActive := func(c *serviceapi.Connection) {
 			active = append(active, *c)
 			result.Items = append(result.Items, &active[len(active)-1])
+		}
+		if m.order == nil {
+			for _, c := range m.active {
+				appendActive(c)
+			}
+		} else {
+			for _, c := range m.order {
+				appendActive(c)
+			}
 		}
 		for i := len(m.recent) - 1; i >= 0; i-- {
 			result.Items = append(result.Items, m.recent[i])
 		}
 	}
+	ordered := m.order != nil
 	m.mu.Unlock()
+	if ordered || result.Total < 2 {
+		return result, revision
+	}
 	slices.SortFunc(result.Items[:result.Total], func(a, b *serviceapi.Connection) int {
 		return cmp.Or(cmp.Compare(b.Start, a.Start), strings.Compare(a.ID, b.ID))
 	})
+	// 只缓存现有连接的顺序，不持有快照。成员变化或最后一个订阅者退出时释放。
+	m.mu.Lock()
+	if revision == m.revision && m.watchers > 0 {
+		m.order = make([]*serviceapi.Connection, result.Total)
+		for i := range m.order {
+			m.order[i] = m.active[result.Items[i].ID]
+		}
+	}
+	m.mu.Unlock()
 	return result, revision
 }
 
@@ -113,6 +139,7 @@ func (m *Monitor) Run(ctx context.Context) {
 				cancel = nil
 				m.mu.Lock()
 				clear(m.active)
+				m.order = nil
 				m.recent = nil
 				m.mu.Unlock()
 			}
@@ -134,8 +161,10 @@ func (m *Monitor) Run(ctx context.Context) {
 						_ = client.SubscribeConnections(session, m.consume)
 					}
 					m.mu.Lock()
-					m.online = false
-					m.revision++
+					if m.online {
+						m.online = false
+						m.revision++
+					}
 					m.mu.Unlock()
 					select {
 					case <-session.Done():
@@ -165,8 +194,12 @@ func (m *Monitor) Run(ctx context.Context) {
 }
 
 func (m *Monitor) consume(reset bool, events []serviceapi.ConnectionEvent) {
+	if !reset && len(events) == 0 {
+		return
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	changed := reset
 	now := time.Now()
 	day, hour := now.Format(time.DateOnly), now.Hour()
 	previous := m.active
@@ -179,6 +212,7 @@ func (m *Monitor) consume(reset bool, events []serviceapi.ConnectionEvent) {
 			previous[m.recent[i].ID] = m.recent[i]
 		}
 		clear(m.active)
+		m.order = nil
 		m.recent = nil
 		m.online = true
 	}
@@ -186,9 +220,10 @@ func (m *Monitor) consume(reset bool, events []serviceapi.ConnectionEvent) {
 		c := event.Detail
 		if event.Kind == 1 {
 			current := m.active[event.ID]
-			if current == nil {
+			if current == nil || (event.Up == 0 && event.Down == 0 && current.UpRate == 0 && current.DownRate == 0) {
 				continue
 			}
+			changed = true
 			current.UpRate, current.DownRate = event.Up, event.Down
 			current.Up += event.Up
 			current.Down += event.Down
@@ -217,6 +252,8 @@ func (m *Monitor) consume(reset bool, events []serviceapi.ConnectionEvent) {
 		} else if c.Start >= m.since {
 			m.add(day, hour, c, c.Up, c.Down)
 		}
+		changed = true
+		m.order = nil
 		if c.End == 0 {
 			m.active[c.ID] = c
 		} else {
@@ -228,5 +265,7 @@ func (m *Monitor) consume(reset bool, events []serviceapi.ConnectionEvent) {
 		clear(m.recent[:excess])
 		m.recent = m.recent[excess:]
 	}
-	m.revision++
+	if changed {
+		m.revision++
+	}
 }

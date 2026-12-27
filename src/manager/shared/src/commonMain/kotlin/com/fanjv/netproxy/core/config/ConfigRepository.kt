@@ -46,6 +46,11 @@ class ConfigRepository(
         return client.read(configPath(target))
     }
 
+    suspend fun readSections(vararg names: String): Map<String, ConfigSnapshot> {
+        for (name in names) awaitPendingWrites("singbox/$name")
+        return client.read("/configs/sections", mapOf("names" to names.joinToString(",")))
+    }
+
     suspend fun apply(target: String, content: String, revision: String): String =
         client.put(configPath(target), buildJsonObject { put("content", content); put("revision", revision) }).data.jsonObject["revision"]?.jsonPrimitive?.content
             ?: error("模块没有返回配置版本")

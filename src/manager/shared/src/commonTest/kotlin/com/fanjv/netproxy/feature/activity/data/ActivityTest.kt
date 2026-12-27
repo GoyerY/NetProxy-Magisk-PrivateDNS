@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.Density
 import com.fanjv.netproxy.core.ui.component.CenterListNotice
 import com.fanjv.netproxy.feature.activity.presentation.RequestSort
 import com.fanjv.netproxy.feature.activity.presentation.RequestStatus
+import com.fanjv.netproxy.feature.activity.presentation.rows
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -38,6 +39,12 @@ class ActivityTest {
         assertEquals(listOf(closed, item, fast), items.sortedWith(RequestSort.Time.order))
         assertEquals(listOf(fast, item, closed), items.sortedWith(RequestSort.Speed.order))
         assertEquals(listOf(closed, item, fast), items.sortedWith(RequestSort.Traffic.order))
+        val ordered = snapshot.copy(total = 2, items = listOf(item, fast, closed))
+        assertEquals(listOf(item, fast), ordered.rows(RequestStatus.Active, "", RequestSort.Time))
+        assertEquals(listOf(item, fast), ordered.rows(RequestStatus.Active, "BROWSER", RequestSort.Time))
+        assertEquals(emptyList(), ordered.rows(RequestStatus.Active, "missing", RequestSort.Time))
+        assertEquals(listOf(closed, item, fast), ordered.rows(RequestStatus.All, "", RequestSort.Time))
+        assertEquals(listOf(fast, item), ordered.rows(RequestStatus.Active, "", RequestSort.Speed))
     }
 
     @Test

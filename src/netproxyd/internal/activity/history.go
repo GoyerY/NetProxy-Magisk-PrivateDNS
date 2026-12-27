@@ -106,6 +106,10 @@ func (m *Monitor) add(day string, hour int, c *serviceapi.Connection, up, down i
 		k.App, k.Domain, k.Node = "", "", ""
 	}
 	m.pending[k] = m.pending[k].plus(Bytes{max(up, 0), max(down, 0)})
+	if m.cache != nil {
+		m.cache.version++
+		m.cache.result = nil
+	}
 }
 
 func oldest(now time.Time) time.Time {
@@ -139,7 +143,6 @@ func stored(raw []byte) Bytes {
 
 // 每分钟批量提交，失败时保留内存增量。每天限制明细条数，超额仍计入总量。
 func (h *history) flush() error {
-	h.cache = nil
 	before := oldest(time.Now()).Format(time.DateOnly)
 	if len(h.pending) == 0 && (h.db == nil || h.prunedBefore == before) {
 		return nil
@@ -183,6 +186,7 @@ func (h *history) flush() error {
 	})
 	h.writeErr = err
 	if err == nil {
+		h.cache = nil
 		h.prunedBefore = before
 		clear(h.pending)
 	}
@@ -247,12 +251,21 @@ func periodRange(now time.Time, period string, offset int) (time.Time, int) {
 	}
 }
 
-// 仅复用最近一次查询的已落盘聚合。刷盘或清空时丢弃，待写增量每次独立合并。
+// 仅保留最近一次查询。新增流量使前百结果失效，成功刷盘才使落盘聚合失效。
 type reportKey struct{ start, end, before, dimension, value string }
 
 type reportCache struct {
 	reportKey
-	base *Report
+	base, result *Report
+	version      uint64
+}
+
+func (r Report) clone() Report {
+	r.Bars = slices.Clone(r.Bars)
+	r.Apps = slices.Clone(r.Apps)
+	r.Domains = slices.Clone(r.Domains)
+	r.Nodes = slices.Clone(r.Nodes)
+	return r
 }
 
 type totals struct {
@@ -322,16 +335,7 @@ func (m *Monitor) Report(ctx context.Context, period string, offset int, dimensi
 	if days == 1 {
 		bins = 24
 	}
-	dates := make(map[string]int, days)
-	for i := range days {
-		day := start.AddDate(0, 0, i)
-		if !day.Before(before) {
-			dates[day.Format(time.DateOnly)] = i
-		}
-	}
-
 	// 同一锁内取得待写增量和只读快照，扫描和排序不持锁。
-	pending := newTotals(bins)
 	m.mu.Lock()
 	if err := m.open(); err != nil {
 		m.mu.Unlock()
@@ -342,17 +346,31 @@ func (m *Monitor) Report(ctx context.Context, period string, offset int, dimensi
 		m.mu.Unlock()
 		return Report{}, err
 	}
-	pending.Enabled, pending.Online = m.enabled, m.online
-	for k, v := range m.pending {
-		if index, ok := dates[k.day]; ok {
-			pending.add(&query, index, k.dimensions, v)
-		}
-	}
 	cache := m.cache
 	if cache == nil || cache.reportKey != query {
 		cache = &reportCache{reportKey: query}
 		if m.enabled {
 			m.cache = cache
+		}
+	} else if cache.result != nil {
+		result := *cache.result
+		result.Online = m.online
+		m.mu.Unlock()
+		return result.clone(), ctx.Err()
+	}
+	version := cache.version
+	dates := make(map[string]int, days)
+	for i := range days {
+		day := start.AddDate(0, 0, i)
+		if !day.Before(before) {
+			dates[day.Format(time.DateOnly)] = i
+		}
+	}
+	pending := newTotals(bins)
+	pending.Enabled, pending.Online = m.enabled, m.online
+	for k, v := range m.pending {
+		if index, ok := dates[k.day]; ok {
+			pending.add(&query, index, k.dimensions, v)
 		}
 	}
 	base := cache.base
@@ -384,6 +402,14 @@ func (m *Monitor) Report(ctx context.Context, period string, offset int, dimensi
 	// 必须在合并增量后截断，避免丢掉本期刚进入前百的条目。
 	for _, list := range []*[]Entry{&result.Apps, &result.Domains, &result.Nodes} {
 		*list = slices.Clone((*list)[:min(len(*list), rankLimit)])
+	}
+	if pending.Enabled && result.cacheable() {
+		copy := result.clone()
+		m.mu.Lock()
+		if cache.version == version {
+			cache.result = &copy
+		}
+		m.mu.Unlock()
 	}
 	return result, ctx.Err()
 }

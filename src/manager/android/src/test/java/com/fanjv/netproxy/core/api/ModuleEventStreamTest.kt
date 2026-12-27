@@ -146,6 +146,32 @@ class ModuleEventStreamTest {
         assertEquals(1, transport.sessions.size)
     }
 
+    @Test fun oversizedListReadsOncePerChangeAndReturnsToStreaming() = runTest {
+        val events = Channel<ModuleEvent>(Channel.UNLIMITED)
+        var reads = 0
+        val transport = object : TestApiTransport() {
+            override suspend fun respond(request: ApiTestRequest): ModuleHttpResponse {
+                assertEquals("GET", request.method)
+                assertEquals("/catalog/groups", request.path)
+                reads++
+                return apiSuccess("[]")
+            }
+            override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit) {
+                for (event in events) consume(event)
+            }
+        }
+        val repository = SubscriptionRepository(NetProxyApiClient(transport, backgroundScope))
+        val sizes = Channel<Int>()
+        backgroundScope.launch { repository.observe().collect { sizes.send(it.getOrThrow().size) } }
+        repeat(2) {
+            events.send(ModuleEvent("subscriptions", """{"schema":1,"ok":false,"code":"api.event_too_large","message":"","data":null}"""))
+            assertEquals(0, sizes.receive())
+        }
+        events.send(ModuleEvent("subscriptions", apiSuccess("""[{"id":"a","name":"A","type":"local"}]""").content))
+        assertEquals(1, sizes.receive())
+        assertEquals(2, reads)
+    }
+
     @Test fun unavailableTrafficKeepsServiceStatusButIncompleteAvailableTrafficFails() = runTest {
         val transport = Streams()
         val repository = ServiceRepository(NetProxyApiClient(transport, backgroundScope))

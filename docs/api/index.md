@@ -65,6 +65,8 @@ await request(path, 'PUT', draft)
 
 这里的 address 是不含路径的设备地址，edit 由客户端实现并等待用户确认。409 时保留草稿、重新读取并比较，不自动覆盖。连接中断不会撤销已接受的写入，参见[错误恢复](/api/errors)。
 
+需要同时编辑多个分区时，用 `GET /configs/sections?names=outbounds,endpoints,providers` 从同一份主配置读取。返回值按分区名索引，每项的 `target`、`content` 和 `revision` 与单独读取一致。分区名不可重复。校验请求随客户端断开取消，不会写入配置。
+
 ## 选择与更新
 
 先读策略组。只对 selectable 的组提交组内成员，运行时必须使用当前核心实例时间，停止时只在 can_select_offline 为真时传 0。

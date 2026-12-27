@@ -127,7 +127,7 @@ func validateGroupOptions(options GroupOptions) error {
 	if strings.TrimSpace(options.Root) == "" {
 		return errors.New("Catalog 根目录不能为空")
 	}
-	if !isValidGroupID(options.GroupID) {
+	if !IsValidGroupID(options.GroupID) {
 		return fmt.Errorf("非法分组 ID: %s", options.GroupID)
 	}
 	if options.Type == "" || options.Type == "all" {
@@ -270,7 +270,7 @@ func validateMutationOptions(options MutationOptions, requireTag bool) error {
 	if strings.TrimSpace(options.GroupID) == "" {
 		options.GroupID = filepath.Base(options.GroupDir)
 	}
-	if !isValidGroupID(options.GroupID) {
+	if !IsValidGroupID(options.GroupID) {
 		return fmt.Errorf("非法分组 ID: %s", options.GroupID)
 	}
 	if requireTag && strings.TrimSpace(options.Tag) == "" {

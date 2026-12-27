@@ -451,56 +451,20 @@ fun SingBoxJsonEditScreen(
                 backdrop = backdrop,
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .onSizeChanged { toolbarHeight = it.height },
-                actions = listOf(
-                    EditorAction(
-                        label = stringResource(Res.string.json_undo),
-                        enabled = toolbarEnabled && isEditable && controller.canUndo,
-                        onClick = controller::undo,
-                    ),
-                    EditorAction(
-                        label = stringResource(Res.string.json_redo),
-                        enabled = toolbarEnabled && isEditable && controller.canRedo,
-                        onClick = controller::redo,
-                    ),
-                    EditorAction(
-                        label = stringResource(Res.string.json_find),
-                        enabled = toolbarEnabled,
-                        onClick = controller::openFind,
-                    ),
-                    EditorAction(
-                        label = stringResource(Res.string.json_replace_short),
-                        enabled = toolbarEnabled && isEditable,
-                        onClick = controller::openReplace,
-                    ),
-                    EditorAction(
-                        label = stringResource(Res.string.json_goto_line_short),
-                        enabled = toolbarEnabled,
-                        onClick = controller::openGotoLine,
-                    ),
-                    EditorAction(
-                        label = stringResource(Res.string.json_completion_short),
-                        enabled = toolbarEnabled && isEditable,
-                        onClick = controller::openCompletion,
-                    ),
-                    EditorAction(
-                        label = stringResource(Res.string.json_format_short),
-                        enabled = toolbarEnabled && isEditable,
-                        onClick = ::formatDocument,
-                    ),
-                    EditorAction(
-                        label = stringResource(Res.string.json_soft_wrap_short),
-                        enabled = toolbarEnabled,
-                        selected = softWrap,
-                        onClick = { softWrap = !softWrap },
-                    ),
-                ) + if (isEditable) JsonEditorSymbols.map { symbol ->
-                    EditorAction(
-                        label = symbol.label,
-                        enabled = toolbarEnabled,
-                        onClick = { controller.typeSymbol(symbol) },
-                    )
-                } else emptyList(),
-            )
+            ) {
+                val editable = toolbarEnabled && isEditable
+                EditorAction(stringResource(Res.string.json_undo), editable && controller.canUndo, onClick = controller::undo)
+                EditorAction(stringResource(Res.string.json_redo), editable && controller.canRedo, onClick = controller::redo)
+                EditorAction(stringResource(Res.string.json_find), toolbarEnabled, onClick = controller::openFind)
+                EditorAction(stringResource(Res.string.json_replace_short), editable, onClick = controller::openReplace)
+                EditorAction(stringResource(Res.string.json_goto_line_short), toolbarEnabled, onClick = controller::openGotoLine)
+                EditorAction(stringResource(Res.string.json_completion_short), editable, onClick = controller::openCompletion)
+                EditorAction(stringResource(Res.string.json_format_short), editable, onClick = ::formatDocument)
+                EditorAction(stringResource(Res.string.json_soft_wrap_short), toolbarEnabled, softWrap) { softWrap = !softWrap }
+                if (isEditable) JsonEditorSymbols.forEach { symbol ->
+                    EditorAction(symbol.label, toolbarEnabled) { controller.typeSymbol(symbol) }
+                }
+            }
             AppSnackbarHost(
                 snackbarHostState,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = toolbarInset + 8.dp),
@@ -634,40 +598,33 @@ fun SingBoxJsonEditScreen(
     }
 }
 
-private data class EditorAction(
-    val label: String,
-    val enabled: Boolean,
-    val selected: Boolean = false,
-    val onClick: () -> Unit,
-)
+@Composable
+private fun EditorAction(label: String, enabled: Boolean, active: Boolean = false, onClick: () -> Unit) {
+    top.yukonga.miuix.kmp.basic.IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.focusProperties { canFocus = false }.semantics { selected = active },
+    ) {
+        Text(label, modifier = Modifier.padding(horizontal = 8.dp),
+            style = MiuixTheme.textStyles.body2,
+            color = when {
+                !enabled -> MiuixTheme.colorScheme.disabledOnSurface
+                active -> MiuixTheme.colorScheme.primary
+                else -> MiuixTheme.colorScheme.onSurface
+            }, maxLines = 1)
+    }
+}
 
 @Composable
 private fun EditorActionBar(
     backdrop: top.yukonga.miuix.kmp.blur.LayerBackdrop?,
-    actions: List<EditorAction>,
     modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
 ) {
     GlassFloatingToolbar(modifier = modifier.fillMaxWidth(), backdrop = backdrop) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            actions.forEach { action ->
-                top.yukonga.miuix.kmp.basic.IconButton(
-                    onClick = action.onClick,
-                    enabled = action.enabled,
-                    modifier = Modifier.focusProperties { canFocus = false }
-                        .semantics { selected = action.selected },
-                ) {
-                    Text(action.label, modifier = Modifier.padding(horizontal = 8.dp),
-                        style = MiuixTheme.textStyles.body2,
-                        color = when {
-                            !action.enabled -> MiuixTheme.colorScheme.disabledOnSurface
-                            action.selected -> MiuixTheme.colorScheme.primary
-                            else -> MiuixTheme.colorScheme.onSurface
-                        }, maxLines = 1)
-                }
-            }
-        }
+            verticalAlignment = Alignment.CenterVertically) { content() }
     }
 }
 

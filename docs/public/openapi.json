@@ -2126,6 +2126,45 @@
         }
       }
     },
+    "/configs/sections": {
+      "get": {
+        "tags": ["配置"],
+        "operationId": "readConfigSections",
+        "summary": "从同一份 sing-box 主配置读取多个分区",
+        "parameters": [
+          { "name": "names", "in": "query", "required": true, "description": "分区名以逗号分隔，不允许重复", "schema": { "type": "string", "minLength": 1 }, "example": "outbounds,endpoints,providers" }
+        ],
+        "responses": {
+          "200": {
+            "description": "以分区名为键，每个分区单独计算 revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema": { "const": 1 },
+                    "ok": { "const": true },
+                    "code": { "const": "config.sections" },
+                    "message": { "type": "string" },
+                    "data": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/Config" } }
+                  },
+                  "required": ["schema", "ok", "code", "message", "data"]
+                },
+                "example": {
+                  "schema": 1, "ok": true, "code": "config.sections", "message": "主配置分区",
+                  "data": {
+                    "outbounds": { "target": "singbox/outbounds", "content": "{\"outbounds\":[]}", "revision": "example-1" },
+                    "endpoints": { "target": "singbox/endpoints", "content": "{}", "revision": "example-2" },
+                    "providers": { "target": "singbox/providers", "content": "{}", "revision": "example-2" }
+                  }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/configs/{target}": {
       "get": {
         "tags": [
@@ -2761,6 +2800,34 @@
       }
     },
     "/connections": {
+      "get": {
+        "tags": ["网络活动"],
+        "operationId": "listConnections",
+        "summary": "读取当前连接快照",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "与 connections 事件相同，供超限回读，不启动额外订阅",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema": { "const": 1 },
+                    "ok": { "const": true },
+                    "code": { "const": "connections.list" },
+                    "message": { "type": "string" },
+                    "data": { "$ref": "#/components/schemas/Connections" }
+                  },
+                  "required": ["schema", "ok", "code", "message", "data"]
+                },
+                "example": { "schema": 1, "ok": true, "code": "connections.list", "message": "连接快照", "data": { "online": true, "total": 0, "items": [] } }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
       "delete": {
         "tags": [
           "网络活动"

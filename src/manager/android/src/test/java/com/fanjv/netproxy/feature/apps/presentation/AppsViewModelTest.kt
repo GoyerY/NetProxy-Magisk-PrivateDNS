@@ -67,7 +67,7 @@ class AppsViewModelTest {
                 "/apps" -> {
                     assertTrue(request.query.isEmpty())
                     val apps = listOf("alpha.example", "beta.example", "system.example").map { name ->
-                        AppEntry(name, label(name), 10000, name.startsWith("system"), 1, 1, "")
+                        AppEntry(name, label(name), name.startsWith("system"), "")
                     }
                     """{"users":[{"id":0,"name":"Owner","revision":"apps","apps":${Json.encodeToString(apps)}}]}"""
                 }
@@ -135,8 +135,8 @@ class AppsViewModelTest {
             calls.incrementAndGet()
             snapshotEntered.complete(Unit)
             withTimeout(5_000) { release.await() }
-            val owner = AppEntry("same.example", "Owner app", 10001, false, 1, 1, "a".repeat(64))
-            val work = owner.copy(label = "Work app", uid = 1010001, iconKey = "b".repeat(64))
+            val owner = AppEntry("same.example", "Owner app", false, "a".repeat(64))
+            val work = owner.copy(label = "Work app", iconKey = "b".repeat(64))
             apiSuccess(Json.encodeToString(AppsSnapshot(listOf(
                 UserApps(0, "Owner", "owner", listOf(owner)),
                 UserApps(10, "Work", "work", listOf(work)),
@@ -160,7 +160,7 @@ class AppsViewModelTest {
         val catalog = AppPackageRepository(NetProxyApiClient(object : TestApiTransport() {
             override suspend fun respond(request: ApiTestRequest): ModuleHttpResponse {
                 val apps = listOf("alpha.example", "beta.example").map {
-                    AppEntry(it, it, 10001, false, 1, 1, "")
+                    AppEntry(it, it, false, "")
                 }
                 return apiSuccess(Json.encodeToString(AppsSnapshot(listOf(UserApps(0, "Owner", "apps", apps)))))
             }
@@ -186,7 +186,7 @@ class AppsViewModelTest {
         val catalog = AppPackageRepository(NetProxyApiClient(TestApiTransport {
             if (failing) throw ModuleApiException("android.query_failed", "fixture")
             val apps = listOf("alpha.example", "beta.example").map {
-                AppEntry(it, it, 10001, false, 1, 1, "a".repeat(64))
+                AppEntry(it, it, false, "a".repeat(64))
             }
             apiSuccess(Json.encodeToString(AppsSnapshot(listOf(UserApps(0, "Owner", "owner", apps)))))
         }))

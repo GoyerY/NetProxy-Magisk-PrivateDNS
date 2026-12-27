@@ -5,12 +5,35 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// 文件路径只用于测试夹具，管理接口直接传入配置内容。
+func ApplyConfig(ctx context.Context, options Options, target, source string, validateOnly bool, expectedRevision string) (revision string, err error) {
+	contentEntry := false
+	defer func() {
+		if !contentEntry && err != nil {
+			logConfigApply(options, validateOnly, err)
+		}
+	}()
+	if _, err = ResolveConfig(options, target); err != nil {
+		return "", err
+	}
+	if strings.HasPrefix(target, "runtime/") {
+		return "", errors.New("运行时配置只读")
+	}
+	replacement, err := os.ReadFile(source)
+	if err != nil {
+		return "", fmt.Errorf("配置内容文件不存在: %w", err)
+	}
+	contentEntry = true
+	return ApplyConfigContent(ctx, options, target, replacement, validateOnly, expectedRevision)
+}
 
 func TestNativeLocalRuleSetUsesCoreMatchers(t *testing.T) {
 	options := Options{SingBoxPath: targetCoreBinary(t)}

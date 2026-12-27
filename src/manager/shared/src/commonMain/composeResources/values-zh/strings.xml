@@ -3,7 +3,6 @@
     <string name="search_no_results">没有匹配的应用</string>
     <string name="proxies">代理</string>
     <string name="resources">资源</string>
-    <string name="resource_local_groups">本地分组</string>
     <string name="policy_add_group">添加策略组</string>
     <string name="policy_manage_groups">管理策略组</string>
     <string name="policy_edit_current_group">编辑当前组</string>
@@ -80,17 +79,13 @@
     <string name="service_stopping">正在停止服务…</string>
     <string name="cpu_usage">处理器</string>
     <string name="mem_usage">内存</string>
-    <string name="collecting_data">正在收集数据…</string>
     <string name="dashboard_lan_ip">内网 IP</string>
-    <string name="dashboard_lan_ip_unavailable">暂不可用</string>
     <string name="dashboard_total_traffic">累计流量</string>
     <string name="dashboard_download">下载</string>
     <string name="dashboard_upload">上传</string>
     <string name="dashboard_traffic">上传 %1$s · 下载 %2$s</string>
     <string name="dashboard_outbound_mode">出站模式</string>
     <string name="dashboard_mode_unknown">未知</string>
-    <string name="dashboard_current_node">当前节点</string>
-    <string name="dashboard_not_selected">未选择</string>
     <string name="dashboard_service_up">已运行 %1$s</string>
     <string name="dashboard_service_failed">服务异常</string>
     <string name="dashboard_service_started">服务已启动</string>
@@ -104,7 +99,6 @@
     <string name="latency_failed">失败</string>
     <string name="node_test_current_group">测试本组延迟</string>
     <string name="node_display_settings">显示设置</string>
-    <string name="node_empty">还没有可用节点</string>
     <string name="node_layout_style">布局样式</string>
     <string name="node_layout_tabs">分组标签页</string>
     <string name="node_layout_list">分组列表</string>
@@ -128,34 +122,24 @@
     <string name="node_local_file">本地文件</string>
     <string name="node_local_file_summary">导入 Clash YAML、节点文本或 sing-box JSON</string>
     <string name="node_link_label">节点链接</string>
-    <string name="node_test_delay">测试延迟</string>
     <string name="node_edit">编辑节点</string>
     <string name="node_export">导出节点</string>
     <string name="node_delete">删除节点</string>
-    <string name="node_auto_fastest">Auto-Fastest</string>
-    <string name="node_auto_test">自动测速</string>
     <string name="node_group_empty">该分组暂时没有节点</string>
     <string name="node_local_config">本地配置</string>
     <string name="node_count">%1$d 个节点</string>
-    <string name="node_switched_auto">已切换到自动测速</string>
-    <string name="node_switched">已切换到 %1$s</string>
-    <string name="node_link_empty">节点链接不能为空</string>
     <string name="node_added">节点已加入本地配置</string>
     <string name="node_file_added">文件节点已加入本地配置</string>
     <string name="node_file_invalid">请使用 UTF-8 文件，导入请求总大小不能超过 4 MiB。</string>
     <string name="node_deleted">节点已删除</string>
-    <string name="node_updated">节点已更新</string>
-    <string name="node_delay">节点延迟：%1$d ms</string>
     <string name="node_delay_timeout">节点测速超时</string>
     <string name="node_link_copied">节点链接已复制到剪贴板</string>
-    <string name="node_latency_complete">延迟测试完成</string>
 
     <!-- Catalog: Subscriptions -->
     <string name="subscriptions">订阅</string>
     <string name="subscription_update_all">更新全部订阅</string>
     <string name="subscription_add_url">添加 URL 订阅</string>
     <string name="subscription_empty">暂无资源</string>
-    <string name="subscription_active">使用中</string>
     <string name="subscription_node_count">%1$d 个节点</string>
     <string name="subscription_usage">已用 %1$s / %2$s</string>
     <string name="subscription_no_usage">暂无流量信息</string>
@@ -179,12 +163,9 @@
     <string name="subscription_update_failed">更新失败</string>
     <string name="subscription_expired">已过期</string>
     <string name="subscription_never_updated">从未更新</string>
-    <string name="subscription_set_active">设为活动订阅</string>
-    <string name="local_config_set_active">设为活动配置</string>
     <string name="subscription_summary">%1$d 个节点 · 每 %2$s 更新</string>
     <string name="subscription_updated">订阅更新完成</string>
     <string name="subscription_update_all_success">全部订阅更新完成</string>
-    <string name="subscription_activated">已启用该配置</string>
     <string name="resource_deleted">资源已删除</string>
     <string name="subscription_update_sheet_all">正在依次更新全部订阅…</string>
     <string name="subscription_update_sheet_single">正在下载、转换并应用订阅…</string>
@@ -261,7 +242,6 @@
     <!-- Apps Control -->
     <string name="apps">应用</string>
     <string name="proxy_apps">应用代理</string>
-    <string name="app_proxy_mode">代理模式</string>
     <string name="no_apps_found">未找到应用</string>
     <string name="show_system_apps">显示系统应用</string>
     <string name="app_proxy_mode_blacklist">黑名单</string>
@@ -312,7 +292,6 @@
     <string name="module_key_rejected">API 密钥不正确，点击重新连接</string>
     <string name="module_secret">API 密钥</string>
     <string name="module_secret_invalid">请输入 8–256 位字母、数字或 ._~+/-；未启用鉴权时可留空。</string>
-    <string name="module_reconnect">重新连接</string>
     <string name="module_connecting">连接中…</string>
     <string name="module_address">本机 HTTP 地址</string>
     <string name="module_address_invalid">请输入本机 IP 的 HTTP 地址，例如 http://127.0.0.1:9090</string>
@@ -326,7 +305,6 @@
 
     <!-- Theme & UI -->
     <string name="settings_theme">外观</string>
-    <string name="settings_theme_summary">配色与界面缩放</string>
     <string name="dashboard_preview">仪表盘预览</string>
     <string name="settings_key_color">强调色</string>
     <string name="settings_key_color_default">系统配色</string>

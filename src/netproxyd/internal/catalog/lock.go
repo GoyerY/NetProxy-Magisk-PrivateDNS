@@ -18,7 +18,7 @@ func AcquireRoot(ctx context.Context, root string) (func(), error) {
 
 // Acquire 获取同组长操作锁，磁盘读取和提交仍须按“分组锁 -> 根锁”获取根锁。
 func Acquire(ctx context.Context, root, groupID string) (func(), error) {
-	if !isValidGroupID(groupID) {
+	if !IsValidGroupID(groupID) {
 		return nil, fmt.Errorf("非法 Catalog 分组 ID: %s", groupID)
 	}
 	return acquireFileLock(ctx, root, "group-"+groupID)

@@ -21,23 +21,6 @@ const (
 	targetName     = "target"
 )
 
-// CommitPair 原子提交一组 Catalog 的 Provider 与元数据文件。
-func CommitPair(ctx context.Context, root, groupDir string, providerContent, metadataContent []byte) error {
-	if strings.TrimSpace(root) == "" || strings.TrimSpace(groupDir) == "" {
-		return errors.New("catalog transaction target is empty")
-	}
-	groupID := filepath.Base(filepath.Clean(groupDir))
-	if !isValidGroupID(groupID) {
-		return fmt.Errorf("非法 Catalog 分组 ID: %s", groupID)
-	}
-	release, err := acquireCatalogMutation(ctx, root, groupID)
-	if err != nil {
-		return err
-	}
-	defer release()
-	return commitPairLocked(root, groupDir, providerContent, metadataContent)
-}
-
 // CommitPairLocked 在调用方已持有分组锁和根锁时提交事务。
 func CommitPairLocked(root, groupDir string, providerContent, metadataContent []byte) error {
 	if strings.TrimSpace(root) == "" || strings.TrimSpace(groupDir) == "" {

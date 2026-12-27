@@ -7,7 +7,8 @@
 `GET /api/v1/events?topics=connections` 显式订阅连接快照。省略 `topics` 时只推送状态、实时流量、策略组和订阅，不含请求。事件名为 `connections`，每次都替换旧列表，不在客户端累加。
 
 - `online` 表示已接通内核连接流。未接通时列表为空。变化时约每秒推送一次。
-- `total` 为活动连接数。`items` 先列活动连接，后列最近关闭的连接（至多 1,000 条）。`closed_at_ms` 为 0 表示活动中；时间为 Unix 毫秒，上传和下载是累计字节数，速率为最近一秒的字节数。
+- `total` 为活动连接数。`items` 前 `total` 条按开始时间倒序，同一时间按 ID 升序，之后是最近关闭的连接（至多 1,000 条）。`closed_at_ms` 为 0 表示活动中；时间为 Unix 毫秒，上传和下载是累计字节数，速率为最近一秒的字节数。
+- 收到 `api.event_too_large` 时，保持订阅，调用 `GET /api/v1/connections` 回读同结构快照。该接口不单独启动连接跟踪。
 - 这里只显示核心已跟踪的连接，不是 HTTP 抓包，不解密 HTTPS，不记录请求正文。应用归属取决于平台权限和内核识别结果。默认开启 `route.find_process`。升级时，服务端仅向已有的 `route` 对象补充缺失的 `find_process: true`，显式配置的 `false` 会保留。未识别的应用或域名按未知汇总。
 - `DELETE /api/v1/connections/{id}` 断开单条，`DELETE /api/v1/connections` 断开全部，均不带请求体。后者不受当前搜索条件限制。核心不可用时返回 `502 connections.unavailable`。
 

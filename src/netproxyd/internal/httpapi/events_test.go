@@ -655,6 +655,55 @@ func testSubscriber() *eventSubscriber {
 	return &eventSubscriber{topics: allTopics, messages: make(chan eventMessage, 8), done: make(chan struct{}), seen: make(map[string]bool)}
 }
 
+func TestTopicSwitchReusesHubWithoutRetainingConnections(t *testing.T) {
+	s := resourceFixture(t)
+	defer s.stopEvents()
+	disconnect := func(topics string) {
+		ctx, cancel := context.WithCancel(t.Context())
+		r := httptest.NewRequestWithContext(ctx, "GET", "/api/v1/events?topics="+topics, nil)
+		cancel()
+		s.streamEvents(httptest.NewRecorder(), r)
+	}
+	disconnect("subscriptions,connections")
+	h := s.events
+	if h == nil || h.interests() != topicSubscriptions {
+		t.Fatal("重连宽限期间不应保留连接明细订阅")
+	}
+	disconnect("status")
+	if s.events != h || h.interests() != topicStatus {
+		t.Fatal("切换主题没有复用监听或仍在订阅旧主题")
+	}
+	select {
+	case <-h.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("无订阅者时没有释放事件监听")
+	}
+}
+
+func TestOversizedEventsCanRecover(t *testing.T) {
+	h, client := testHub(t), testSubscriber()
+	client.topics = topicConnections
+	h.clients[client] = struct{}{}
+	large := strings.Repeat("x", 4<<20)
+	for _, tc := range []struct {
+		data any
+		code string
+	}{
+		{large, "api.event_too_large"}, {large + "y", "api.event_too_large"},
+		{make(chan int), "api.encode_failed"}, {"ok", "connections.list"},
+	} {
+		h.emit(topicConnections, "connections", contract.Success("connections.list", "", tc.data))
+		select {
+		case event := <-client.messages:
+			if !strings.Contains(string(event.content), tc.code) {
+				t.Fatal("错误的连接事件", tc.code)
+			}
+		default:
+			t.Fatal("连续超限后必须允许回读及恢复")
+		}
+	}
+}
+
 func TestHubNewClientGetsAllTopicsWithoutReplayingOldClient(t *testing.T) {
 	h := testHub(t)
 	old := testSubscriber()

@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	validateRoute               = "POST /api/v1/configs/{target}/validate"
 	resourceReadTimeout         = 30 * time.Second
 	resourceWriteTimeout        = 120 * time.Second
 	resourceSubscriptionTimeout = 10 * time.Minute
@@ -58,9 +59,10 @@ func (s *Server) registerResources() {
 	s.route("GET /api/v1/catalog/groups/{id}/progress", resourceReadTimeout, false, s.subscriptionProgress)
 	s.route("POST /api/v1/catalog/groups/{id}/cancel", resourceReadTimeout, false, s.cancelSubscription)
 	s.route("GET /api/v1/configs", resourceReadTimeout, false, s.listConfigs)
+	s.route("GET /api/v1/configs/sections", resourceReadTimeout, false, s.readSections)
 	s.route("GET /api/v1/configs/{target}", resourceReadTimeout, false, s.readConfig)
 	s.route("PUT /api/v1/configs/{target}", resourceWriteTimeout, true, s.saveConfig)
-	s.route("POST /api/v1/configs/{target}/validate", resourceWriteTimeout, true, s.validateConfig)
+	s.route(validateRoute, resourceReadTimeout, true, s.validateConfig)
 	s.route("GET /api/v1/network/wifi", resourceReadTimeout, false, s.listWiFi)
 	if s.options.Platform == platform.Android {
 		s.route("GET /api/v1/app-policy", resourceReadTimeout, false, s.readAppPolicy)

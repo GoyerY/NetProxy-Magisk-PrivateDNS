@@ -24,8 +24,8 @@ import (
 
 var validGroupID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// isValidGroupID 统一拒绝事务目录和可能改变路径语义的分组 ID。
-func isValidGroupID(value string) bool {
+// IsValidGroupID 统一拒绝事务目录和可能改变路径语义的分组 ID。
+func IsValidGroupID(value string) bool {
 	return validGroupID.MatchString(value) && value != stagingDirName && !strings.Contains(value, "..")
 }
 
@@ -33,7 +33,7 @@ func isValidGroupID(value string) bool {
 // 所有分组扫描都必须经过本函数，避免多处副本各自演化导致校验漂移。
 func isGroupDir(entry os.DirEntry) bool {
 	name := entry.Name()
-	return entry.IsDir() && isValidGroupID(name)
+	return entry.IsDir() && IsValidGroupID(name)
 }
 
 type GroupSummary struct {
@@ -155,7 +155,7 @@ func Schedule(ctx context.Context, root string, now int64) (ScheduleResult, erro
 }
 
 func RuntimeTag(ctx context.Context, root, groupID string) (string, error) {
-	if !isValidGroupID(groupID) {
+	if !IsValidGroupID(groupID) {
 		return "", fmt.Errorf("非法分组 ID: %s", groupID)
 	}
 	release, err := acquireCatalogRootAndRecover(ctx, root)
