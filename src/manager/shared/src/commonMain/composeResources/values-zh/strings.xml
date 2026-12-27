@@ -521,7 +521,7 @@
     <string name="server_name">服务器域名 (SNI)</string>
     <string name="server_port_empty">服务器端口不能为空</string>
     <string name="server_port_label">服务器端口 (Port)</string>
-    <string name="server_ports_hop">端口跳跃 (Server Ports，逗号分隔)</string>
+    <string name="server_ports_hop">端口跳跃（如 2000:3000,4000:5000）</string>
     <string name="service_name">服务名称 (Service Name)</string>
     <string name="transport_protocol">传输协议 (Type)</string>
     <string name="transport_settings">传输层配置 (Transport)</string>

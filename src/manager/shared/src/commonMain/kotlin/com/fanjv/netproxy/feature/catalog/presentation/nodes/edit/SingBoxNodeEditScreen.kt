@@ -101,7 +101,7 @@ fun SingBoxNodeEditScreen(
                                 noticeId++
                                 return@ActionButtons
                             }
-                            if (draft.serverPort.isBlank()) {
+                            if (!draft.hasServerPort) {
                                 notice = serverPortEmpty
                                 noticeId++
                                 return@ActionButtons

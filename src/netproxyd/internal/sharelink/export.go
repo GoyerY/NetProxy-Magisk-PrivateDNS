@@ -219,7 +219,7 @@ func tlsQuery(tls *option.OutboundTLSOptions) url.Values {
 func buildURL(scheme, username, password string, server option.ServerOptions, tag string, query url.Values) string {
 	link := &url.URL{
 		Scheme:   scheme,
-		Host:     net.JoinHostPort(server.Server, strconv.Itoa(int(server.ServerPort))),
+		Host:     strings.TrimSuffix(net.JoinHostPort(server.Server, strconv.Itoa(int(server.ServerPort))), ":0"),
 		Fragment: tag,
 	}
 	if username != "" || password != "" {

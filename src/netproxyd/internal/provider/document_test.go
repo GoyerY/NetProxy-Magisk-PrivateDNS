@@ -149,6 +149,38 @@ func TestLoadAllowEmptyRejectsDuplicateObjectNames(t *testing.T) {
 	}
 }
 
+func TestHysteriaPortHopping(t *testing.T) {
+	for _, protocol := range []string{"hysteria", "hysteria2"} {
+		parse := func(ports string) (provider.Document, error) {
+			return provider.ParseDocument(t.Context(), []byte(`{"outbounds":[{"type":"`+protocol+`","tag":"hop","server":"example.invalid",`+ports+`}]}`))
+		}
+		for _, fields := range []string{
+			`"server_ports":["20000:30000","40000:41000"]`, `"server_ports":"443:443"`,
+			`"server_port":443`, `"server_port":443,"server_ports":["20000:30000"]`,
+		} {
+			doc, err := parse(fields)
+			if err != nil {
+				t.Fatalf("%s %s: %v", protocol, fields, err)
+			}
+			content, err := provider.Marshal(t.Context(), doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := provider.ParseDocument(t.Context(), content); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, ports := range []string{`[]`, `[""]`, `["20000-30000"]`, `["443:444","2:1"]`, `["0:80"]`, `["1:65536"]`} {
+			if _, err := parse(`"server_ports":` + ports); err == nil {
+				t.Errorf("%s accepted invalid server_ports: %s", protocol, ports)
+			}
+		}
+	}
+	if _, err := provider.ParseDocument(t.Context(), []byte(`{"outbounds":[{"type":"socks","tag":"s","server":"example.invalid"}]}`)); err == nil {
+		t.Fatal("non-hopping protocol accepted without a port")
+	}
+}
+
 func TestValidateRejectsControlCharactersInTag(t *testing.T) {
 	document := provider.Document{Outbounds: []option.Outbound{{
 		Type: C.TypeSOCKS,

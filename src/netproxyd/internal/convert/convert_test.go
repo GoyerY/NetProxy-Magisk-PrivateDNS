@@ -48,6 +48,18 @@ func TestRawSubscriptionKeepsDiagnosticLineNumbers(t *testing.T) {
 	}
 }
 
+func TestClashHysteria2PortsWithoutPort(t *testing.T) {
+	result, err := convert.Content(t.Context(), `proxies:
+  - {name: hop, type: hysteria2, server: example.invalid, ports: "20000-30000,40000-41000", password: test}`, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := result.Document.Outbounds[0].Options.(*option.Hysteria2OutboundOptions)
+	if options.ServerPort != 0 || len(options.ServerPorts) != 2 || options.ServerPorts[0] != "20000:30000" || options.ServerPorts[1] != "40000:41000" {
+		t.Fatalf("unexpected hopping ports: %d %v", options.ServerPort, options.ServerPorts)
+	}
+}
+
 func TestInvalidPortReturnsDiagnostics(t *testing.T) {
 	result, err := convert.Content(context.Background(), "socks://example.com:not-a-port#bad", false)
 	if err == nil {

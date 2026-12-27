@@ -491,7 +491,7 @@
     <string name="server_name">Имя сервера (SNI)</string>
     <string name="server_port_empty">Порт сервера не может быть пустым</string>
     <string name="server_port_label">Порт сервера</string>
-    <string name="server_ports_hop">Смена портов (порты через запятую)</string>
+    <string name="server_ports_hop">Смена портов (2000:3000,4000:5000)</string>
     <string name="service_name">Имя службы</string>
     <string name="transport_protocol">Протокол транспорта</string>
     <string name="transport_settings">Настройки транспорта</string>

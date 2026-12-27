@@ -26,6 +26,31 @@ class NodeEditDraftTest {
         },{"type":"direct","tag":"other"}]
     }"""
 
+    @Test fun portHoppingDoesNotRequireOrInventASinglePort() {
+        for (type in listOf("hysteria", "hysteria2")) {
+            val draft = parse("""{"type":"$type","server_ports":"20000:30000","hop_interval":"30s"}""")
+            assertTrue(draft.fields.hasServerPort)
+            assertEquals(draft.original, draft.toJson())
+            val edited = draft.copy(fields = draft.fields.copy(serverPorts = "1000:2000, 3000:4000"))
+            assertEquals(Json.parseToJsonElement("""["1000:2000","3000:4000"]"""), edited.toJson()["server_ports"])
+            assertFalse("server_port" in edited.toJson())
+            assertFalse(draft.fields.copy(serverPorts = " , ").hasServerPort)
+            val switched = draft.copy(fields = draft.fields.copy(type = "tuic"))
+            assertFalse(switched.fields.hasServerPort)
+            assertFalse("server_ports" in switched.toJson())
+            assertFalse("hop_interval" in switched.toJson())
+        }
+    }
+
+    @Test fun switchingBetweenFixedPortAndHoppingRemovesTheClearedField() {
+        val fixed = parse("""{"type":"hysteria2","server_port":443}""")
+        val hopping = fixed.copy(fields = fixed.fields.copy(serverPort = "", serverPorts = "20000:30000"))
+        assertTrue(hopping.fields.hasServerPort)
+        assertFalse("server_port" in hopping.toJson())
+        val reopened = NodeEditDraft.parse(hopping.toJson())
+        assertEquals(fixed.original, reopened.copy(fields = fixed.fields).toJson())
+    }
+
     @Test fun unchangedFormPreservesAllOriginalJsonAndListableShapes() {
         val draft = parse(content)
         assertEquals(draft.original, draft.toJson())

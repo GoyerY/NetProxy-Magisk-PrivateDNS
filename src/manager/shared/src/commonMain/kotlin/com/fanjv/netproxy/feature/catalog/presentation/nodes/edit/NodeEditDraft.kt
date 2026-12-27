@@ -47,7 +47,10 @@ internal data class NodeEditFields(
     val echEnabled: Boolean = false,
     val echConfig: String = "",
     val echQueryServerName: String = ""
-)
+) {
+    val supportsPortHopping get() = type == "hysteria" || type == "hysteria2"
+    val hasServerPort get() = serverPort.isNotBlank() || (supportsPortHopping && serverPorts.any(Char::isDigit))
+}
 
 internal data class NodeEditDraft(
     val original: JsonObject,
@@ -105,8 +108,10 @@ internal data class NodeEditDraft(
             text(initial.obfsType, fields.obfsType, "obfs", "type")
             text(initial.obfsPassword, fields.obfsPassword, "obfs", "password")
         }
-        list(initial.serverPorts, fields.serverPorts, ",", "server_ports")
-        text(initial.hopInterval, fields.hopInterval, "hop_interval")
+        if (fields.supportsPortHopping) {
+            list(initial.serverPorts, fields.serverPorts, ",", "server_ports")
+            text(initial.hopInterval, fields.hopInterval, "hop_interval")
+        }
         text(initial.congestionControl, fields.congestionControl, "congestion_control")
         text(initial.udpRelayMode, fields.udpRelayMode, "udp_relay_mode")
         flag(initial.udpOverStream, fields.udpOverStream, "udp_over_stream")
@@ -197,6 +202,7 @@ internal data class NodeEditDraft(
 }
 
 private val protocolFields = mapOf(
+    "hysteria" to setOf("server_ports", "hop_interval", "up", "down", "up_mbps", "down_mbps", "auth", "auth_str", "network", "tls"),
     "vless" to setOf("uuid", "flow", "network", "tls", "multiplex", "transport", "packet_encoding"),
     "vmess" to setOf("uuid", "security", "alter_id", "global_padding", "authenticated_length", "network", "tls", "packet_encoding", "multiplex", "transport"),
     "shadowsocks" to setOf("method", "password", "plugin", "plugin_opts", "network", "udp_over_tcp", "multiplex"),
@@ -236,8 +242,6 @@ private fun MutableMap<String, JsonElement>.switchProtocol(before: String, field
             required("password", fields.password)
             number("up_mbps", fields.upMbps)
             number("down_mbps", fields.downMbps)
-            optional("hop_interval", fields.hopInterval)
-            if (fields.serverPorts.isNotBlank()) getOrPut("server_ports") { fields.serverPorts.stringList(",") }
             if (fields.obfsType != "none") getOrPut("obfs") { JsonObject(mapOf("type" to JsonPrimitive(fields.obfsType), "password" to JsonPrimitive(fields.obfsPassword))) }
         }
         "tuic" -> {

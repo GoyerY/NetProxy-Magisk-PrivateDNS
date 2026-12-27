@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	"encoding/json/jsontext"
@@ -212,7 +214,7 @@ func Validate(document Document) error {
 			if strings.TrimSpace(server.Server) == "" {
 				return fmt.Errorf("outbound[%d] %q: missing server", index, outbound.Tag)
 			}
-			if server.ServerPort == 0 {
+			if !validServerPort(serverOptions, server.ServerPort) {
 				return fmt.Errorf("outbound[%d] %q: invalid server port", index, outbound.Tag)
 			}
 		}
@@ -226,6 +228,32 @@ func Validate(document Document) error {
 		}
 	}
 	return nil
+}
+
+func validServerPort(options option.ServerOptionsWrapper, port uint16) bool {
+	var ranges []string
+	switch o := options.(type) {
+	case *option.HysteriaOutboundOptions:
+		ranges = o.ServerPorts
+	case *option.Hysteria2OutboundOptions:
+		ranges = o.ServerPorts
+	}
+	if len(ranges) == 0 {
+		return port != 0
+	}
+	// 内核优先使用 server_ports。只检查范围边界，不为每个节点展开端口列表。
+	for _, r := range ranges {
+		start, end, ok := strings.Cut(r, ":")
+		if !ok || (start == "" && end == "") {
+			return false
+		}
+		lo, err := strconv.ParseUint(cmp.Or(start, "1"), 10, 16)
+		hi, endErr := strconv.ParseUint(cmp.Or(end, "65535"), 10, 16)
+		if err != nil || endErr != nil || lo == 0 || lo > hi {
+			return false
+		}
+	}
+	return true
 }
 
 func validateTag(tag string, seen map[string]struct{}) error {

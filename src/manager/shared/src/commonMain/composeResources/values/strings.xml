@@ -495,7 +495,7 @@
     <string name="server_name">Server name (SNI)</string>
     <string name="server_port_empty">Server port cannot be empty</string>
     <string name="server_port_label">Server port</string>
-    <string name="server_ports_hop">Port hopping (comma-separated ports)</string>
+    <string name="server_ports_hop">Port hopping (e.g. 2000:3000,4000:5000)</string>
     <string name="service_name">Service name</string>
     <string name="transport_protocol">Transport protocol</string>
     <string name="transport_settings">Transport settings</string>
