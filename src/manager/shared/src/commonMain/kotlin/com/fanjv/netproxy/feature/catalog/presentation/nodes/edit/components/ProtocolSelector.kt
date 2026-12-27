@@ -17,6 +17,7 @@ internal fun ProtocolSelector(
     onProtocolSelected: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val protocols = if (selectedProtocol in availableProtocols) availableProtocols else availableProtocols + selectedProtocol
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -25,10 +26,10 @@ internal fun ProtocolSelector(
     ) {
         OverlayDropdownPreference(
             title = org.jetbrains.compose.resources.stringResource(Res.string.protocol_type),
-            items = availableProtocols.map(String::uppercase),
-            selectedIndex = availableProtocols.indexOf(selectedProtocol).coerceAtLeast(0),
+            items = protocols.map(String::uppercase),
+            selectedIndex = protocols.indexOf(selectedProtocol),
             onSelectedIndexChange = { index ->
-                availableProtocols.getOrNull(index)?.let(onProtocolSelected)
+                protocols.getOrNull(index)?.let(onProtocolSelected)
             }
         )
     }
