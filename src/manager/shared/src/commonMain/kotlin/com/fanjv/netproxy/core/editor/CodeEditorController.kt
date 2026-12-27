@@ -105,16 +105,11 @@ class CodeEditorController internal constructor(initialText: String = "") {
         find.open(withReplace = true)
     }
 
-    val isFindVisible: Boolean get() = find.visible
-    val isReplaceVisible: Boolean get() = find.replaceVisible
-
     /** 打开 / 关闭跳转行号条（Ctrl+G / mac Cmd+L 在编辑器内部已接）。 */
     fun openGotoLine() {
         find.close()
         gotoLine.open()
     }
-
-    val isGotoLineVisible: Boolean get() = gotoLine.visible
 
     /** 设置选区：anchor=[start]（固定端）、caret=[end]（活动端），keep-in-view 滚动露出的是 caret 端——
      *  想露出范围起点就反序传参（存储的选区恒归一化，不受传参顺序影响）。两端越界自动钳制、落在

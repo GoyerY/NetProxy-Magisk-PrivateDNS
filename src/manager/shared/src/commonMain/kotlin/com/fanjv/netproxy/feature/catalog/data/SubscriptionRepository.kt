@@ -6,7 +6,7 @@ import kotlinx.serialization.json.*
 
 class SubscriptionRepository(private val client: NetProxyApiClient) {
     suspend fun list(): List<CatalogGroupSummary> = client.read("/catalog/groups")
-    fun observe() = client.observeTopic<List<CatalogGroupSummary>>("subscriptions")
+    fun observe() = client.observeTopic<List<CatalogGroupSummary>>("subscriptions", "/catalog/groups")
     suspend fun details(id: String): CatalogNodeGroup = client.read("/catalog/groups/$id")
     suspend fun readEditor(id: String): SubscriptionEditorState = client.read("/catalog/groups/$id/settings")
 

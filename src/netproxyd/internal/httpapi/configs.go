@@ -18,6 +18,19 @@ func (s *Server) listConfigs(_ context.Context, r *http.Request) (contract.Resul
 	return contract.Success("config.list", "sing-box 配置列表", data), err
 }
 
+func (s *Server) readSections(_ context.Context, r *http.Request) (contract.Result, error) {
+	q, err := resourceQuery(r, "names")
+	if err != nil {
+		return contract.Result{}, err
+	}
+	names := strings.Split(q.Get("names"), ",")
+	if !host.ValidConfigSections(names) {
+		return contract.Result{}, invalid("主配置分区无效或重复")
+	}
+	data, err := host.ReadSections(s.options, names)
+	return contract.Success("config.sections", "主配置分区", data), err
+}
+
 func (s *Server) configTarget(r *http.Request) (string, error) {
 	_, err := resourceQuery(r)
 	if err != nil {

@@ -150,18 +150,21 @@ class PolicyViewModel(
             refreshConfig()
             refreshRuntime()
         }
+        val events = repository.changes(fresh = !cold)
         changes = viewModelScope.launch {
             val fallback = if (cold) launch {
                 kotlinx.coroutines.delay(FIRST_FRAME_GRACE_MS)
                 refreshConfig()
                 refreshRuntime()
             } else null
-            repository.changes().collect { result ->
+            events.collect { result ->
                 fallback?.cancel()
                 val snapshot = result.getOrNull()
                 val revision = snapshot?.configRevision.orEmpty()
                 val current = mutable.value
-                if (revision != configuredEventRevision || current.stale || (current.data.configured == null && read?.isActive != true)) {
+                // 超大事件回读的运行快照不含配置版本，不能把连续两次空版本当成同一份配置。
+                val unconfirmed = current.data.configured == null || (snapshot != null && revision.isEmpty())
+                if (revision != configuredEventRevision || current.stale || (unconfirmed && read?.isActive != true)) {
                     configuredEventRevision = revision
                     if (snapshot != null && !snapshot.live && snapshot.coreIdentity == 0L && revision.isNotEmpty() &&
                         current.data.runtime?.live != true && !current.operating

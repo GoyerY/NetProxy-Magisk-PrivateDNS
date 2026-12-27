@@ -22,7 +22,7 @@ func ResolveGroup(ctx context.Context, root, query string) (string, error) {
 		return "", err
 	}
 	defer release()
-	if isValidGroupID(query) {
+	if IsValidGroupID(query) {
 		info, err := os.Stat(filepath.Join(root, query))
 		if err == nil && info.IsDir() {
 			return query, nil
@@ -121,7 +121,7 @@ func ExportGroupNode(ctx context.Context, root, groupID, tag string) (sharelink.
 
 // PrivateMetadata 返回订阅编辑所需的完整元数据。
 func PrivateMetadata(ctx context.Context, root, groupID string) (Metadata, error) {
-	if !isValidGroupID(groupID) {
+	if !IsValidGroupID(groupID) {
 		return Metadata{}, fmt.Errorf("非法分组 ID: %s", groupID)
 	}
 	release, err := acquireCatalogRootAndRecover(ctx, root)
@@ -132,22 +132,13 @@ func PrivateMetadata(ctx context.Context, root, groupID string) (Metadata, error
 	return LoadMetadataLocked(filepath.Join(root, groupID, "meta.json"), groupID)
 }
 
-// GroupType 返回分组类型。
-func GroupType(ctx context.Context, root, groupID string) (string, error) {
-	metadata, err := PrivateMetadata(ctx, root, groupID)
-	if err != nil {
-		return "", err
-	}
-	return metadata.Type, nil
-}
-
 // DeleteGroup 删除 Catalog 分组目录。
 func DeleteGroup(ctx context.Context, root, groupID string) error {
 	return DeleteGroupWithGuard(ctx, root, groupID, nil)
 }
 
 func DeleteGroupWithGuard(ctx context.Context, root, groupID string, validate func() error) error {
-	if !isValidGroupID(groupID) {
+	if !IsValidGroupID(groupID) {
 		return fmt.Errorf("不允许删除分组: %s", groupID)
 	}
 	release, err := acquireCatalogMutation(ctx, root, groupID)
@@ -168,7 +159,7 @@ func DeleteGroupWithGuard(ctx context.Context, root, groupID string, validate fu
 }
 
 func loadGroupProvider(ctx context.Context, root, groupID string) (provider.Document, error) {
-	if strings.TrimSpace(root) == "" || !isValidGroupID(groupID) {
+	if strings.TrimSpace(root) == "" || !IsValidGroupID(groupID) {
 		return provider.Document{}, errors.New("Catalog 分组参数无效")
 	}
 	return provider.LoadAllowEmpty(ctx, filepath.Join(root, groupID, "provider.json"))

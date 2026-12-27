@@ -2,7 +2,9 @@
 
 `GET /api/v1/events?topics=status,traffic`。主题用逗号分隔。省略 `topics` 默认订阅 `status`、`traffic`、`groups` 和 `subscriptions`，**不包含** `connections`。查看请求时请[显式订阅连接快照](/api/activity)。
 
-使用一个共享连接；最多 8 个客户端，每个缓冲 8 帧，慢客户端可能断开。心跳每 10 秒一次，注释行不算事件。单个事件超过 4 MiB 时改发 api.event_too_large，回读对应列表。
+使用一个共享连接；最多 8 个客户端，每个缓冲 8 帧，慢客户端可能断开。心跳每 10 秒一次，注释行不算事件。
+
+事件超过 4 MiB 时，该主题改发 `api.event_too_large`。保持订阅，收到通知时用 GET 回读对应列表：`groups` 用 `/policy-groups`，`subscriptions` 用 `/catalog/groups`，`connections` 用 `/connections`。后续快照恢复正常大小后直接使用推送数据，无需轮询。
 
 浏览器原生 EventSource 不支持 Authorization 请求头，使用 fetch。以下示例针对 NetProxy 每帧单行 JSON 的协议，保留跨块 UTF-8 与不完整帧。
 

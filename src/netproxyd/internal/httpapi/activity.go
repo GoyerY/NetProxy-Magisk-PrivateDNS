@@ -20,6 +20,13 @@ func (s *Server) registerActivity() {
 	config, err := moduleconfig.LoadModule(s.options.HostConfig)
 	s.activity = activity.New(paths.New(s.options.Home).UsageDB(), err == nil && config.TrafficStatistics, s.activityClient)
 	s.options.SetTrafficStatistics = s.activity.SetEnabled
+	s.route("GET /api/v1/connections", resourceReadTimeout, true, func(_ context.Context, r *http.Request) (contract.Result, error) {
+		if _, err := resourceQuery(r); err != nil {
+			return contract.Result{}, err
+		}
+		snapshot, _ := s.activity.Snapshot(0)
+		return contract.Success("connections.list", "连接快照", snapshot), nil
+	})
 	s.route("DELETE /api/v1/connections/{id}", 5*time.Second, false, s.closeConnections)
 	s.route("DELETE /api/v1/connections", 5*time.Second, false, s.closeConnections)
 	s.route("GET /api/v1/traffic/usage", 15*time.Second, true, s.readUsage)

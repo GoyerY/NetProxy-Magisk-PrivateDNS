@@ -98,17 +98,15 @@ class PolicyRepository(
     private suspend fun groupDocument(tag: String?, resources: List<CatalogGroupSummary>?): PolicyGroupDocument = coroutineScope {
         // 候选项只供展示；写入仍使用出站分区的 revision，由模块校验最新引用。
         val catalog = async { resources ?: catalogGroups() }
-        val endpoints = async { parsePolicySection(config.read("singbox/endpoints"), "endpoints") }
-        val nativeProviders = async {
-            parsePolicySection(config.read("singbox/providers"), "providers").map { it.text("tag") }
-        }
-        val snapshot = config.readSnapshot("singbox/outbounds")
-        val outbounds = parsePolicySection(snapshot.content, "outbounds")
-        val endpointItems = endpoints.await()
+        val sections = config.readSections("outbounds", "endpoints", "providers")
+        fun section(name: String) = parsePolicySection(sections.getValue(name).content, name)
+        val outbounds = section("outbounds")
+        val endpointItems = section("endpoints")
+        val nativeProviders = section("providers").map { it.text("tag") }
         PolicyGroupDocument(
-            outbounds, snapshot.revision, tag,
+            outbounds, sections.getValue("outbounds").revision, tag,
             (outbounds + endpointItems).map { it.text("tag") }.filter(String::isNotBlank).distinct(),
-            (nativeProviders.await() + catalog.await().filter { it.nodeCount > 0 }.map { it.runtimeTag })
+            (nativeProviders + catalog.await().filter { it.nodeCount > 0 }.map { it.runtimeTag })
                 .filter(String::isNotBlank).distinct(),
             endpoints = endpointItems,
         )
@@ -164,7 +162,7 @@ class PolicyRepository(
     suspend fun runtimeSnapshot(): PolicySnapshot = client.read("/policy-groups")
 
     // 运行帧只提供状态；停服帧由模块直接读取持久配置，包含完整成员。
-    fun changes() = client.observeTopic<PolicySnapshot>("groups")
+    fun changes(fresh: Boolean) = client.observeTopic<PolicySnapshot>("groups", "/policy-groups", fresh)
 
     suspend fun select(identity: Long, group: String, member: String): PolicySnapshot =
         client.postTyped("/policy-groups/select", buildJsonObject {

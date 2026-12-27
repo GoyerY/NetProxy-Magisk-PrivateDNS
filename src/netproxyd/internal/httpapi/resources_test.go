@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -264,6 +265,40 @@ func TestResourcesNodeContentAndImportNeverReadPaths(t *testing.T) {
 	}
 	resourceAssertSuccess(t, server, "POST", "/api/v1/nodes", `{"group_id":"default","content":"socks://127.0.0.1:1082#HTTP_NODE"}`, "node.added", nil)
 	resourceAssertSuccess(t, server, "POST", "/api/v1/nodes/import", `{"group_id":"default","content":"socks://127.0.0.1:1083#IMPORTED_NODE"}`, "node.imported", nil)
+}
+
+func TestConfigSectionsMatchIndividualReads(t *testing.T) {
+	server := resourceFixture(t)
+	const path = "/api/v1/configs/sections?names="
+	var sections map[string]map[string]string
+	resourceAssertSuccess(t, server, "GET", path+"outbounds,endpoints,providers", "", "config.sections", &sections)
+	for _, name := range []string{"outbounds", "endpoints", "providers"} {
+		var single map[string]string
+		resourceAssertSuccess(t, server, "GET", "/api/v1/configs/singbox%2F"+name, "", "config.read", &single)
+		if !maps.Equal(sections[name], single) {
+			t.Fatalf("分区 %s 的内容或版本与单独读取不一致", name)
+		}
+	}
+	for _, names := range []string{"", "outbounds,outbounds", "outbounds,unknown", "config.json"} {
+		if r, _ := resourceRequest(t, server, "GET", path+names, ""); r.Code != http.StatusBadRequest {
+			t.Fatalf("无效分区 %q 返回 %d", names, r.Code)
+		}
+	}
+}
+
+func TestConfigValidationDoesNotUseWriteSlots(t *testing.T) {
+	s := resourceFixture(t)
+	for range cap(s.writeSlots) {
+		s.writeSlots <- struct{}{}
+	}
+	const path = "/api/v1/configs/netproxy%2Fauto_start"
+	var snapshot map[string]string
+	resourceAssertSuccess(t, s, "GET", path, "", "config.read", &snapshot)
+	body := resourceJSON(t, map[string]string{"revision": snapshot["revision"], "content": snapshot["content"]})
+	resourceAssertSuccess(t, s, "POST", path+"/validate", body, "config.validate", nil)
+	if _, result := resourceRequest(t, s, "PUT", path, body); result.Code != "api.busy" {
+		t.Fatal("真正的配置写入仍应受并发限制")
+	}
 }
 
 func TestResourcesConfigRevisionAndValidation(t *testing.T) {

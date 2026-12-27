@@ -1,15 +1,11 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json/jsontext"
-	json "encoding/json/v2"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -349,7 +345,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) route(pattern string, budget time.Duration, expensive bool, handler func(context.Context, *http.Request) (contract.Result, error)) {
-	mutation := !strings.HasPrefix(pattern, "GET ")
+	// 校验用 POST 携带草稿，但不提交配置，应随请求取消。
+	mutation := !strings.HasPrefix(pattern, "GET ") && pattern != validateRoute
 	s.handle(pattern, func(w http.ResponseWriter, r *http.Request) {
 		if mutation {
 			select {
@@ -384,7 +381,7 @@ func (s *Server) route(pattern string, budget time.Duration, expensive bool, han
 			s.fail(w, ctx, err)
 			return
 		}
-		if pattern != resetRoute && pattern != "GET /api/v1/info" && !strings.Contains(pattern, "/android/") {
+		if pattern != resetRoute && pattern != "GET /api/v1/info" {
 			host.RecordActivity(ctx, s.options)
 		}
 		status := http.StatusOK
@@ -396,112 +393,6 @@ func (s *Server) route(pattern string, budget time.Duration, expensive bool, han
 		}
 		writeResult(w, status, response)
 	})
-}
-
-func (s *Server) fail(w http.ResponseWriter, ctx context.Context, err error) {
-	response := contract.Failure(ctx, err)
-	writeResult(w, failureStatus(response.Code, err), response)
-}
-
-func failureStatus(code string, err error) int {
-	if value, ok := errors.AsType[*contract.Error](err); ok && value.HTTPStatus != 0 {
-		return value.HTTPStatus
-	}
-	if _, ok := errors.AsType[*inbound.ValidationError](err); ok {
-		return http.StatusUnprocessableEntity
-	}
-	switch code {
-	case "api.invalid_request", "api.query_invalid", "policy.invalid":
-		return http.StatusBadRequest
-	case "config.conflict", "subscription.conflict", "subscription.busy", "api.busy", "catalog.provider_in_use", "catalog.provider_conflict", "policy.core_changed":
-		return http.StatusConflict
-	case "app.icon.not_found", "policy.group_not_found", "policy.member_not_found":
-		return http.StatusNotFound
-	case "api.timeout":
-		return http.StatusGatewayTimeout
-	case "api.canceled", "subscription.canceled":
-		return http.StatusRequestTimeout
-	case "tailscale.unavailable", "connections.unavailable", "update.unavailable", "node.runtime_sync_failed", "mode.runtime_sync_failed", "subscription.runtime_sync_failed", "policy.api_failed", "policy.outcome_unknown":
-		return http.StatusBadGateway
-	case "subscription.invalid_target", "subscription.invalid_group", "subscription.read_only", "subscription.interval_too_short",
-		"subscription.edit_invalid", "subscription.proxy_mode_invalid", "subscription.timeout_invalid", "subscription.text_invalid", "mode.invalid", "mode.unavailable",
-		"tun.routing_mark_conflict", "ebpf.status_invalid", "ebpf.unsupported", "network.direct_route_required", "policy.not_selectable", "policy.config_invalid", "catalog.provider_missing":
-		return http.StatusUnprocessableEntity
-	default:
-		if errors.Is(err, os.ErrNotExist) {
-			return http.StatusNotFound
-		}
-		return http.StatusInternalServerError
-	}
-}
-
-func writeResult(w http.ResponseWriter, status int, response contract.Result) {
-	if status >= 400 {
-		w.Header().Set("Connection", "close")
-		// 拒绝请求后不再等待正文，避免自动 drain 被未鉴权慢客户端占住。
-		_ = http.NewResponseController(w).SetReadDeadline(time.Now())
-	}
-	content, err := json.Marshal(response, json.Deterministic(true))
-	if err != nil {
-		status = http.StatusInternalServerError
-		content = []byte(`{"schema":1,"ok":false,"code":"api.encode_failed","message":"管理接口响应编码失败","data":null}`)
-	}
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(15 * time.Second))
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_, _ = w.Write(append(content, '\n'))
-}
-
-func decodeRequest(r *http.Request, target any) error {
-	return decodeRequestLimit(r, target, bodyLimit)
-}
-
-func decodeRequestLimit(r *http.Request, target any, limit int64) error {
-	if media := strings.TrimSpace(strings.SplitN(r.Header.Get("Content-Type"), ";", 2)[0]); media != "application/json" {
-		return &contract.Error{Code: "api.unsupported_media_type", Message: "请求正文必须为 application/json", HTTPStatus: http.StatusUnsupportedMediaType}
-	}
-	tooLarge := func() error {
-		return &contract.Error{Code: "api.body_too_large", Message: "请求正文超出大小限制", HTTPStatus: http.StatusRequestEntityTooLarge}
-	}
-	if r.ContentLength > limit {
-		return tooLarge()
-	}
-	var body bytes.Buffer
-	if r.ContentLength > 0 {
-		body.Grow(int(r.ContentLength) + bytes.MinRead)
-	}
-	if _, err := body.ReadFrom(io.LimitReader(r.Body, limit+1)); err != nil {
-		return invalid("请求正文读取失败")
-	}
-	content := body.Bytes()
-	if int64(len(content)) > limit {
-		return tooLarge()
-	}
-	decoder := jsontext.NewDecoder(bytes.NewReader(content))
-	token, err := decoder.ReadToken()
-	if err != nil || token.Kind() != '{' {
-		return invalid("请求正文必须为 JSON 对象")
-	}
-	for {
-		token, err := decoder.ReadToken()
-		if err == io.EOF {
-			break
-		}
-		if err != nil || token.Kind() == 'n' {
-			return invalid("请求 JSON 无效，字段不能为 null")
-		}
-	}
-	if err := json.Unmarshal(content, target, json.RejectUnknownMembers(true)); err != nil {
-		return invalid("请求 JSON 无效、字段类型错误或包含未知字段")
-	}
-	return nil
-}
-
-func invalid(message string) error {
-	return &contract.Error{Code: "api.invalid_request", Message: message, HTTPStatus: http.StatusBadRequest}
-}
-func busy() error {
-	return &contract.Error{Code: "api.busy", Message: "操作正在进行，请稍后再试", HTTPStatus: http.StatusConflict}
 }
 
 type coreInfo struct {

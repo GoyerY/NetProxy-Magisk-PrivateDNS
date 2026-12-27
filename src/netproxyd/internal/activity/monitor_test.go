@@ -115,6 +115,71 @@ func TestPeriodsAndRetention(t *testing.T) {
 	}
 }
 
+func TestOnlyVisibleChangesInvalidateConnections(t *testing.T) {
+	m := New("", false, nil)
+	m.Watch(1)
+	m.consume(true, []serviceapi.ConnectionEvent{
+		{Detail: &serviceapi.Connection{ID: "a", Start: 1}},
+		{Detail: &serviceapi.Connection{ID: "b", Start: 2}},
+	})
+	first, version := m.Snapshot(0)
+	m.consume(false, nil)
+	m.consume(false, []serviceapi.ConnectionEvent{{ID: "a", Kind: 1}, {ID: "unknown", Kind: 2}})
+	if _, next := m.Snapshot(version); next != version {
+		t.Fatal("空通知或无效连接不应触发快照")
+	}
+	m.consume(false, []serviceapi.ConnectionEvent{{ID: "a", Kind: 1, Up: 42}})
+	next, version := m.Snapshot(version)
+	if next.Items[1].Up != 42 || first.Items[1].Up != 0 || next.Items[0].ID != "b" {
+		t.Fatal("计数更新破坏了顺序或旧快照")
+	}
+	m.consume(false, []serviceapi.ConnectionEvent{{ID: "a", Kind: 1}})
+	if idle, v := m.Snapshot(version); v == version || idle.Items[1].UpRate != 0 {
+		t.Fatal("不能漏发速率归零")
+	}
+	m.consume(false, []serviceapi.ConnectionEvent{{ID: "b", Kind: 2, End: 3}})
+	if last, _ := m.Snapshot(0); last.Total != 1 || last.Items[0].ID != "a" {
+		t.Fatal("关闭连接后应重新排列")
+	}
+}
+
+func BenchmarkSnapshots(b *testing.B) {
+	m := New(filepath.Join(b.TempDir(), "usage.db"), true, nil)
+	defer m.Close()
+	m.online = true
+	m.Watch(1)
+	day := time.Now().Format(time.DateOnly)
+	for i := range 2048 {
+		id := fmt.Sprint(i)
+		c := &serviceapi.Connection{ID: id, App: "app" + id, Domain: "domain" + id, Start: int64(i)}
+		m.active[id] = c
+		m.add(day, 1, c, 1, 2)
+	}
+	if err := m.flush(); err != nil {
+		b.Fatal(err)
+	}
+	b.Run("idle", func(b *testing.B) {
+		_, rev := m.Snapshot(0)
+		for b.Loop() {
+			m.consume(false, nil)
+			_, rev = m.Snapshot(rev)
+		}
+	})
+	b.Run("changed", func(b *testing.B) {
+		for b.Loop() {
+			m.consume(false, []serviceapi.ConnectionEvent{{ID: "1", Kind: 1, Up: 1}})
+			m.Snapshot(0)
+		}
+	})
+	b.Run("report", func(b *testing.B) {
+		for b.Loop() {
+			if _, err := m.Report(b.Context(), "month", 0, "", ""); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
 func TestReportSnapshotAndPending(t *testing.T) {
 	m := New(filepath.Join(t.TempDir(), "usage.db"), true, nil)
 	defer m.Close()

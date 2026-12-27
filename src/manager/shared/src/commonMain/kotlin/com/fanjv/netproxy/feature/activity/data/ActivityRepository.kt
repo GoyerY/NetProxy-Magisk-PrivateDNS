@@ -90,7 +90,7 @@ internal data class UsageQuery(
 }
 
 internal class ActivityRepository(private val api: NetProxyApiClient, private val config: ConfigRepository) {
-    val connections = api.observeTopic<Connections>("connections")
+    val connections = api.observeTopic<Connections>("connections", "/connections")
 
     suspend fun disconnect(id: String?) {
         require(id == null || id.isNotBlank())

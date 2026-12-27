@@ -60,7 +60,6 @@ data class HostAvailability(
 data class ServiceStatusSnapshot(
     val state: String,
     val pid: Int? = null,
-    @SerialName("started_at") val startedAt: Long = 0,
     @SerialName("core_started_at_millis") val coreStartedAtMillis: Long = 0,
     @SerialName("ready_at") val readyAt: Long = 0,
     @SerialName("uptime_seconds") val uptimeSeconds: Long = 0,
@@ -78,6 +77,4 @@ data class ServiceStatusSnapshot(
     @SerialName("connections_out") val connectionsOut: Int = 0,
     @SerialName("upload_total") val uploadTotal: Long = 0,
     @SerialName("download_total") val downloadTotal: Long = 0,
-    @SerialName("worker_state") val workerState: String = "stopped",
-    @SerialName("worker_pid") val workerPid: Int? = null
 )

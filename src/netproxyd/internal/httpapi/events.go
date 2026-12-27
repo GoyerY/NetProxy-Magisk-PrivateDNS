@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -71,6 +72,8 @@ type eventHub struct {
 	cancel     context.CancelFunc
 	mu         sync.Mutex
 	clients    map[*eventSubscriber]struct{}
+	idle       *time.Timer
+	idleTopics int
 	latest     map[string]eventMessage
 	wake       chan struct{}
 	done       chan struct{}
@@ -129,7 +132,8 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 			h = nil
 		}
 	}
-	if h == nil {
+	first := h == nil
+	if first {
 		ctx, cancel := context.WithCancel(s.lifetime)
 		h = &eventHub{server: s, ctx: ctx, cancel: cancel, clients: make(map[*eventSubscriber]struct{}),
 			latest: make(map[string]eventMessage), wake: make(chan struct{}, 1), done: make(chan struct{})}
@@ -142,7 +146,10 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r.Context(), busy())
 		return
 	}
-	first := len(h.clients) == 0
+	if h.idle != nil {
+		h.idle.Stop()
+		h.idle, h.idleTopics = nil, 0
+	}
 	client := &eventSubscriber{topics: topics, messages: make(chan eventMessage, 8), done: make(chan struct{}), seen: make(map[string]bool)}
 	if status && !traffic {
 		client.exclude = "traffic"
@@ -166,8 +173,18 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		h.mu.Lock()
 		delete(h.clients, client)
-		if len(h.clients) == 0 {
-			h.cancel()
+		if len(h.clients) == 0 && h.ctx.Err() == nil && h.idle == nil {
+			// 前台切换主题需要重建 HTTP 请求。短暂保留监听和版本，不保留连接明细。
+			h.idleTopics = topics &^ topicConnections
+			var timer *time.Timer
+			timer = time.AfterFunc(300*time.Millisecond, func() {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				if h.idle == timer {
+					h.cancel()
+				}
+			})
+			h.idle = timer
 		}
 		h.mu.Unlock()
 		select {
@@ -226,7 +243,7 @@ func (h *eventHub) interests() int {
 }
 
 func (h *eventHub) interestsLocked() int {
-	topics := 0
+	topics := h.idleTopics
 	for client := range h.clients {
 		topics |= client.topics
 	}
@@ -271,7 +288,11 @@ func (h *eventHub) emitAt(topic int, name string, response contract.Result, epoc
 
 func (h *eventHub) publishAt(topic int, name string, response contract.Result, epoch uint64, notify bool) {
 	content, err := json.Marshal(response, json.Deterministic(true))
-	if err != nil || len(content) > 4<<20 {
+	if err != nil {
+		content, _ = json.Marshal(contract.Result{Schema: 1, Code: "api.encode_failed", Message: "管理接口响应编码失败"})
+	} else if len(content) > 4<<20 {
+		// 连续超限帧的提示相同，但其对应的列表可能已经变化。
+		notify = true
 		content, _ = json.Marshal(contract.Result{Schema: 1, Code: "api.event_too_large", Message: "事件过大，请通过列表接口读取"})
 	}
 	event := eventMessage{topic: topic, name: name, content: content, epoch: epoch}
@@ -302,7 +323,7 @@ func (h *eventHub) publishAt(topic int, name string, response contract.Result, e
 			close(client.done)
 		}
 	}
-	if len(h.clients) == 0 {
+	if len(h.clients) == 0 && h.idle == nil {
 		h.cancel()
 	}
 }
@@ -401,7 +422,9 @@ func (h *eventHub) runEvents(watcher *fsnotify.Watcher) error {
 			if topics == 0 {
 				continue
 			}
-			reconcile = reconcile || event.Op&(fsnotify.Create|fsnotify.Remove|fsnotify.Rename) != 0
+			// 原子替换普通文件不会改变目录监听集合。
+			reconcile = reconcile || (event.Op&(fsnotify.Create|fsnotify.Remove|fsnotify.Rename) != 0 &&
+				(filepath.Dir(event.Name) == h.server.options.CatalogRoot || slices.Contains(eventDirectories(h.server.options), event.Name)))
 			queue(topics)
 		case err, ok := <-watcher.Errors:
 			if !ok {
@@ -474,10 +497,14 @@ func (h *eventHub) changedTopics(event fsnotify.Event) int {
 	return 0
 }
 
+func eventDirectories(options host.Options) []string {
+	return []string{options.Home, filepath.Dir(options.HostConfig), filepath.Dir(options.InboundConfig),
+		options.SingBoxDir, filepath.Dir(options.StateFile), filepath.Dir(options.CatalogRoot), options.CatalogRoot, options.ProgressDir}
+}
+
 func (h *eventHub) watchDirectories(watcher *fsnotify.Watcher) error {
 	options := h.server.options
-	directories := []string{options.Home, filepath.Dir(options.HostConfig), filepath.Dir(options.InboundConfig),
-		options.SingBoxDir, filepath.Dir(options.StateFile), filepath.Dir(options.CatalogRoot), options.CatalogRoot, options.ProgressDir}
+	directories := eventDirectories(options)
 	if entries, err := os.ReadDir(options.CatalogRoot); err == nil {
 		for _, entry := range entries {
 			if entry.IsDir() && entry.Name() != "staging" && !strings.HasPrefix(entry.Name(), ".") {

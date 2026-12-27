@@ -10,10 +10,7 @@ import kotlinx.serialization.SerialName
 data class AppEntry(
     val identifier: String,
     val label: String,
-    val uid: Int? = null,
     val system: Boolean = false,
-    @SerialName("version_code") val versionCode: Long? = null,
-    @SerialName("last_update_time") val lastUpdateTime: Long? = null,
     @SerialName("icon_key") val iconKey: String,
     val domestic: Boolean? = null,
 )

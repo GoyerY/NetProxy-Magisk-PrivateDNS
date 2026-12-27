@@ -179,7 +179,8 @@ func TestPublicDesktopApps(t *testing.T) {
 
 func TestPublicExamples(t *testing.T) {
 	s := resourceFixture(t)
-	for _, path := range []string{"info", "service", "catalog/groups", "policy-groups?source=config", "nodes", "configs", "configs/netproxy%2Fauto_start", "mode", "app-policy", "logs"} {
+	for _, path := range []string{"info", "service", "catalog/groups", "policy-groups?source=config", "nodes", "configs", "configs/netproxy%2Fauto_start", "mode", "app-policy", "logs",
+		"connections", "configs/sections?names=outbounds,endpoints,providers"} {
 		w, result := resourceRequest(t, s, "GET", "/api/v1/"+path, "")
 		if !result.OK {
 			t.Errorf("%s: %d %s", path, w.Code, result.Code)

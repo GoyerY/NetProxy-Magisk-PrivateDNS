@@ -147,6 +147,14 @@ class PolicyViewModelTest {
                 val updated = vm.state.first { it.data.configured?.groups?.first()?.configuredDefault == "Example/日本" }
                 assertEquals("Example/日本", updated.data.configured?.groups?.first()?.configuredDefault)
             }
+            for (selected in listOf("direct", "Example/日本")) {
+                currentConfig.set(snapshot(live = false, selected = selected))
+                updates.send(ModuleEvent("groups", """{"schema":1,"ok":false,"code":"api.event_too_large","message":"","data":null}"""))
+                withTimeout(5_000) {
+                    reads.receive()
+                    vm.state.first { it.data.configured?.groups?.first()?.configuredDefault == selected }
+                }
+            }
         } finally {
             scope.cancel()
         }
@@ -181,6 +189,34 @@ class PolicyViewModelTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test fun replayDoesNotCancelForegroundConfirmation() = runTest {
+        val pending = CompletableDeferred<ModuleHttpResponse>()
+        val reading = CompletableDeferred<Unit>()
+        val transport = object : TestApiTransport() {
+            override suspend fun respond(request: ApiTestRequest) =
+                if (request.query["source"] == "config") apiSuccess(snapshot(live = false)) else {
+                    reading.complete(Unit)
+                    pending.await()
+                }
+            override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit) {
+                consume(groupsEvent())
+                awaitCancellation()
+            }
+        }
+        val vm = PolicyViewModel(PolicyRepository(NetProxyApiClient(transport, backgroundScope)), backgroundScope)
+        vm.setVisible(true)
+        vm.state.first { it.live }
+        vm.setVisible(false)
+        vm.setVisible(true)
+        reading.await()
+        testScheduler.runCurrent()
+        assertFalse(vm.state.value.live)
+        pending.complete(apiSuccess(snapshot(selected = "Example/日本")))
+        vm.state.first { it.live }
+        assertEquals("Example/日本", vm.state.value.snapshot?.groups?.first()?.selected)
+        assertTrue(vm.state.value.live)
     }
 
     @Test fun resumeConfirmsSelectionWithoutEventsAndKeepsCardsUntilReadback() = runBlocking {

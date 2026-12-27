@@ -9,6 +9,15 @@ import (
 	"testing"
 )
 
+func CommitPair(ctx context.Context, root, groupDir string, providerContent, metadataContent []byte) error {
+	release, err := acquireCatalogMutation(ctx, root, filepath.Base(groupDir))
+	if err != nil {
+		return err
+	}
+	defer release()
+	return CommitPairLocked(root, groupDir, providerContent, metadataContent)
+}
+
 func TestRecoverRollsBackIncompletePair(t *testing.T) {
 	root := t.TempDir()
 	groupDir := filepath.Join(root, "group")

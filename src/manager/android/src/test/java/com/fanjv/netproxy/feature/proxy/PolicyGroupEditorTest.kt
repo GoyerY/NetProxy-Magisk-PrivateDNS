@@ -40,8 +40,8 @@ class PolicyGroupEditorTest {
                     ]}""")
                 }
                 request.path == "/catalog/groups" -> apiSuccess("[]")
-                request.target == "singbox/outbounds" -> configResponse(source)
-                else -> configResponse("{}")
+                request.path == "/configs/sections" -> sections(source)
+                else -> error("Unexpected path: ${request.path}")
             }
         }, scope)
         try {
@@ -170,8 +170,8 @@ class PolicyGroupEditorTest {
             if (request.mutation) writes++
             when {
                 request.path == "/catalog/groups" -> apiSuccess("[]")
-                request.target == "singbox/providers" -> configResponse("""{"providers":false}""")
-                else -> configResponse("{}")
+                request.path == "/configs/sections" -> sections(source, providers = """{"providers":false}""")
+                else -> error("Unexpected path")
             }
         })
         val result = runCatching { PolicyRepository(client).openEditor(null) }
@@ -190,12 +190,10 @@ class PolicyGroupEditorTest {
                 assertEquals(JsonPrimitive("urltest"), groups.last()["type"])
                 assertEquals(JsonPrimitive("3m"), groups.last()["interval"])
                 apiSuccess("""{"revision":"r2"}""")
-            } else when (request.path.substringBefore("%2F")) {
-                "/configs/singbox" -> when (request.target) {
-                    "singbox/outbounds" -> configResponse(source)
-                    "singbox/endpoints" -> configResponse("""{"endpoints":[{"tag":"WireGuard"}]}""")
-                    "singbox/providers" -> configResponse("""{"providers":[{"tag":"native"}]}""")
-                    else -> error("Unexpected target")
+            } else when (request.path) {
+                "/configs/sections" -> {
+                    assertEquals("outbounds,endpoints,providers", request.query["names"])
+                    sections(source, """{"endpoints":[{"tag":"WireGuard"}]}""", """{"providers":[{"tag":"native"}]}""")
                 }
                 "/catalog/groups" -> apiSuccess(
                     """[{"id":"default","name":"Local","type":"local","node_count":2,"runtime_tag":"Local"}]"""
@@ -235,13 +233,8 @@ class PolicyGroupEditorTest {
                     ((it.getValue("providers") as JsonArray).single() as JsonPrimitive).content
                 })
                 apiSuccess("""{"revision":"r2"}""")
-            } else when (request.path.substringBefore("%2F")) {
-                "/configs/singbox" -> when (request.target) {
-                    "singbox/outbounds" -> configResponse(content)
-                    "singbox/endpoints" -> configResponse("""{"endpoints":[{"tag":"Office (Subscription)"}]}""")
-                    "singbox/providers" -> configResponse("{}")
-                    else -> error("Unexpected target")
-                }
+            } else when (request.path) {
+                "/configs/sections" -> sections(content, """{"endpoints":[{"tag":"Office (Subscription)"}]}""")
                 "/catalog/groups" -> apiSuccess("""
                     [
                       {"id":"s1","name":"Office","type":"subscription","node_count":2,"runtime_tag":"Office"},
@@ -273,8 +266,8 @@ class PolicyGroupEditorTest {
                 request.path == "/catalog/groups" -> apiSuccess(
                     """[{"id":"s1","name":"Work","type":"subscription","node_count":1,"runtime_tag":"Work"}]"""
                 )
-                request.target == "singbox/outbounds" -> configResponse(source)
-                else -> configResponse("{}")
+                request.path == "/configs/sections" -> sections(source)
+                else -> error("Unexpected path: ${request.path}")
             }
         })
         val error = runCatching { PolicyRepository(client).createSubscriptionGroups("Subscription") }.exceptionOrNull()
@@ -303,8 +296,8 @@ class PolicyGroupEditorTest {
                     apiSuccess("""{"revision":"r2"}""")
                 }
                 request.path == "/catalog/groups" -> apiSuccess("[]")
-                request.target == "singbox/outbounds" -> configResponse(source)
-                else -> configResponse("{}")
+                request.path == "/configs/sections" -> sections(source)
+                else -> error("Unexpected path: ${request.path}")
             }
         }, scope)
         val vm = PolicyGroupEditorViewModel(PolicyRepository(client), scope)
@@ -354,8 +347,8 @@ class PolicyGroupEditorTest {
                     ModuleHttpResponse(409, """{"schema":1,"ok":false,"code":"config.conflict","message":"Reload","data":null}""")
                 }
                 request.path == "/catalog/groups" -> apiSuccess("[]")
-                request.target == "singbox/outbounds" -> configResponse(source)
-                else -> configResponse("{}")
+                request.path == "/configs/sections" -> sections(source)
+                else -> error("Unexpected path: ${request.path}")
             }
         }, scope)
         val vm = PolicyGroupEditorViewModel(PolicyRepository(client), scope)
@@ -373,6 +366,12 @@ class PolicyGroupEditorTest {
             scope.cancel()
         }
     }
+
+    private fun sections(outbounds: String, endpoints: String = "{}", providers: String = "{}") = apiSuccess("""
+        {"outbounds":{"revision":"r1","content":${JsonPrimitive(outbounds)}},
+         "endpoints":{"revision":"r2","content":${JsonPrimitive(endpoints)}},
+         "providers":{"revision":"r3","content":${JsonPrimitive(providers)}}}
+    """)
 
     private fun configResponse(content: String) =
         apiSuccess("""{"revision":"r1","content":${JsonPrimitive(content)}}""")

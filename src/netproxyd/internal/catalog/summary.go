@@ -14,7 +14,7 @@ import (
 
 // ReadGroupSummary 读取指定分组的持久化摘要，不读取其他分组的 Provider 内容。
 func ReadGroupSummary(ctx context.Context, root, groupID, progressDir string) (GroupSummary, error) {
-	if strings.TrimSpace(root) == "" || !isValidGroupID(groupID) {
+	if strings.TrimSpace(root) == "" || !IsValidGroupID(groupID) {
 		return GroupSummary{}, errors.New("Catalog 根目录或分组 ID 无效")
 	}
 	if err := ctx.Err(); err != nil {

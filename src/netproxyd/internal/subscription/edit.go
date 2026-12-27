@@ -73,7 +73,7 @@ func ValidateSettings(interval int64, viaProxy string, timeout int64) error {
 
 // Edit 更新订阅设置，并在影响节点内容的设置变化时重新验证订阅。
 func Edit(ctx context.Context, options EditOptions) (EditResult, error) {
-	if strings.TrimSpace(options.Root) == "" || !validGroupID(options.GroupID) {
+	if strings.TrimSpace(options.Root) == "" || !catalog.IsValidGroupID(options.GroupID) {
 		return EditResult{}, &Error{Code: "subscription.invalid_target", Message: "订阅目录或分组无效"}
 	}
 	if options.Now.IsZero() {

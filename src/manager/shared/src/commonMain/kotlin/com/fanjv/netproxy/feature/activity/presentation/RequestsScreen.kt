@@ -41,6 +41,15 @@ internal enum class RequestSort(val label: StringResource, val order: Comparator
     Traffic(Res.string.activity_traffic, compareByDescending<Connection> { it.upload + it.download }.then(Time.order)),
 }
 
+internal fun Connections.rows(filter: RequestStatus, term: String, sort: RequestSort): List<Connection> {
+    // 快照前 total 条为已按开始时间倒序排列的活动连接。
+    if (filter == RequestStatus.Active && sort == RequestSort.Time) {
+        val active = items.subList(0, total.coerceIn(0, items.size))
+        return if (term.isEmpty()) active else active.filterTo(ArrayList(active.size)) { it.matches(term) }
+    }
+    return items.filterTo(ArrayList()) { filter.accepts(it) && it.matches(term) }.apply { sortWith(sort.order) }
+}
+
 @Composable
 internal fun RequestsScreen(model: RequestsViewModel, back: () -> Unit) {
     val result by model.connections.collectAsStateWithLifecycle()
@@ -58,10 +67,11 @@ internal fun RequestsScreen(model: RequestsViewModel, back: () -> Unit) {
     val filtered by produceState<List<Connection>?>(null, snapshot, status, query, sort) {
         val term = query.trim()
         val filter = status
-        val order = sort.order
-        value = if (snapshot == null) null else withContext(Dispatchers.Default) {
-            snapshot.items.filterTo(ArrayList()) { filter.accepts(it) && it.matches(term) }
-                .apply { sortWith(order) }
+        val order = sort
+        value = when {
+            snapshot == null -> null
+            term.isEmpty() && filter == RequestStatus.Active && order == RequestSort.Time -> snapshot.rows(filter, term, order)
+            else -> withContext(Dispatchers.Default) { snapshot.rows(filter, term, order) }
         }
     }
     val rows = if (snapshot != null) filtered.orEmpty() else emptyList()

@@ -1033,87 +1033,42 @@ internal fun CodeEditor(
     val commitZoomLive =
         rememberUpdatedState<(Float, Float, Float, Float) -> Unit> { fontStart, s, tx, ty -> commitZoom(fontStart, s, tx, ty) }
 
-    // 选区拖拽到视口上/下/左/右热区时，按帧持续纵横滚动并同步延伸选区；速度随进入热区的深度线性增大。
-    // 词锚（长按选词）按词粒度扩展、字符锚（手柄端点）按字符扩展。
-    LaunchedEffect(selectionDragActive) {
-        if (!selectionDragActive) return@LaunchedEffect
-        while (true) {
-            val pos = selectionDragPos ?: break
-            val wordAnchor = selectionWordAnchor
-            val charAnchor = selectionAnchor
-            val lineAnchor = selectionLineAnchor
-            if (wordAnchor == null && charAnchor == null && lineAnchor == null) break
-            val maxY = liveMaxScrollY.value
-            val maxX = liveMaxScrollX.value
-            val stepY = edgeAutoScrollSpeed(pos.y, viewportHeight, lineHeightPx)
-            var stepX = edgeAutoScrollSpeed(pos.x, viewportWidth, lineHeightPx)
-            // 横向自动滚只在延伸端还能沿**当前行**推进时才进行：到行尾（右）/行首（左）即停，不把视口滚进该行文本外的空白
-            // （当前行短而上下有更长行时，全局 maxScrollX>0 会误让其滚进空白、延伸端却被钳在行尾不动）。与光标手柄版同一道闸。
-            // 并 gate maxX>0：maxX==0（softWrap 或无横向余量）时归零 stepX 也改不动 newX，跳过、免每帧 positionAtWithScroll/layoutFor。
-            if (stepX != 0f && maxX > 0f) {
-                val cur = positionAtWithScroll(pos, scrollY, scrollX)
-                val lineLen = engine.buffer.lineLength(cur.line)
-                if ((stepX > 0f && cur.column >= lineLen) || (stepX < 0f && cur.column <= 0)) stepX = 0f
-            }
-            val newY = if (stepY != 0f && maxY > 0f) (scrollY + stepY).coerceIn(0f, maxY) else scrollY
-            var newX = if (stepX != 0f && maxX > 0f) (scrollX + stepX).coerceIn(0f, maxX) else scrollX
-            // 拖拽期即时露出：延伸端被短行钳到当前不可见处时，立刻横滚把它拉回可见带（不等松手）。在 edge-step 之后再夹，
-            // 故与之不打架——长行推边时端点就在指下、在带内、revealScrollXFor 原样返回；仅短行钳出屏外才真正横滚。
-            if (!softWrap && maxX > 0f) {
-                val c = positionAtWithScroll(pos, newY, newX)
-                caretContentXOf(c.line, c.column)?.let { newX = revealScrollXFor(it, newX) }
-            }
-            if (newY != scrollY || newX != scrollX) {
-                scrollY = newY
-                scrollX = newX
-                val caret = positionAtWithScroll(pos, newY, newX)
-                when {
-                    wordAnchor != null -> engine.selectWordRange(wordAnchor, caret)
-                    lineAnchor != null -> {
-                        val a = minOf(lineAnchor, caret.line)
-                        val b = maxOf(lineAnchor, caret.line)
-                        engine.setSelection(TextPosition(a, 0), TextPosition(b, engine.buffer.lineLength(b)))
-                    }
-
-                    else -> charAnchor?.let { engine.setSelection(it, caret) }
-                }
-            }
-            withFrameNanos { }
+    // 选区和光标共用边缘滚动。横向移动受当前行约束，避免短行滚进空白。
+    fun dragScroll(pos: Offset): TextPosition? {
+        val maxY = liveMaxScrollY.value
+        val maxX = liveMaxScrollX.value
+        val stepY = edgeAutoScrollSpeed(pos.y, viewportHeight, lineHeightPx)
+        var stepX = edgeAutoScrollSpeed(pos.x, viewportWidth, lineHeightPx)
+        if (stepX != 0f && maxX > 0f) {
+            val cur = positionAtWithScroll(pos, scrollY, scrollX)
+            if ((stepX > 0f && cur.column >= engine.buffer.lineLength(cur.line)) ||
+                (stepX < 0f && cur.column == 0)) stepX = 0f
         }
+        val y = if (stepY != 0f && maxY > 0f) (scrollY + stepY).coerceIn(0f, maxY) else scrollY
+        var x = if (stepX != 0f && maxX > 0f) (scrollX + stepX).coerceIn(0f, maxX) else scrollX
+        if (!softWrap && maxX > 0f) {
+            val caret = positionAtWithScroll(pos, y, x)
+            caretContentXOf(caret.line, caret.column)?.let { x = revealScrollXFor(it, x) }
+        }
+        if (y == scrollY && x == scrollX) return null
+        scrollY = y
+        scrollX = x
+        return positionAtWithScroll(pos, y, x)
     }
 
-    // 光标手柄拖拽的边缘自动滚动（与上方选区版同机制，但每帧落的是光标 setCursor 而非延伸选区）：手柄拖进边缘热区、
-    // 或按住不动停在热区时，逐帧滚动并把光标落到滚动后指下的内容处——于是能把光标一路拖到当前视口外的内容。
-    // 非热区时 step=0、不滚，光标由手势回调 setCursor 落定；二者同置光标、值一致、无冲突（与选区版对称）。
-    LaunchedEffect(caretDragActive) {
-        if (!caretDragActive) return@LaunchedEffect
-        while (true) {
-            val pos = caretDragPos ?: break
-            val maxY = liveMaxScrollY.value
-            val maxX = liveMaxScrollX.value
-            val stepY = edgeAutoScrollSpeed(pos.y, viewportHeight, lineHeightPx)
-            var stepX = edgeAutoScrollSpeed(pos.x, viewportWidth, lineHeightPx)
-            // 横向自动滚只在光标还能沿**当前行**推进时才进行：到行尾（右）/行首（左）即停，不把视口滚进该行文本右侧的空白。
-            // maxScrollX 是按最宽行算的全局上界；若当前行短（如 50 字符）而上下有更长行，全局 maxScrollX>0 会让 effect
-            // 误以为「右边还能滚」，于是滚进空白、光标却被 positionAt 钳在行尾不动。按当前行长度就地闸停。
-            // 并 gate maxX>0：maxX==0（softWrap 或无横向余量）时归零 stepX 也改不动 newX，跳过、免每帧 positionAtWithScroll/layoutFor。
-            if (stepX != 0f && maxX > 0f) {
-                val cur = positionAtWithScroll(pos, scrollY, scrollX)
-                val lineLen = engine.buffer.lineLength(cur.line)
-                if ((stepX > 0f && cur.column >= lineLen) || (stepX < 0f && cur.column <= 0)) stepX = 0f
-            }
-            val newY = if (stepY != 0f && maxY > 0f) (scrollY + stepY).coerceIn(0f, maxY) else scrollY
-            var newX = if (stepX != 0f && maxX > 0f) (scrollX + stepX).coerceIn(0f, maxX) else scrollX
-            // 拖拽期即时露出：光标被短行钳到当前不可见处时，立刻横滚把它拉回可见带（不等松手）。在 edge-step 之后再夹，与之
-            // 不打架——长行推边时光标就在指下、在带内、revealScrollXFor 原样返回；仅短行钳出屏外才真正横滚。
-            if (!softWrap && maxX > 0f) {
-                val c = positionAtWithScroll(pos, newY, newX)
-                caretContentXOf(c.line, c.column)?.let { newX = revealScrollXFor(it, newX) }
-            }
-            if (newY != scrollY || newX != scrollX) {
-                scrollY = newY
-                scrollX = newX
-                engine.setCursor(positionAtWithScroll(pos, newY, newX))
+    LaunchedEffect(selectionDragActive, caretDragActive) {
+        while (selectionDragActive || caretDragActive) {
+            val selecting = selectionDragActive
+            val pos = (if (selecting) selectionDragPos else caretDragPos) ?: break
+            dragScroll(pos)?.let { caret ->
+                val word = selectionWordAnchor
+                val line = selectionLineAnchor
+                when {
+                    !selecting -> engine.setCursor(caret)
+                    word != null -> engine.selectWordRange(word, caret)
+                    line != null -> engine.selectLineRange(line, caret.line)
+                    else -> selectionAnchor?.let { engine.setSelection(it, caret) }
+                }
             }
             withFrameNanos { }
         }
@@ -1698,7 +1653,7 @@ internal fun CodeEditor(
 
                             clickCount >= 3 -> {
                                 val line = clickPos.line
-                                engine.setSelection(TextPosition(line, 0), TextPosition(line, engine.buffer.lineLength(line)))
+                                engine.selectLineRange(line, line)
                                 lineAnchor = line
                             }
 
@@ -1724,12 +1679,7 @@ internal fun CodeEditor(
                                 val c = positionAtLive.value(o)
                                 when {
                                     wAnchor != null -> engine.selectWordRange(wAnchor, c)
-                                    lAnchor != null -> {
-                                        val a = minOf(lAnchor, c.line)
-                                        val b = maxOf(lAnchor, c.line)
-                                        engine.setSelection(TextPosition(a, 0), TextPosition(b, engine.buffer.lineLength(b)))
-                                    }
-
+                                    lAnchor != null -> engine.selectLineRange(lAnchor, c.line)
                                     else -> engine.setSelection(cAnchor ?: c, c)
                                 }
                             }

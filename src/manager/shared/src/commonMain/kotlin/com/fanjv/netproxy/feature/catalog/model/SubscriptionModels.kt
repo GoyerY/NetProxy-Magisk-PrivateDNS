@@ -14,7 +14,6 @@ data class SubscriptionEditorState(
     @SerialName("custom_headers") val customHeaders: JsonObject = JsonObject(emptyMap()),
     @SerialName("auto_update") val autoUpdate: Boolean = true,
     @SerialName("update_interval_seconds") val updateInterval: Long = 86400,
-    @SerialName("interval_source") val intervalSource: String = "default",
     @SerialName("update_via_proxy") val updateViaProxy: String = "auto",
     val include: String = "",
     val exclude: String = "",
