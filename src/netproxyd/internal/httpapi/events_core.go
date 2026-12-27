@@ -265,7 +265,7 @@ func (f *coreFeed) refresh(topics int) {
 	}
 	if topics&topicGroups != 0 {
 		if f.identity > 0 {
-			f.publishGroups(epoch)
+			f.publishGroups(epoch, false)
 		} else {
 			snapshot, err := service.ReadConfiguredPolicyGroups(ctx, f.h.server.controlOptions())
 			if err != nil {
@@ -289,7 +289,7 @@ func (f *coreFeed) refresh(topics int) {
 	}
 }
 
-func (f *coreFeed) publishGroups(epoch uint64) {
+func (f *coreFeed) publishGroups(epoch uint64, notify bool) {
 	if !f.groupsReady || f.identity == 0 || f.h.interests()&topicGroups == 0 {
 		return
 	}
@@ -298,13 +298,14 @@ func (f *coreFeed) publishGroups(epoch uint64) {
 		groups = []serviceapi.Group{}
 	}
 	snapshot := service.PolicySnapshot{Groups: groups, Live: true, CoreStartedAtMillis: f.identity, ConfigRevision: f.configRevision}
-	f.h.emitAt(topicGroups, "groups", contract.Success("policy.groups", "策略组快照", snapshot), epoch)
+	f.h.publishAt(topicGroups, "groups", contract.Success("policy.groups", "策略组快照", snapshot), epoch, notify)
 }
 
 func (f *coreFeed) flushGroups() {
 	f.groupFlush = nil
 	if f.identity != 0 {
-		f.publishGroups(f.h.epoch.Load())
+		// 全组测速失败时历史可能仍为空。保留核心的通知，普通刷新仍按内容去重。
+		f.publishGroups(f.h.epoch.Load(), true)
 	}
 }
 

@@ -101,7 +101,11 @@ func TestPolicyOperationsDoNotReplayUnconfirmedWrites(t *testing.T) {
 		case "/daemon.StartedService/SelectOutbound":
 			selects.Add(1)
 		case "/daemon.StartedService/URLTest":
-			delays.Add(1)
+			if delays.Add(1) == 2 {
+				if err := os.WriteFile(path, []byte(`{"state":"stopped"}`), 0600); err != nil {
+					t.Error(err)
+				}
+			}
 		default:
 			t.Errorf("unexpected RPC %s", r.URL.Path)
 			http.NotFound(w, r)
@@ -122,6 +126,10 @@ func TestPolicyOperationsDoNotReplayUnconfirmedWrites(t *testing.T) {
 	var operation *Error
 	if !errors.As(err, &operation) || operation.Code != "policy.outcome_unknown" || strings.Contains(err.Error(), "private fixture") || selects.Load() != 1 {
 		t.Fatalf("unconfirmed selection was retried, leaked, or reported as confirmed: %v, calls %d", err, selects.Load())
+	}
+	selects.Store(0)
+	if err := RequestPolicyDelay(t.Context(), options, target); !errors.As(err, &operation) || operation.Code != "policy.outcome_unknown" || delays.Load() != 2 {
+		t.Fatalf("核心退出后不应确认或重试测速请求: %v", err)
 	}
 }
 

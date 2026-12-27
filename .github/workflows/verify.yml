@@ -145,6 +145,7 @@ jobs:
         with:
           sparse-checkout: |
             docs
+            src/defaults/config
             tests
 
       - name: 配置 Node

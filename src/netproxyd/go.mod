@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/fsnotify/fsnotify v1.10.1
-	github.com/godbus/dbus/v5 v5.2.2
+	github.com/godbus/dbus/v5 v5.2.4
 	github.com/mdlayher/genetlink v1.4.0
 	github.com/mdlayher/wifi v0.10.0
 	github.com/sagernet/bbolt v0.0.0-20261124060517-2ab7bd6d2bff
@@ -38,7 +38,7 @@ require (
 	github.com/sagernet/gvisor v0.0.0-20250811-sing-box-mod.1 // indirect
 	github.com/sagernet/nftables v0.3.0-mod.4.0.20261114074246-0b310c3e010b // indirect
 	github.com/sagernet/quic-go v0.66.0-sing-box-mod.1.0.20261130042949-65dfae751cb1 // indirect
-	github.com/sagernet/sing-usbip v0.0.0-20261221003954-546702904739 // indirect
+	github.com/sagernet/sing-usbip v0.0.0-20261224151353-15aa21b7d738 // indirect
 	github.com/sagernet/sing-vmess v0.2.9-0.20261223024356-cfd88b812f47 // indirect
 	github.com/vishvananda/netns v0.0.5 // indirect
 	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb // indirect

@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | Android | [TUN](/config/tun)、[eBPF](/config/ebpf) | 按 Android 用户和包名解析 UID | Root 进程、共享网络 |
 | Windows | TUN | 可执行文件名 | 严格路由，不支持自动重定向 |
-| Linux | TUN、实验性 eBPF | 可执行文件名 | TUN 默认开启严格路由和自动重定向 |
+| Linux | TUN、实验性 eBPF | 可执行文件名 | TUN 默认开启严格路由，关闭自动重定向 |
 
 ## 切换入站
 

@@ -36,11 +36,13 @@ Linux 支持 TUN 和 eBPF，Windows 只支持 TUN。三端均可通过 `GET /api
 
 三端使用 `GET /api/v1/apps` 读取 `data.users[].apps[]`，每项包含匹配标识 `identifier`、显示名 `label` 和 `icon_key`。Android 按用户分组，应用代理按 `用户 ID:包名` 保存，支持 `?smart=true`；桌面只返回一个没有用户 ID 的分组，直接用进程名，不加前缀。图标键非空时按需请求 `GET /api/v1/apps/icons/{key}`（同样需要鉴权），返回 PNG；无图标或返回 404 时使用占位图，不能因此隐藏应用。
 
+`GET /api/v1/info` 的 `data.core` 来自宿主的 `sing-box version`，包含内核版本 `version`、目标架构 `arch` 和编译标签数组 `tags`。每个宿主实例只读取一次，读取失败时省略，不影响连接。
+
 `GET /api/v1/info` 的 `device_ipv4` 优先返回宿主默认网络接口的单播 IPv4，即使该地址不在私网地址段内。其他网卡仅提供私网或链路本地地址作为回退。没有可用地址时省略此字段。该值与客户端连接地址无关，不表示管理 API 允许通过此地址访问。
 
 ## 修改配置
 
-后台配置目标为 `netproxy`、`netproxy/api`、`netproxy/wifi`、`netproxy/auto_start` 和 `netproxy/traffic_statistics`。先读 `GET /configs` 取得目标，检查 editable。在保存前使用同一份 revision 校验。revision 是不透明字符串，不等于资源的数字修订号。
+后台配置目标为 `netproxy`、`netproxy/api`、`netproxy/wifi`、`netproxy/auto_start`、`netproxy/traffic_statistics` 和 `netproxy/last_tailscale_control_url`。先读 `GET /configs` 取得目标，检查 editable。在保存前使用同一份 revision 校验。revision 是不透明字符串，不等于资源的数字修订号。
 
 ```js
 async function request(path, method = 'GET', body) {
@@ -65,7 +67,9 @@ await request(path, 'PUT', draft)
 
 ## 选择与更新
 
-先读策略组。只对 selectable 的组提交组内成员，运行时必须使用当前核心实例时间，停止时只在 can_select_offline 为真时传 0。测速 202 只代表接受请求，结果可能来自缓存。
+先读策略组。只对 selectable 的组提交组内成员，运行时必须使用当前核心实例时间，停止时只在 can_select_offline 为真时传 0。
+
+测速前先订阅 [`groups` 事件](/api/events)。向 `POST /policy-groups/delay` 传入 `group_tag` 和运行中核心的 `core_started_at_millis`。HTTP 202（`policy.delay_requested`）只确认受理，`data` 回显请求目标，不含延迟。核心已变化时返回 409。
 
 订阅更新有可能已写入本地但尚未同步运行时。批量更新需检查失败项；取消操作返回 requested，不代表已终止。不要盲目重新提交。
 

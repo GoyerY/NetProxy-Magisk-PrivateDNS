@@ -11,8 +11,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import kotlinx.serialization.json.*
+
+private const val LAST_CONTROL = "last_tailscale_control_url"
 
 @Serializable
 internal data class TailDevice(
@@ -108,20 +109,40 @@ internal class TailscaleViewModel(
         document.value = next
     }
 
-    suspend fun change(enabled: Boolean, subnets: Boolean, hostname: String? = null) {
+    suspend fun change(enabled: Boolean, subnets: Boolean, hostname: String? = null, control: String? = null) {
         val current = document.value ?: return
-        val content = withContext(Dispatchers.Default) { current.update(enabled, subnets, hostname ?: current.hostname) }
         try {
+            val server = if (enabled != current.enabled) toggleServer(current) else control ?: current.controlUrl
+            val content = withContext(Dispatchers.Default) { current.update(enabled, subnets, hostname ?: current.hostname, server) }
             config.apply(MAIN_CONFIG, content, revision)
         } finally {
             readSettings()
         }
     }
 
+    // 关闭时原生端点会被移除，仅在开关切换时读写设备上的上次选择。
+    private suspend fun toggleServer(current: Tailnet): String {
+        val target = "netproxy/$LAST_CONTROL"
+        val snapshot = config.readSnapshot(target)
+        val saved = Json.parseToJsonElement(snapshot.content).jsonObject[LAST_CONTROL]?.jsonPrimitive?.content.orEmpty()
+        if (!current.enabled) return saved
+        if (saved != current.controlUrl) {
+            val content = buildJsonObject { put(LAST_CONTROL, current.controlUrl) }
+            config.apply(target, content.toString(), snapshot.revision)
+        }
+        return current.controlUrl
+    }
+
     suspend fun start() = service.action("start")
 
     suspend fun session(login: Boolean, key: String? = null) {
-        if (login) api.post("/tailscale/session", buildJsonObject { if (key != null) put("auth_key", key) })
+        if (login) api.post("/tailscale/session", buildJsonObject {
+            if (key != null) {
+                put("auth_key", key)
+                val control = requireNotNull(document.value).controlUrl
+                if (control.isNotEmpty()) put("control_url", control)
+            }
+        })
         else api.delete("/tailscale/session")
         refresh.update { it + 1 }
     }

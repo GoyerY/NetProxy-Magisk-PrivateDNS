@@ -15,7 +15,7 @@
     "preview": "vitepress preview"
   },
   "devDependencies": {
-    "ajv": "^8.20.0",
+    "ajv": "^8.21.0",
     "vitepress": "^2.0.0-alpha.21",
     "vitest": "^5.1.2"
   }

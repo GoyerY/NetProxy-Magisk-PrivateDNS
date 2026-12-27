@@ -470,7 +470,8 @@ func assertTargetCoreRuntime(t *testing.T, options Options, prepared PrepareResu
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !generated.AutoRoute || !generated.AutoRedirect || generated.AutoRedirectDisableMarkMode != template.AutoRedirectDisableMarkMode ||
+		if !generated.AutoRoute || generated.AutoRedirect != template.AutoRedirect ||
+			generated.AutoRedirectDisableMarkMode != template.AutoRedirectDisableMarkMode ||
 			!slices.Equal(generated.IncludeInterface, template.IncludeInterface) ||
 			generated.AutoRedirectInputMark != template.AutoRedirectInputMark || generated.AutoRedirectOutputMark != template.AutoRedirectOutputMark ||
 			generated.AutoRedirectResetMark != template.AutoRedirectResetMark ||

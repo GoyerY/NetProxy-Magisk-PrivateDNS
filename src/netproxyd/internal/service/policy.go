@@ -259,7 +259,7 @@ func SelectPolicyGroup(ctx context.Context, options Options, target PolicyTarget
 	return operatePolicyGroup(ctx, options, target, member)
 }
 
-// An accepted URL test is asynchronous; this does not return fresh measurements.
+// 只确认核心受理测速请求，延迟由 SubscribeGroups 推送。
 func RequestPolicyDelay(ctx context.Context, options Options, target PolicyTarget) error {
 	_, err := operatePolicyGroup(ctx, options, target, "")
 	return err

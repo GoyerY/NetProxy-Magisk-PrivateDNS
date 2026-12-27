@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"os/exec"
 	"runtime/metrics"
 	"slices"
 	"strconv"
@@ -54,6 +55,7 @@ type Server struct {
 	instance     string
 	version      string
 	versionCode  string
+	core         func() *coreInfo
 	expensive    chan struct{}
 	writeSlots   chan struct{}
 	stopping     atomic.Bool
@@ -101,6 +103,16 @@ func newServer(options host.Options, config moduleconfig.APIConfig, onRoute func
 	s.lifetime, s.stopEvents = context.WithCancel(context.Background())
 	s.options.TransferContext = s.lifetime
 	s.version, s.versionCode = options.Version, options.Build
+	// 随宿主实例缓存，避免每次连接都启动内核查询版本。
+	s.core = sync.OnceValue(func() *coreInfo {
+		ctx, cancel := context.WithTimeout(s.lifetime, 2*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, options.SingBoxPath, "version").Output()
+		if err != nil {
+			return nil
+		}
+		return parseCoreInfo(string(out))
+	})
 	s.route("GET /api/v1/info", 5*time.Second, false, s.info)
 	s.route(resetRoute, time.Minute, false, s.reset)
 	s.registerResources()
@@ -508,6 +520,30 @@ func (s *Server) controlOptions() service.Options {
 		ServiceAPI: s.options.ServiceAPI, RequestTimeout: s.options.RequestTimeout}
 }
 
+type coreInfo struct {
+	Version string   `json:"version"`
+	Arch    string   `json:"arch"`
+	Tags    []string `json:"tags"`
+}
+
+func parseCoreInfo(output string) *coreInfo {
+	var core coreInfo
+	for line := range strings.Lines(output) {
+		line = strings.TrimSpace(line)
+		if version, ok := strings.CutPrefix(line, "sing-box version "); ok {
+			core.Version = version
+		} else if env, ok := strings.CutPrefix(line, "Environment: "); ok {
+			_, core.Arch, _ = strings.Cut(env, "/")
+		} else if tags, ok := strings.CutPrefix(line, "Tags: "); ok {
+			core.Tags = strings.Split(tags, ",")
+		}
+	}
+	if core.Version == "" || core.Arch == "" {
+		return nil
+	}
+	return &core
+}
+
 func (s *Server) info(ctx context.Context, r *http.Request) (contract.Result, error) {
 	if _, err := resourceQuery(r); err != nil {
 		return contract.Result{}, err
@@ -531,6 +567,9 @@ func (s *Server) info(ctx context.Context, r *http.Request) (contract.Result, er
 			"heap_released_bytes": memory[2].Value.Uint64(), "stack_inuse_bytes": memory[3].Value.Uint64()},
 		"version_code": s.versionCode, "instance_id": s.instance, "pid": os.Getpid(), "platform": s.options.Platform,
 		"capabilities": capabilities}
+	if core := s.core(); core != nil {
+		data["core"] = core
+	}
 	ip, interfaces := deviceNetwork(ctx)
 	if len(interfaces) != 0 {
 		slices.Sort(interfaces)

@@ -35,9 +35,10 @@ const (
 // Client 是 NetProxy 控制层使用的最小 Service API 客户端。
 // 它只实现固定版本所需的 protobuf 消息，避免引入完整 daemon 运行时。
 type Client struct {
-	baseURL    string
-	secret     string
-	httpClient *http.Client
+	tailscaleControl string
+	baseURL          string
+	secret           string
+	httpClient       *http.Client
 }
 
 type retryableError struct{ error }

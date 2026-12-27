@@ -53,7 +53,7 @@ var configSections = []string{
 }
 
 func configSection(target string) string {
-	if section, found := strings.CutPrefix(target, "netproxy/"); found && (section == "api" || section == "wifi" || section == "auto_start" || section == "traffic_statistics" || section == "subscription_policy_groups") {
+	if section, found := strings.CutPrefix(target, "netproxy/"); found && (section == "api" || section == "wifi" || section == "auto_start" || section == "traffic_statistics" || section == "last_tailscale_control_url" || section == "subscription_policy_groups") {
 		return section
 	}
 	if section, found := strings.CutPrefix(target, "inbound/"); found && (section == "backend" || section == "root_policy" || section == "app" || section == "ebpf" || section == "tun") {
@@ -114,7 +114,7 @@ func ReadConfig(options Options, target string) (map[string]string, error) {
 	}
 	// 运行配置可在服务重载期间读取，不能返回本次登录的临时密钥。
 	if strings.HasPrefix(target, "runtime/") && bytes.Contains(content, []byte(`"auth_key"`)) {
-		content, err = withTailscaleKey(content, "")
+		content, err = withTailscaleKey(content, TailscaleLogin{})
 		if err != nil {
 			return nil, err
 		}
@@ -743,7 +743,7 @@ func ResolveConfig(options Options, target string) (string, error) {
 		}
 	}
 	switch target {
-	case "netproxy", "netproxy/api", "netproxy/wifi", "netproxy/auto_start", "netproxy/traffic_statistics":
+	case "netproxy", "netproxy/api", "netproxy/wifi", "netproxy/auto_start", "netproxy/traffic_statistics", "netproxy/last_tailscale_control_url":
 		return options.HostConfig, nil
 	case "inbound", "inbound/backend", "inbound/root_policy", "inbound/app", "inbound/ebpf", "inbound/tun":
 		return options.InboundConfig, nil

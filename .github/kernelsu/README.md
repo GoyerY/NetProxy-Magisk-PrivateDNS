@@ -40,7 +40,7 @@ NetProxy 是基于 sing-box 的跨平台透明代理工具，支持 Android、Wi
 ## 界面预览
 
 <div align="center">
-  <img src="https://raw.githubusercontent.com/NetProxy-Project/NetProxy/main/docs/public/Screenshot.jpg" width="60%" alt="NetProxy Android 管理器界面预览" />
+  <img src="https://raw.githubusercontent.com/NetProxy-Project/NetProxy/main/docs/public/Screenshot.jpg" width="60%" alt="NetProxy 桌面端仪表盘和 Android 代理页" />
 </div>
 
 ## 主要功能

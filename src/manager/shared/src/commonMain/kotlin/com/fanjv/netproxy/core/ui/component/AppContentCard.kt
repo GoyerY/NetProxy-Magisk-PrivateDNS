@@ -36,7 +36,7 @@ fun AppContentCard(
     val fill = if (selected) colorScheme.primary.copy(alpha = 0.14f).compositeOver(surface) else surface
     val rim = if (selected) colorScheme.primary.copy(alpha = 0.55f) else contentCardRim()
     Card(
-        modifier = modifier.border(
+        modifier = modifier.onSecondaryClick(onLongPress).border(
             width = 0.5.dp,
             color = rim,
             shape = RoundedCornerShape(radius),

@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -24,6 +25,7 @@ import (
 type HostConfig struct {
 	AutoStart                bool                           `json:"auto_start"`
 	TrafficStatistics        bool                           `json:"traffic_statistics"`
+	LastTailscaleControlURL  string                         `json:"last_tailscale_control_url,omitempty"`
 	API                      APIConfig                      `json:"api"`
 	SubscriptionPolicyGroups SubscriptionPolicyGroupsPolicy `json:"subscription_policy_groups"`
 	WiFi                     WiFiPolicy                     `json:"wifi"`
@@ -186,6 +188,9 @@ func ParseModule(content []byte) (HostConfig, error) {
 }
 
 func (config HostConfig) validate() error {
+	if !ValidTailscaleControlURL(config.LastTailscaleControlURL) {
+		return errors.New("Tailscale 控制服务器应为 HTTPS 地址")
+	}
 	if err := config.API.Validate(); err != nil {
 		return err
 	}
@@ -208,6 +213,44 @@ func (config HostConfig) validate() error {
 		}
 	}
 	return nil
+}
+
+var controlHostLabel = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
+
+// ValidTailscaleControlURL 判断受管控制服务器是否为 HTTPS 来源，空值使用官方服务。
+func ValidTailscaleControlURL(value string) bool {
+	if value == "" {
+		return true
+	}
+	u, err := url.Parse(value)
+	if err != nil || value != "https://"+u.Host || strings.HasSuffix(u.Host, ":") {
+		return false
+	}
+	if u.Port() != "" {
+		port, err := strconv.ParseUint(u.Port(), 10, 16)
+		if err != nil || port == 0 || u.Port()[0] == '0' {
+			return false
+		}
+	}
+	if strings.HasPrefix(u.Host, "[") {
+		ip, err := netip.ParseAddr(u.Hostname())
+		return err == nil && ip.Is6() && ip.Zone() == ""
+	}
+	for label := range strings.SplitSeq(u.Hostname(), ".") {
+		if !controlHostLabel.MatchString(label) {
+			return false
+		}
+	}
+	return len(u.Hostname()) <= 253
+}
+
+// OfficialTailscaleControl 兼容显式填写官方地址的原生端点。
+func OfficialTailscaleControl(value string) bool {
+	switch strings.ToLower(strings.TrimSuffix(value, ":443")) {
+	case "", "https://controlplane.tailscale.com", "https://login.tailscale.com":
+		return true
+	}
+	return false
 }
 
 func ValidateSSID(ssid string) error {

@@ -13,7 +13,6 @@ import com.fanjv.netproxy.feature.apps.data.AppIconCache
 import com.fanjv.netproxy.core.api.ModuleDownloadTarget
 import com.fanjv.netproxy.core.ui.userMessage
 import com.fanjv.netproxy.feature.logs.presentation.LogReportActions
-import com.fanjv.netproxy.feature.proxy.data.PolicyDelayStore
 import com.fanjv.netproxy.shared.resources.Res
 import com.fanjv.netproxy.shared.resources.log_saved
 import kotlinx.coroutines.CancellationException
@@ -26,10 +25,9 @@ import org.jetbrains.compose.resources.stringResource
 fun ManagerSession(
     api: NetProxyApiClient,
     scope: CoroutineScope,
-    delays: PolicyDelayStore? = null,
     content: @Composable (NetProxyViewModelFactory) -> Unit,
 ) {
-    val models = remember { NetProxyViewModelFactory(api, scope, delays = delays) }
+    val models = remember { NetProxyViewModelFactory(api, scope) }
     val owner = remember { object : ViewModelStoreOwner {
         override val viewModelStore = ViewModelStore()
     } }

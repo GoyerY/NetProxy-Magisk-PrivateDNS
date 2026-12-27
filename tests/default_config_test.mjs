@@ -23,12 +23,13 @@ test('模块设置只有 netproxy.json 默认文件，字段使用 JSON 原生�
   })
 })
 
-test('默认配置只提供 Proxy 和 Auto 策略组，DNS 仅解析 IPv4', () => {
+test('默认配置只提供 Proxy 和 Auto 策略组，开启统一延迟，DNS 仅解析 IPv4', () => {
   const expected = structuredClone(upstream)
   expected.$schema = `https://raw.githubusercontent.com/${singBox.repo}/${singBox.currentVersion}/docs/schema.json`
   expected.route.default_http_client = 's-download'
   expected.dns.strategy = 'ipv4_only'
   expected.log = { level: 'warn', timestamp: true }
+  expected.experimental.urltest_unified_delay = true
   delete expected.experimental.clash_api.default_mode
   assert.equal(config.route.find_process, true)
   expected.experimental.cache_file.path = '../../data/singbox/cache.db'
@@ -178,7 +179,7 @@ test('默认 TUN 只接管本机，不固定上游路由和性能参数', () => 
   assert.deepEqual(managed.tun, {
     type: 'tun', tag: 'netproxy-in', interface_name: 'netproxy',
     address: ['172.19.0.1/30'],
-    auto_route: true, auto_redirect: true, include_interface: ['lo'], dns_mode: 'hijack',
+    auto_route: true, auto_redirect: false, include_interface: ['lo'], dns_mode: 'hijack',
   })
   assert.equal(config.route.auto_detect_interface, true)
   assert.ok(config.inbounds.every(inbound => !['ebpf', 'tun'].includes(inbound.type) && inbound.tag !== 'netproxy-in'))

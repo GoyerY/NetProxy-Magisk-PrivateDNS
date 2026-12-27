@@ -368,6 +368,27 @@ func TestConfiguredChangePublishesEvenWhenCoreMembersAreUnchanged(t *testing.T) 
 	}
 }
 
+func TestCoreGroupsNotifyEvenWhenNoDelayChanged(t *testing.T) {
+	f, client := fixtureCoreFeed(t, topicGroups)
+	groups := []serviceapi.Group{{Tag: "Proxy", Items: []serviceapi.GroupItem{{Tag: "direct", Type: "direct"}}}}
+	for range 2 {
+		f.consume(coreEvent{generation: f.generation, groups: &groups})
+		f.flushGroups()
+		select {
+		case event := <-client.messages:
+			if event.name != "groups" {
+				t.Fatalf("收到意外事件 %s", event.name)
+			}
+		default:
+			t.Fatal("空延迟的核心更新被去重")
+		}
+	}
+	f.refresh(topicGroups)
+	if len(client.messages) != 0 {
+		t.Fatal("普通刷新重复发布了相同快照")
+	}
+}
+
 func TestCoreGroupsFixedWindowPublishesLatestWithoutRPC(t *testing.T) {
 	for _, topics := range []int{topicStatus, topicGroups, topicStatus | topicGroups} {
 		t.Run(fmt.Sprint(topics), func(t *testing.T) {

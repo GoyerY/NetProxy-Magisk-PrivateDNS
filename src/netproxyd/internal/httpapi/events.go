@@ -266,6 +266,10 @@ func (h *eventHub) validEvent(event eventMessage) bool {
 }
 
 func (h *eventHub) emitAt(topic int, name string, response contract.Result, epoch uint64) {
+	h.publishAt(topic, name, response, epoch, false)
+}
+
+func (h *eventHub) publishAt(topic int, name string, response contract.Result, epoch uint64, notify bool) {
 	content, err := json.Marshal(response, json.Deterministic(true))
 	if err != nil || len(content) > 4<<20 {
 		content, _ = json.Marshal(contract.Result{Schema: 1, Code: "api.event_too_large", Message: "事件过大，请通过列表接口读取"})
@@ -287,7 +291,7 @@ func (h *eventHub) emitAt(topic int, name string, response contract.Result, epoc
 		if client.exclude == name || client.topics&topic == 0 {
 			continue
 		}
-		if unchanged && client.seen[name] {
+		if unchanged && client.seen[name] && !notify {
 			continue
 		}
 		select {

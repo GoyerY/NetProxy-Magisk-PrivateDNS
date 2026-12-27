@@ -3,12 +3,25 @@ package serviceapi
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/config"
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
 const TailscaleTag = "netproxy-tailscale"
+
+// 官方登录与控制服务使用不同域名，自建服务只接受已就绪配置中的同源登录链接。
+func validTailscaleLoginURL(control, link string) bool {
+	if config.OfficialTailscaleControl(control) {
+		control = "https://login.tailscale.com"
+	}
+	u, err := url.Parse(link)
+	return err == nil && config.ValidTailscaleControlURL(control) && u.Scheme == "https" &&
+		u.User == nil && strings.EqualFold("https://"+strings.TrimSuffix(u.Host, ":443"), strings.TrimSuffix(control, ":443")) &&
+		strings.HasPrefix(u.Path, "/") && !strings.Contains(link, `\`)
+}
 
 type TailscaleDevice struct {
 	Name   string   `json:"name"`
@@ -47,7 +60,7 @@ func (c *Client) Tailscale(ctx context.Context) (TailscaleStatus, error) {
 				case 2:
 					status.State = v
 				case 4:
-					if strings.HasPrefix(v, "https://login.tailscale.com/") {
+					if validTailscaleLoginURL(c.tailscaleControl, v) {
 						status.AuthURL = v
 					}
 				case 5:

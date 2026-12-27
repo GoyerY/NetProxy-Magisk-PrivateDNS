@@ -78,7 +78,7 @@ fun SingBoxNodeEditScreen(
     val echConfigListLabel = stringResource(Res.string.ech_config_list)
     val echDnsServerNameLabel = stringResource(Res.string.ech_dns_server_name)
 
-    val editor: NodeEditViewModel = nodeEditViewModel(key = "node-edit/$nodeRef")
+    val editor = nodeEditViewModel(key = "node-edit/$nodeRef") { NodeEditViewModel() }
     val nodeDraft by editor.draft.collectAsStateWithLifecycle()
     val draft = nodeDraft?.fields ?: NodeEditFields()
 

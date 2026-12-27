@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fanjv.netproxy.core.ui.component.BackIconButton
 import com.fanjv.netproxy.core.ui.component.BlurredBar
+import com.fanjv.netproxy.core.ui.component.AppDialog
+import com.fanjv.netproxy.core.ui.component.AppDialogButton
+import com.fanjv.netproxy.core.ui.component.LocalHostAvailability
 import com.fanjv.netproxy.core.ui.component.LocalManagerWindow
 import com.fanjv.netproxy.core.ui.component.ManagerWindow
 import com.fanjv.netproxy.core.ui.component.rememberBlurBackdrop
@@ -164,6 +168,8 @@ private fun AboutContent(
     scrollProgress: () -> Float,
 ) {
     val wide = LocalManagerWindow.current != ManagerWindow.Compact
+    val core = LocalHostAvailability.current?.core
+    var showCore by remember(core) { mutableStateOf(false) }
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
     val appIcon = aboutArtwork()
@@ -317,6 +323,13 @@ private fun AboutContent(
                                 Color.Transparent,
                             ),
                         ) {
+                            if (core != null) {
+                                ArrowPreference(
+                                    title = stringResource(Res.string.about_core),
+                                    summary = "sing-box ${core.version}",
+                                    onClick = { showCore = true },
+                                )
+                            }
                             state.links.forEach { link ->
                                 ArrowPreference(
                                     title = link.label,
@@ -334,6 +347,26 @@ private fun AboutContent(
                     }
                 }
             }
+        }
+    }
+    if (core != null) {
+        AppDialog(
+            show = showCore,
+            title = "sing-box",
+            summary = "${core.version} · ${core.arch}",
+            onDismissRequest = { showCore = false },
+        ) {
+            if (core.tags.isNotEmpty()) {
+                Text(stringResource(Res.string.about_core_tags), fontSize = 14.sp, color = colorScheme.onSurfaceVariantSummary)
+                Spacer(Modifier.height(6.dp))
+                SelectionContainer { Text(core.tags.joinToString(", "), fontSize = 14.sp) }
+                Spacer(Modifier.height(16.dp))
+            }
+            AppDialogButton(
+                text = stringResource(Res.string.common_confirm),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { showCore = false },
+            )
         }
     }
 }

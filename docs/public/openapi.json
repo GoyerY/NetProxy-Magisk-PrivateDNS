@@ -133,6 +133,7 @@
                     "instance_id": "example",
                     "pid": 1234,
                     "platform": "android",
+                    "core": { "version": "1.15.0-beta.6-reF1nd", "arch": "arm64", "tags": ["with_quic", "with_utls", "with_ebpf"] },
                     "capabilities": { "inbound_backends": ["ebpf", "tun"], "app_proxy": true, "process_proxy": false, "network_matching": true, "auto_start": true, "tun_auto_redirect": true },
                     "memory": {
                       "heap_alloc_bytes": 0,
@@ -897,11 +898,12 @@
           "策略组"
         ],
         "operationId": "measureDelay",
-        "summary": "请求测速；已接受不代表返回了新的延迟",
+        "summary": "发起策略组测速",
+        "description": "先订阅 groups 事件，用最新快照更新延迟。请求受理不表示测速完成，事件不包含任务标识。",
         "parameters": [],
         "responses": {
           "202": {
-            "description": "请求测速；已接受不代表返回了新的延迟",
+            "description": "核心已受理，返回请求目标，不包含测速结果。",
             "content": {
               "application/json": {
                 "schema": {
@@ -925,9 +927,9 @@
                   "schema": 1,
                   "ok": true,
                   "code": "policy.delay_requested",
-                  "message": "请求测速；已接受不代表返回了新的延迟",
+                  "message": "核心已接受策略组测速请求",
                   "data": {
-                    "core_started_at_millis": 0,
+                    "core_started_at_millis": 1790000000000,
                     "group_tag": "Proxy"
                   }
                 }
@@ -942,7 +944,7 @@
             "application/json": {
               "schema": { "$ref": "#/components/schemas/PolicyTarget" },
               "example": {
-                "core_started_at_millis": 0,
+                "core_started_at_millis": 1790000000000,
                 "group_tag": "Proxy"
               }
             }
@@ -2978,7 +2980,7 @@
         "summary": "使用浏览器或认证密钥登录 Tailscale",
         "parameters": [],
         "requestBody": {
-          "description": "留空或发送空对象以获取浏览器登录链接。提供认证密钥会重载服务，仅适用于尚未登录的受管端点。",
+          "description": "留空或发送空对象以获取浏览器登录链接。提供认证密钥会重载服务，仅适用于尚未登录的受管端点。自建服务器的密钥登录还需传入端点的 control_url。",
           "content": {
             "application/json": {
               "schema": {
@@ -2988,10 +2990,18 @@
                   "auth_key": {
                     "type": "string",
                     "writeOnly": true,
-                    "pattern": "^tskey-auth-\\S+$",
+                    "pattern": "^\\S+$",
                     "maxLength": 4096
+                  },
+                  "control_url": {
+                    "type": "string",
+                    "pattern": "^https://[^/?#@\\s]+$",
+                    "description": "与受管端点完全一致的 HTTPS 来源，用于确认密钥接收方。官方服务省略。"
                   }
-                }
+                },
+                "if": { "required": ["control_url"] },
+                "then": { "required": ["auth_key"] },
+                "else": { "properties": { "auth_key": { "pattern": "^tskey-auth-\\S+$" } } }
               },
               "example": {}
             }
@@ -4045,7 +4055,8 @@
         "properties": {
           "core_started_at_millis": {
             "type": "integer",
-            "description": "核心实例 Unix 毫秒；0 表示未确认或停服"
+            "minimum": 1,
+            "description": "当前运行核心实例的启动时间（Unix 毫秒）"
           },
           "group_tag": { "type": "string" }
         },
@@ -4337,7 +4348,8 @@
           },
           "auth_url": {
             "type": "string",
-            "pattern": "^https://login\\.tailscale\\.com/"
+            "pattern": "^https://[^/?#@\\s]+/",
+            "description": "官方登录域名或当前自建控制服务器的同源登录链接，不应记录或缓存。"
           },
           "key_auth": {
             "type": "boolean",
@@ -4400,6 +4412,16 @@
           "instance_id": { "type": "string" },
           "pid": { "type": "integer" },
           "platform": { "type": "string" },
+          "core": {
+            "type": "object",
+            "description": "当前宿主所安装的 sing-box 构建信息。无法读取时省略。",
+            "required": ["version", "arch", "tags"],
+            "properties": {
+              "version": { "type": "string" },
+              "arch": { "type": "string", "description": "内核目标架构，如 arm64、amd64。" },
+              "tags": { "type": "array", "items": { "type": "string" } }
+            }
+          },
           "interfaces": { "type": "array", "items": { "type": "string" }, "description": "Android 宿主入站过滤可选的网络接口名称；不可用时省略。" },
           "device_ipv4": {
             "type": "string",

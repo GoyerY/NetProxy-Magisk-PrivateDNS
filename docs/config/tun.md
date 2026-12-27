@@ -4,13 +4,15 @@
 
 ## 默认参数
 
-- **Android**：接口 `netproxy`，开启 `auto_redirect`，`include_interface` 默认只有 `lo`，`strict_route` 由内核决定。
+- **Android**：接口 `netproxy`，`include_interface` 默认只有 `lo`，`strict_route` 由内核决定。
 - **Windows**：接口 `NetProxy`，开启 `strict_route`，不支持 `auto_redirect`。
-- **Linux**：接口 `netproxy`，同时开启 `strict_route` 和 `auto_redirect`。
+- **Linux**：接口 `netproxy`，开启 `strict_route`。
 
 三端默认地址为 `172.19.0.1/30`，`dns_mode` 为 `hijack`。默认只接管 IPv4。增加 IPv6 地址前先确认系统和上游支持；移除地址不等于关闭系统 IPv6。
 
-Android 和 Linux 可以在入站设置关闭自动重定向，改为只依靠路由接管。绑定接口的应用、共享网络的行为可能随之改变。Windows 和 Linux 可编辑的字段以后台返回的 `capabilities.tun_fields` 为准。
+Android 和 Linux 默认仅通过自动路由接管流量，**自动重定向**（`auto_redirect`）默认关闭。可在 **设置 → 入站设置 → TUN 入站** 中手动开启。启用后，配置防火墙规则可能增加启动耗时，也可能改变绑定接口的应用和共享网络的接管行为。覆盖升级保留原设置。
+
+Windows 和 Linux 可编辑的字段以后台返回的 `capabilities.tun_fields` 为准。
 
 ## 常用范围
 

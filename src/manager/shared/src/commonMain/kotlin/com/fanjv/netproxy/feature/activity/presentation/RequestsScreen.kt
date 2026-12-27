@@ -69,8 +69,8 @@ internal fun RequestsScreen(model: RequestsViewModel, back: () -> Unit) {
                 onClick = { confirm = true }),
         ))), stringResource(Res.string.more_options)) { menu ->
             SettingsList(stringResource(Res.string.activity_requests), back, snackbar, actions = menu, listState = listState,
-                verticalArrangement = if (rows.isEmpty()) CenterListNotice else Arrangement.spacedBy(8.dp)) {
-                item("search") { RequestSearch(query, rows.isEmpty()) { query = it } }
+                tabs = { RequestSearch(query) { query = it } },
+                verticalArrangement = if (rows.isEmpty()) Arrangement.Center else Arrangement.spacedBy(8.dp)) {
                 if (rows.isEmpty()) item("empty") {
                     ActivityNotice(when {
                         result == null -> null
@@ -99,10 +99,10 @@ internal fun RequestsScreen(model: RequestsViewModel, back: () -> Unit) {
 }
 
 @Composable
-private fun RequestSearch(query: String, empty: Boolean, onChange: (String) -> Unit) {
+private fun RequestSearch(query: String, onChange: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     SearchBar(
-        modifier = Modifier.padding(top = 6.dp, bottom = if (empty) pageListBottomGap else 4.dp),
+        modifier = Modifier.padding(horizontal = 12.dp).padding(top = 6.dp, bottom = 12.dp),
         insideMargin = DpSize.Zero,
         inputField = {
             InputField(

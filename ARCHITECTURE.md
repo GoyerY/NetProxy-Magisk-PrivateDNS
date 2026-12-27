@@ -45,7 +45,7 @@ Android action.sh → bin/netproxyd → 启动宿主及核心，或仅切换核�
 | 可重建缓存 | `Home/cache/android-icons/` | Android 应用图标，不随升级复制 |
 | 私有工作区 | `Home/tmp/` | 校验、诊断及安装使用各自随机名称，任务结束立即清理，不随升级复制 |
 | 服务状态 | `/dev/netproxy/service.json` | 本次启动周期的状态快照；缺失时按 stopped 处理 |
-| 实时核心状态 | Service API / Clash API | 连接、流量、测速和实际选择 |
+| 实时核心状态 | Service API | 连接、流量、测速和实际选择 |
 
 Android 不建立另一份节点数据库，也不直接修改这些文件。核心状态由 Go 对接 sing-box API。
 
@@ -116,7 +116,7 @@ data/catalog/
 ## 选择状态
 
 - 策略组定义只存放在 sing-box 原生 `config.json`；实际选择由核心与原生缓存持有。
-- 原生 `/policy-groups` 接口以核心为运行态事实源，写入须校验快照的核心实例标识。选择只调用一次核心写入并回读，不保存到 `netproxy.json`，也不在结果未知时重试；测速响应只确认请求已被接受。停止态配置默认值不能当作运行时选中。非实时快照须明确返回 `can_select_offline=true` 才开放停服选择，写入时在锁内再次核对。
+- 原生 `/policy-groups` 接口以核心为运行态事实源，写入须校验快照的核心实例标识。选择只调用一次核心写入并回读，不保存到 `netproxy.json`，也不在结果未知时重试。停止态配置默认值不能当作运行时选中。非实时快照须明确返回 `can_select_offline=true` 才开放停服选择，写入时在锁内再次核对。
 - 默认 Proxy 无代理节点时使用 block，不能静默直连。自动测速组仅由原生配置定义。
 - Selector 的停服显示和选择使用主配置 `default`；离线选择只清理目标组冲突的 sing-box 缓存项。运行时选择经核心实例回读确认后，原子更新目标组 `default`，不重载。API 显式用实例标识 `0` 表达停服意图，不将失败的运行时操作当作离线写入。Provider 仍存在时，订阅可移除已消失的默认成员，不改写用户配置；显式成员和 Provider 删除保护继续有效。
 
@@ -170,7 +170,7 @@ stopped -> preparing -> starting -> ready -> stopping -> stopped
 
 eBPF 与 TUN 只负责透明代理入站。停止服务由 sing-box 关闭并清理当前入站的程序、Map、TC 挂载或 TUN 与路由规则；PID 消失不代表接管资源必然清理。切换不新增 switching 状态，也不创建第二个核心或 Worker。
 
-节点测速不要求正式服务处于 `ready`。服务停止时，Native 只允许启动不含透明代理入站、eBPF/TUN 和 Clash API 的短生命周期 sing-box 会话，使用目标 Provider 快照与随机 loopback Service API 完成测速；会话不得修改正式服务状态、选择状态或 Worker，结束和取消时必须清理进程与临时文件。
+手动测速仅在 `ready` 时通过 Service API `URLTest` 发起一次，核对核心实例后返回 202。自动和手动测速共用 `SubscribeGroups` 快照，不等待整组完成。
 
 - `service status` 的 `configured_backend` 是入站持久选择字符串；`active_backend` 仅在 ready、实际 PID 与启动记录匹配、API 毫秒级启动身份一致时非空，否则必须为 null。不从当前模板猜测旧核心后端，也不增加后端 PID/锁/状态文件。
 - 启动只校验当前原生分区；保存分区校验该分区，完整保存校验两套格式，整份 JSON 损坏必须失败。未选分区变化不 reload，停止时保存不启动核心或 Worker。切换后端先停旧实例再启动新实例；强杀或清理未确认时中止并保留 journal，必须设备重启后再恢复，不增加兜底清理。
@@ -193,7 +193,7 @@ app 关闭时保留原生 UID 筛选；开启时合并去重同向 UID/range，�
 ### eBPF 与 TUN
 
 - eBPF 数据路径由 `ebpf.local.enabled` 与 `ebpf.shared.enabled` 独立启用，选择 eBPF 时至少开启一条；本机 `data_plane` 只允许 `socket_assign/cgroup`，共享网络只允许 `socket_assign/packet_rewrite`。模块两路径缺省均显式投影为 `socket_assign`，不依赖核心的不同默认值；`cgroup` 和 `packet_rewrite` 为手动兼容选择，不接受旧 `tc` 别名或静默回退。禁用路径可保存全部偏好，但运行时只输出 `enabled: false`；`shared.allow_default_upstream_interface` 默认关闭，仅按用户配置允许同一上游接口接管。
-- 受管 TUN 固定 `auto_route=true` 与 `auto_redirect=true`，地址必须有效；不额外固定 MTU、stack、strict_route、marks 或 NFQUEUE 默认值。端口 bypass 使用主配置 route 的原生 pre-match 规则，不伪装成 TUN 字段或自动注入第四个 runtime。
+- 受管 TUN 固定 `auto_route=true`，地址必须有效。Android 和 Linux 的 `auto_redirect` 默认关闭，可手动开启；Windows 不支持该字段。不额外固定 MTU、stack、strict_route、marks 或 NFQUEUE 默认值。端口 bypass 使用主配置 route 的原生 pre-match 规则，不伪装成 TUN 字段或自动注入第四个 runtime。
 
 eBPF 本机与热点下游接管分别由 `local.enabled`、`shared.enabled` 控制。模板的两条路径都选 `socket_assign`；本机启用并使用 `respect_policy` DNS，共享路径关闭并保存 `hijack` DNS 与 `wlan2` 接口偏好。启用共享网络时必须配置至少一个下游接口。
 
@@ -268,7 +268,7 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 - 公开接口以 [OpenAPI 3.1](docs/public/openapi.json) 为准。JSON 响应固定返回 `schema=1`、`ok`、`code`、`message`、`data`，二进制下载和 SSE 独立编码。配置保存校验 revision。客户端断线不取消已接受写入；服务关闭停止准入，并等待有界事务收尾。上传与下载仅使用服务端私有临时文件或内容接口，不接受设备路径。SSE 只在有订阅者时共享核心流，先发完整快照；旧核心启动身份的帧必须丢弃，慢客户端不得无限缓存。
 - HTTP 的 `HEAD` 不进入领域函数或 SSE。节点添加、编辑与导入直接传内容，复用领域事务，不落临时输入文件。SSE 文件事件按相关主题合并刷新，溢出必须重新校准快照；监听失效必须断开，不能保持连接却静默漏报。
 - HTTP 请求体统一上限 4 MiB，超限返回 `api.body_too_large` 与 413；API 监听失败或意外退出按 1–30 秒退避恢复，不需要重启核心。
-- 事件流的服务状态缓存每次发送仍核对当前文件身份与修改时间，不能只信内存 epoch；核心流按启动身份隔离。groups 更新在固定 40ms 窗口合并，实际模式消费原生 SubscribeClashMode，不能从节点分组猜测或遗漏模式变化。
+- 事件流的服务状态缓存每次发送仍核对当前文件身份与修改时间，不能只信内存 epoch；核心流按启动身份隔离。groups 更新在固定 40ms 窗口合并，保留内核主动推送的同值通知，实际模式消费原生 SubscribeClashMode，不能从节点分组猜测或遗漏模式变化。
 - `traffic_statistics` 默认开启，仅由宿主配置决定，事务提交后在锁内同步到统计服务，不重载核心。请求与流量统计共用一条原生 `SubscribeConnections`。有连接订阅者或已开启记录时才建立，核对 PID、启动时间与状态文件；后端独立于界面生命周期。初始存量只作基线，按增量和关闭帧补差，按分钟批量写入。清空统计保留活动连接基线。连接明细仅显式订阅时发送，不能作为遥测或日志字段。
 - 仪表盘内网 IPv4 统一读取 Go 在 `GET /api/v1/info` 返回的 `device_ipv4`。优先显示宿主默认网络接口的单播 IPv4，不要求属于私网地址段；其他接口仅回退到私网或链路本地地址。客户端不枚举网卡或根据连接地址推断。
 - 核心内存百分比由 Go 按 sing-box 已用内存与设备总内存计算，设备总内存只读取一次。服务状态与实时流量快照均只对外提供百分比，缺少采样时返回 null。
@@ -278,13 +278,13 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 
 ### 核心接口
 
-- Service API 与 Clash API 的监听地址和密钥分别由 `config/singbox/config.json` 的 `services` 与 `experimental.clash_api` 定义。守护进程从运行配置解析 Service API，重载时仅在确认新核心身份后切换端点。
+- Service API 与 Clash API 的监听地址和密钥分别由 `config/singbox/config.json` 的 `services` 与 `experimental.clash_api` 定义。守护进程仅从运行配置解析本机 Service API，重载时仅在确认新核心身份后切换端点。
 
 当前控制入口是稳定产品契约：
 
 | 接口 | 本机客户端地址 | 用途 |
 |---|---|---|
-| Service API | `127.0.0.1:9091` | 核心状态、流量、节点组、选择和测速 |
+| Service API | `127.0.0.1:9091` | 核心状态、流量、节点组、选择、测速和延迟快照 |
 | Clash API | `127.0.0.1:9092` | 第三方 Clash 客户端 |
 
 静态配置默认只监听 `127.0.0.1`，本机客户端统一通过 loopback 访问；配置文件使用固定密钥 `singbox`。需要 LAN 控制时必须显式修改监听范围并同步评估鉴权和网络安全影响，不能只改一端。
@@ -324,7 +324,7 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 - Miuix Nav 是页面导航状态唯一所有者。主分页动画必须从真实当前页开始，禁止通过临时目标页制造过渡。
 - 两端由 `NetProxyApp` 注册统一路由，`ManagerHomePager` 和 `ManagerWindowLayout` 按窗口宽度呈现底栏或侧栏；主题偏好不改变其结构或布局形态。
 - 模块 HTTP 可连接性与凭据有效性由应用入口统一检查；未确认可用时不启动模块页面读取，仅保留仪表盘与设置导航。动态分页按目的地身份恢复，不沿用旧页码。受限页面保留标题和返回键，读取失败与真实空内容必须区分，并在 Scaffold 实际内容区居中展示；权限变化不得取消已开始的写事务或丢弃编辑草稿。
-- 管理器使用共享 Compose 资源自动匹配中文、英语、俄语和巴西葡萄牙语，英文是默认资源；界面文案放入字符串资源，不自行保存或强制覆盖系统语言。补全与校验逻辑不得依据翻译后的文本判断类型或错误分类。
+- 管理器使用共享 Compose 资源自动匹配中文、英语、俄语和葡萄牙语（巴西、葡萄牙），英文是默认资源；界面文案放入字符串资源，不自行保存或强制覆盖系统语言。补全与校验逻辑不得依据翻译后的文本判断类型或错误分类。
 
 ### 草稿与保存
 
@@ -333,6 +333,7 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 ### 路由与 DNS
 
 - Tailscale 仅在主配置中成套管理端点、DNS 和 `preferred_by` 规则，不接管用户自定义端点。登录状态保存在 `data/singbox/tailscale`，会话和设备信息来自内核 Service API。认证密钥仅在重载事务中临时写入运行配置，不写入主配置或快照，不通过管理接口回读。eBPF 仅在运行时为本机组网目标补充绕过例外，不写回入站配置或更改共享网络策略。
+- 受管端点的 `control_url` 决定控制服务器，官方服务省略该字段。关闭组网前在 `netproxy/last_tailscale_control_url` 保留上次选择，只在重新开启时读取恢复。登录链接按已就绪核心的控制服务器校验来源，密钥提交必须与重载候选端点的地址一致。
 - 路由表单只读写 singbox/config.json：单条件规则写入 route.rules，可选同步纯域名条件到 dns.rules。两个数组共享一次 revision 检查和配置事务。列表分组不改变执行顺序，打开编辑弹窗时核对 revision；冲突后不复用旧位置或自动重试。
 - 默认插入位置在全局模式和 DNS 接管之后、内置站点分流之前。无法推断时由用户选择路由插入位置。保留多条件、logical、invert 和其他原生字段，不维护规则数据库。
 - 默认 DNS 在查询前按域名选服务器，不做响应预查询。与 Route 共享域名优先级；IP、应用、端口和含 IP 的混合规则集只进入 Route，不能用 ENABLE_DEPRECATED_* 绕过核心检查。
@@ -345,9 +346,9 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 
 ## Linux 宿主
 
-- 桌面入口与 Windows 共用。systemd 以独立账户运行宿主，使用 CAP_NET_ADMIN、CAP_NET_RAW 和 CAP_BPF。宿主响应 SIGTERM 时等待请求退出并停止内核；保留 systemd cgroup 归属，不执行 Android 启动或厂商网络逻辑。
+- 桌面入口与 Windows 共用。systemd 以独立账户运行宿主，使用 CAP_NET_ADMIN、CAP_NET_RAW、CAP_BPF 和 CAP_SYS_ADMIN。TUN 与 eBPF 共用这组权限，其中 CAP_SYS_ADMIN 用于 `socket_assign` 创建和进入网络命名空间。宿主响应 SIGTERM 时等待请求退出并停止内核；保留 systemd cgroup 归属，不执行 Android 启动或厂商网络逻辑。
 - 持久目录和运行目录均为 0700，仅供服务使用。普通用户直接通过管理 API 连接，无需加入服务组。
-- `platform.OS` 明确入站校验、管理接口与能力声明。Linux 默认 TUN 并强制 auto_redirect，可切换 eBPF。桌面端复用 Wi-Fi 策略，分应用路由使用原生 process_name 与 process_path，Android 仍使用包名和 UID。
+- `platform.OS` 明确入站校验、管理接口与能力声明。Linux 默认 TUN，可切换 eBPF。桌面端复用 Wi-Fi 策略，分应用路由使用原生 process_name 与 process_path，Android 仍使用包名和 UID。
 
 ## 构建与发布
 

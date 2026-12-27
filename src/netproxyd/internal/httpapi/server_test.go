@@ -626,6 +626,20 @@ func TestHTTPStatusIsExplicitAndDoesNotChangeCLIExitStatus(t *testing.T) {
 	}
 }
 
+func TestParseCoreInfo(t *testing.T) {
+	const version = "sing-box version 1.15.0-beta.6-reF1nd\r\n\r\nEnvironment: go1.27.5 android/arm64\r\n"
+	info := parseCoreInfo(version + "Tags: with_quic,with_ebpf\r\nCGO: enabled\r\n")
+	if info == nil || info.Version != "1.15.0-beta.6-reF1nd" || info.Arch != "arm64" || strings.Join(info.Tags, ",") != "with_quic,with_ebpf" {
+		t.Fatal(info)
+	}
+	if core := parseCoreInfo(version); core == nil || len(core.Tags) != 0 {
+		t.Fatal(core)
+	}
+	if parseCoreInfo("sing-box version incomplete") != nil {
+		t.Fatal("不应上报不完整的内核信息")
+	}
+}
+
 func TestInfoCachesVersionAndPreservesMemoryFields(t *testing.T) {
 	fixture := resourceFixture(t)
 	fixture.options.Version, fixture.options.Build = "v8.5.3", "1084"
