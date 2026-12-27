@@ -160,7 +160,7 @@ func TestAppUpdateRecoversInboundBeforeReadingLatestPolicy(t *testing.T) {
 	if err := os.WriteFile(options.InboundConfig, []byte("interrupted"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := UpdateApp(t.Context(), options, "add", "0:com.example.app"); err != nil {
+	if err := appendTestApp(t.Context(), options, "0:com.example.app"); err != nil {
 		t.Fatal("恢复完成后名单仍不可写", err)
 	}
 	config, err := inbound.Load(options.InboundConfig)
@@ -865,7 +865,7 @@ func TestInboundConcurrentAppsPreserveBothNativeTemplates(t *testing.T) {
 			for index := range count {
 				go func() {
 					<-start
-					_, err := UpdateApp(ctx, options, "add", fmt.Sprintf("%d:com.example.app%d", index%2*10, index))
+					err := appendTestApp(ctx, options, fmt.Sprintf("%d:com.example.app%d", index%2*10, index))
 					results <- err
 				}()
 			}
@@ -913,7 +913,7 @@ func TestInboundAppWaitsForPartitionWriterAndKeepsLatestBackend(t *testing.T) {
 			attempted := make(chan struct{})
 			go func() {
 				close(attempted)
-				_, err := UpdateApp(ctx, options, "add", "10:com.example.concurrent")
+				err := appendTestApp(ctx, options, "10:com.example.concurrent")
 				result <- err
 			}()
 			<-attempted

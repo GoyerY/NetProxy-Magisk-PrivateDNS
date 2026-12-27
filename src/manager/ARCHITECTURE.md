@@ -33,13 +33,15 @@ Go Worker HTTP API
 
 仪表盘、代理、资源、设置及其子页位于 `shared/src/commonMain`，各平台共用页面、ViewModel、API 客户端及 SSE 快照。JSON 编辑器也在共享层，包括画布、高亮、查找、补全、内置 Schema 加载、校验及配置保存。`jvmCommonMain` 复用 Android 与桌面端的 OkHttp、响应解码、节点文件读取与十进制校验。`skikoMain` 复用浏览器与桌面端的着色器、图标、组合输入、诊断下载及会话生命周期。Android 保留原生输入连接、文件导入和凭据存储；Web 使用 ComposeViewport、浏览器输入会话、文件选择和 Fetch。管理器通过 API 读取宿主的应用、图标和网卡候选，不枚举客户端网卡。受管 TUN 的表单、JSON 补全与校验共同使用宿主声明的 `tun_fields`。外观偏好共用 JSON 格式，存储介质按平台选择，诊断包通过同一脱敏 API 生成，下载及系统分享由平台处理。
 
+应用图标原图位于 `shared/artwork`，由 Android 资源集、桌面打包与 Skiko 资源任务共用。
+
 主导航的目的地、Pager 行为、图标和页面由各平台共享，代理页面布局偏好分别持久化在 Android 应用存储、桌面用户偏好和浏览器本地存储。关于页共用着色器源码、颜色、动画、滚动淡出与链接文案；Android 用 RuntimeShader、Web 用 Skiko 绘制同一效果。
 
 窗口适配基于界面缩放前的实际 dp：宽度至少 840 dp，或宽度至少 600 dp 且高宽比小于 1.2 时使用宽屏导航；达到 1200 dp 默认展开侧栏。宽屏主页面使用 MIUIX GlassNavigationRail，共用 760 dp 内容宽度上限；顶部胶囊与应用栏共用一行，展开侧栏后恢复页标题。宽屏玻璃侧栏浮在全窗口路由上方，只有各页的前景内容避让侧栏，背景和过渡贯穿窗口。普通子页打开时侧栏仍可用，但不高亮主页面。策略组、订阅、节点和 JSON 编辑器也复用这个布局。保存期间阻止侧栏切页；JSON 编辑器使用导航旁的全部工作宽度，通过侧栏离开时仍检查未保存改动。缩放窗口不重建 NavDisplay 返回栈。
 
 `core` 只放跨功能域基础设施：
 
-- `api`：连接配置、HTTP JSON、诊断包下载与共享 SSE。
+- `api`：连接配置、统一的请求地址与响应解码、诊断包下载与共享 SSE。
 - `config`：通过 NetProxyApiClient 读取、校验和保存带 revision 的配置，负责在途写入的应用级收尾。具体分区的模型与编解码留在功能域。
 - `editor`：内置 JSON 编辑器的文本、选区、查找、语法高亮与编辑交互。
 - `di`：应用组合根与 ViewModel 构造注入。
@@ -63,6 +65,7 @@ feature/<name>/
 
 ## 状态所有权
 
+- 仪表盘、代理和资源列表首次加载优先使用 SSE 快照，200 ms 内没有可用首帧则启动 REST 兜底。手动刷新不等待；代理页恢复时仍重新确认运行状态，不能单靠重放帧。
 - 代理页通过 `/policy-groups?source=config` 读取持久成员，通过运行态快照与 `groups` 事件确认当前核心信息。运行帧只提供状态，`config_revision` 变化时重读配置；停服帧已含对应修订的持久成员，可以直接复用。页面恢复、写入后和运行转停服时主动核对状态。仅在非实时快照明确返回 `can_select_offline=true` 时，允许查看和修改 Selector 默认选择；过渡态、校准中及缺少该字段时只读。手动测速仅对实时核心开放，`/policy-groups/delay` 只确认受理。延迟取自内核快照，按原生标签跨组共享，不另存缓存或推算完成时间。策略组编辑使用同一份原生 `config.json`。
 - 资源页管理本地节点、文件导入和 URL 订阅，不保存代理选择。仪表盘只提供代理页入口，不再推断单一活动节点。
 
@@ -107,7 +110,7 @@ feature/<name>/
 - `schema` 不匹配时拒绝解析，避免静默误读新旧接口。
 - 命令失败统一转换为 `ModuleApiException`，保留稳定错误码。
 - 文件导入与配置保存直接提交内容。JVM 诊断下载先写同目录临时文件，流式校验 64 MiB 上限和长度后再原子替换目标，失败或取消保留原文件。
-- 读取、图标查询与下载只取消对应的 OkHttp Call；普通 GET 在响应前的通信故障最多恢复一次，沿用原 Call 总时限，正文、取消、超时与 协议失败不重试。已接受写入使用有界独立收尾，不因页面离开取消，也不自动重发。一个共享 SSE 使用独立调度器，不占普通请求配额；前台会话只增加主题，消费者切页保留 2 秒宽限，真正停止后清空会话，重连等待完整快照。类型化响应直接解码 Envelope，事件帧缓存自身结果，以引用去重，不深比较 JSON 树。
+- 读取、图标查询与下载只取消对应的 OkHttp Call；普通 GET 在响应前的通信故障最多恢复一次，沿用原 Call 总时限，正文、取消、超时与协议失败不重试。已接受写入使用有界独立收尾，不因页面离开取消，也不自动重发。一个共享 SSE 使用独立调度器，不占普通请求配额；前台会话只增加主题，消费者切页保留 2 秒宽限，真正停止后清空会话，重连等待完整快照。类型化响应直接解码 Envelope，事件帧缓存自身结果，以引用去重，不深比较 JSON 树。
 - 诊断包保存后删除临时副本；分享副本保留一天，在下次导出时清理过期文件，避免外部应用读取前被删除。
 - UI 不直接解析 `config/netproxy.json`、Catalog 文件、日志文本或进程列表来推断业务结果。
 
@@ -129,19 +132,19 @@ feature/<name>/
 ## 测试策略
 
 - `NetProxyApiClientTest` 固定 HTTP JSON 与错误语义。
-- reducer、解析器、配置转换和 schema 补全使用 JVM 单元测试。
+- 纯逻辑测试放在 `shared/src/commonTest`，由 Android 宿主与桌面 JVM 执行，并检查 Wasm 编译。依赖文件、MockWebServer 或平台 API 的测试保留在对应源集。
 - 模块 API 连接、文件分享、快捷设置磁贴和多用户应用枚举使用真机验证。
 - 每次提交至少运行：
 
 ```bash
-./gradlew :android:testDebugUnitTest :shared:testAndroidHostTest :web:compileKotlinWasmJs :shared:desktopTest :desktop:compileKotlinDesktop :android:lintDebug :android:assembleDebug
+./gradlew :android:testDebugUnitTest :shared:testAndroidHostTest :web:compileKotlinWasmJs :shared:compileTestKotlinWasmJs :shared:desktopTest :desktop:compileKotlinDesktop :android:lintDebug :android:assembleDebug
 ```
 
 发布前额外运行 `:android:assembleRelease :android-platform:assembleDex :web:wasmJsBrowserDistribution`。
 
 ## 扩展原则
 
-1. 新命令先在模块定义稳定 JSON 契约，再增加 Android Repository 方法。
+1. 新接口先在宿主定义 JSON 契约，再增加共享 Repository 方法。
 2. ViewModel 通过构造参数接收依赖，不读取 Application 单例。
 3. 业务判断优先写成纯函数并覆盖测试。
 4. 页面文件按职责拆分，不以行数作为唯一标准。

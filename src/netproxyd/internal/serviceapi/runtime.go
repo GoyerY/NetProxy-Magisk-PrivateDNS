@@ -15,12 +15,10 @@ import (
 type Runtime struct {
 	Config string
 	mu     sync.Mutex
-	active *Endpoint
+	active *Client
 }
 
-type Endpoint struct{ address, secret, tailscaleControl string }
-
-func Load(path string) (*Endpoint, error) {
+func Load(path string) (*Client, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -44,7 +42,7 @@ func Load(path string) (*Endpoint, error) {
 	if json.Unmarshal(data, &config) != nil {
 		return nil, errors.New("Service API 配置格式错误，请检查监听地址、端口和密钥")
 	}
-	var endpoint *Endpoint
+	var endpoint *Client
 	for _, s := range config.Services {
 		if s.Type != "api" {
 			continue
@@ -76,7 +74,10 @@ func Load(path string) (*Endpoint, error) {
 		if s.Secret == "" || strings.TrimSpace(s.Secret) != s.Secret || strings.ContainsAny(s.Secret, "\r\n\x00") {
 			return nil, errors.New("Service API 密钥为空或格式无效")
 		}
-		endpoint = &Endpoint{address: net.JoinHostPort(addr.String(), strconv.Itoa(int(s.Port))), secret: s.Secret}
+		endpoint, err = New(net.JoinHostPort(addr.String(), strconv.Itoa(int(s.Port))), s.Secret)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if endpoint == nil {
 		return nil, errors.New("缺少 type 为 api 的 Service API 服务")
@@ -89,12 +90,16 @@ func Load(path string) (*Endpoint, error) {
 	return endpoint, nil
 }
 
-func (r *Runtime) Activate(e *Endpoint) {
+func (r *Runtime) Activate(e *Client) {
 	r.mu.Lock()
+	if r.active != nil && r.active != e {
+		r.active.Close()
+	}
 	r.active = e
 	r.mu.Unlock()
 }
 
+// Client 借用当前实例的连接池，调用方只负责取消自己的请求。
 func (r *Runtime) Client() (*Client, error) {
 	if r == nil {
 		return nil, errors.New("Service API 运行配置不可用")
@@ -108,13 +113,5 @@ func (r *Runtime) Client() (*Client, error) {
 		}
 		r.active = endpoint
 	}
-	return r.active.Client()
-}
-
-func (e *Endpoint) Client() (*Client, error) {
-	client, err := New(e.address, e.secret)
-	if err == nil {
-		client.tailscaleControl = e.tailscaleControl
-	}
-	return client, err
+	return r.active, nil
 }

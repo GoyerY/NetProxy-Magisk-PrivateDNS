@@ -3,6 +3,7 @@ package host
 import (
 	"bytes"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	moduleconfig "github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/config"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/inbound"
 )
 
 const (
@@ -768,6 +770,34 @@ func TestModulePartitionsRejectDeletionAndInvalidValues(t *testing.T) {
 	}
 }
 
+func appendTestApp(ctx context.Context, options Options, name string) error {
+	options, release, err := lockConfigApply(ctx, options, options.InboundConfig, false)
+	if err != nil {
+		return err
+	}
+	defer release()
+	cfg, err := inbound.LoadFor(options.InboundConfig, options.Platform)
+	if err != nil {
+		return err
+	}
+	cfg.App.Enabled = true
+	ref, err := inbound.ParsePackageRef(name)
+	if err != nil {
+		return err
+	}
+	if cfg.App.Mode == "whitelist" {
+		cfg.App.ProxyApps = append(cfg.App.ProxyApps, ref.String())
+	} else {
+		cfg.App.BypassApps = append(cfg.App.BypassApps, ref.String())
+	}
+	content, err := json.Marshal(map[string]inbound.AppPolicy{"app": cfg.App})
+	if err != nil {
+		return err
+	}
+	_, err = applyConfigLocked(ctx, options, "inbound/app", options.InboundConfig, content, false, "")
+	return err
+}
+
 func TestConcurrentAppAddsKeepEveryPackage(t *testing.T) {
 	fakeAndroidPackages(t)
 	options, _, _, _ := configApplyOptions(t)
@@ -779,8 +809,7 @@ func TestConcurrentAppAddsKeepEveryPackage(t *testing.T) {
 	for index := range count {
 		go func() {
 			<-start
-			_, err := UpdateApp(ctx, options, "add", fmt.Sprintf("0:com.example.app%d", index))
-			results <- err
+			results <- appendTestApp(ctx, options, fmt.Sprintf("0:com.example.app%d", index))
 		}()
 	}
 	close(start)

@@ -151,12 +151,9 @@ func readStatus(ctx context.Context, options Options, findProcess func(string, i
 		}
 	}
 
-	if worker, err := readWorkerStatus(ctx, options); err == nil {
-		status.WorkerState = worker.State
-		if worker.State == "running" && worker.PID > 0 {
-			pid := worker.PID
-			status.WorkerPID = &pid
-		}
+	if pid := worker.HostPID(worker.Options{PIDFile: options.WorkerPIDFile}); pid > 0 {
+		status.WorkerState = "running"
+		status.WorkerPID = &pid
 	}
 
 	if status.State == "ready" {
@@ -223,7 +220,6 @@ func SetMode(ctx context.Context, options Options, mode string) error {
 		return err
 	}
 	defer cancel()
-	defer client.Close()
 	if err := client.SetMode(requestContext, mode); err != nil {
 		return err
 	}
@@ -244,7 +240,6 @@ func CloseAllConnections(ctx context.Context, options Options) error {
 		return err
 	}
 	defer cancel()
-	defer client.Close()
 	return client.CloseAllConnections(requestContext)
 }
 
@@ -283,7 +278,6 @@ func readRuntimeMode(ctx context.Context, options Options) (string, error) {
 		return "", err
 	}
 	defer cancel()
-	defer client.Close()
 	mode, err := client.Mode(requestContext)
 	if err != nil {
 		return "", err
@@ -301,7 +295,6 @@ func mergeRuntimeStatus(ctx context.Context, options Options, status *Status, st
 		return
 	}
 	defer cancel()
-	defer client.Close()
 	var (
 		mode        serviceapi.Mode
 		modeErr     error
@@ -342,14 +335,6 @@ func mergeRuntimeStatus(ctx context.Context, options Options, status *Status, st
 	status.UploadTotal = apiStatus.UplinkTotal
 	status.DownloadTotal = apiStatus.DownlinkTotal
 
-}
-
-func readWorkerStatus(ctx context.Context, options Options) (worker.Status, error) {
-	workerOptions := worker.NewOptions(options.CatalogRoot)
-	workerOptions.ProgressDir = options.ProgressDir
-	workerOptions.PIDFile = options.WorkerPIDFile
-	workerOptions.HostConfig = options.HostConfig
-	return worker.ReadStatus(ctx, workerOptions)
 }
 
 // MatchesProcess 只核对指定的非宿主 PID 与可执行文件，不兜底扫描。

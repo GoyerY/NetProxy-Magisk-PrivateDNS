@@ -39,7 +39,6 @@ func (s *Server) tailscale(ctx context.Context, r *http.Request) (contract.Resul
 	if err != nil {
 		return contract.Result{}, unavailable
 	}
-	defer client.Close()
 	if r.Method == http.MethodGet {
 		status, err := client.Tailscale(ctx)
 		if err != nil {

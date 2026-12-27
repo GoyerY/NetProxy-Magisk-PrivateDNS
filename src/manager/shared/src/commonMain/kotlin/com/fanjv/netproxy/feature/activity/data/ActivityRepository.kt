@@ -2,10 +2,7 @@ package com.fanjv.netproxy.feature.activity.data
 
 import com.fanjv.netproxy.core.api.NetProxyApiClient
 import com.fanjv.netproxy.core.api.encodeModulePathSegment
-import com.fanjv.netproxy.core.api.moduleRequestDispatcher
 import com.fanjv.netproxy.core.config.ConfigRepository
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -36,8 +33,11 @@ internal data class Connection(
     // 内核从最终出站开始记录，详情按请求实际经过的顺序展示。
     val routeChain get() = if (chain.size > 1) chain.asReversed().joinToString(" → ") else ""
     fun matches(query: String) = query.isBlank() ||
-        listOf(domain, destination, source, app, network, protocol, inbound, rule, outbound, outboundType).any { it.contains(query, true) } ||
-        chain.any { it.contains(query, true) }
+        domain.contains(query, true) || destination.contains(query, true) || source.contains(query, true) ||
+        app.contains(query, true) || network.contains(query, true) || protocol.contains(query, true) ||
+        inbound.contains(query, true) || rule.contains(query, true) || outbound.contains(query, true) ||
+        outboundType.contains(query, true) ||
+        chain.indices.any { chain[it].contains(query, true) }
 }
 
 @Serializable
@@ -90,9 +90,7 @@ internal data class UsageQuery(
 }
 
 internal class ActivityRepository(private val api: NetProxyApiClient, private val config: ConfigRepository) {
-    val connections = api.observe(setOf("connections")).map { result ->
-        result.mapCatching { it.getValue("connections").decode<Connections>() }
-    }.flowOn(moduleRequestDispatcher)
+    val connections = api.observeTopic<Connections>("connections")
 
     suspend fun disconnect(id: String?) {
         require(id == null || id.isNotBlank())

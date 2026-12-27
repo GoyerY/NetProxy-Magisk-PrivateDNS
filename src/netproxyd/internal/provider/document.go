@@ -352,6 +352,18 @@ func Select(document Document, tag string) (Document, bool) {
 
 func compareSummary(a, b NodeSummary) int { return strings.Compare(a.Tag, b.Tag) }
 
+// Tags 仅收集运行时引用，不生成展示字段或排序。
+func Tags(document Document) map[string]bool {
+	tags := make(map[string]bool, len(document.Outbounds)+len(document.Endpoints))
+	for _, outbound := range document.Outbounds {
+		tags[outbound.Tag] = true
+	}
+	for _, endpoint := range document.Endpoints {
+		tags[endpoint.Tag] = true
+	}
+	return tags
+}
+
 func Inspect(document Document) []NodeSummary {
 	summaries := make([]NodeSummary, 0, len(document.Outbounds)+len(document.Endpoints))
 	for _, outbound := range document.Outbounds {
@@ -366,28 +378,30 @@ func Inspect(document Document) []NodeSummary {
 	for _, endpoint := range document.Endpoints {
 		summaries = append(summaries, NodeSummary{Tag: endpoint.Tag, Protocol: endpoint.Type})
 	}
-	slices.SortStableFunc(summaries, compareSummary)
+	slices.SortFunc(summaries, compareSummary)
 	return summaries
 }
 
 // InspectFile 流式读取 Provider 的安全摘要，不构造完整协议配置。
 // Provider 的完整类型校验由写入事务和 sing-box check 负责；列表读取只需要公开字段。
-func InspectFile(ctx context.Context, path string) ([]NodeSummary, error) {
+func InspectFile(ctx context.Context, path string, count int) ([]NodeSummary, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
 
-	summaries := make([]NodeSummary, 0)
-	err = walkFileSummaries(ctx, file, func(summary NodeSummary) bool {
+	// 元数据只作为预分配提示，不能信任外部写入的数量。
+	count = min(max(count, 0), 4096)
+	summaries := make([]NodeSummary, 0, count)
+	err = walkFileSummaries(ctx, file, count, func(summary NodeSummary) bool {
 		summaries = append(summaries, summary)
 		return true
 	})
 	if err != nil {
 		return nil, err
 	}
-	slices.SortStableFunc(summaries, compareSummary)
+	slices.SortFunc(summaries, compareSummary)
 	return summaries, nil
 }
 
@@ -400,7 +414,7 @@ func FileContainsTag(ctx context.Context, path, tag string) (bool, error) {
 	defer file.Close()
 
 	found := false
-	err = walkFileSummaries(ctx, file, func(summary NodeSummary) bool {
+	err = walkFileSummaries(ctx, file, 0, func(summary NodeSummary) bool {
 		found = summary.Tag == tag
 		return !found
 	})
@@ -414,7 +428,7 @@ type summaryFields struct {
 	ServerPort uint16 `json:"server_port"`
 }
 
-func walkFileSummaries(ctx context.Context, reader io.Reader, visit func(NodeSummary) bool) error {
+func walkFileSummaries(ctx context.Context, reader io.Reader, count int, visit func(NodeSummary) bool) error {
 	decoder := jsontext.NewDecoder(reader)
 	token, err := decoder.ReadToken()
 	if err != nil {
@@ -424,7 +438,8 @@ func walkFileSummaries(ctx context.Context, reader io.Reader, visit func(NodeSum
 		return errors.New("provider document must be a JSON object")
 	}
 	seenSections := make(map[string]struct{}, 2)
-	seenTags := make(map[string]struct{})
+	seenTags := make(map[string]struct{}, count)
+	var fields summaryFields
 	for decoder.PeekKind() != jsontext.KindEndObject {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -452,7 +467,7 @@ func walkFileSummaries(ctx context.Context, reader io.Reader, visit func(NodeSum
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			var fields summaryFields
+			fields = summaryFields{}
 			if err := json.UnmarshalDecode(decoder, &fields); err != nil {
 				return err
 			}
@@ -492,21 +507,23 @@ func displayServer(server string) string {
 	if server == "" {
 		return ""
 	}
-	if address := net.ParseIP(server); address != nil && address.To4() != nil {
-		parts := strings.Split(server, ".")
-		if len(parts) == 4 {
-			return parts[0] + "." + parts[1] + ".*.*"
+	// 普通域名无需走 IP 解析的错误路径。
+	last := server[len(server)-1]
+	if last >= '0' && last <= '9' || strings.Contains(server, ":") {
+		if address := net.ParseIP(server); address != nil {
+			sep, suffix := ":", ":*"
+			if address.To4() != nil && strings.Contains(server, ".") {
+				sep, suffix = ".", ".*.*"
+			}
+			first, rest, _ := strings.Cut(server, sep)
+			second, _, _ := strings.Cut(rest, sep)
+			return first + sep + second + suffix
 		}
 	}
-	if address := net.ParseIP(server); address != nil && address.To4() == nil {
-		parts := strings.Split(server, ":")
-		if len(parts) > 2 {
-			return strings.Join(parts[:2], ":") + ":*"
+	if dot := strings.LastIndexByte(server, '.'); dot > 0 {
+		if prev := strings.LastIndexByte(server[:dot], '.'); prev >= 0 {
+			return "*" + server[prev:]
 		}
-	}
-	labels := strings.Split(server, ".")
-	if len(labels) > 2 {
-		return "*." + strings.Join(labels[len(labels)-2:], ".")
 	}
 	return server
 }

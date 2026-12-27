@@ -161,7 +161,7 @@ class PieceTreeTest {
                 1 -> if (len > 0) { // delete
                     val off = rng.nextInt(len)
                     val n = rng.nextInt(1, minOf(8, len - off) + 1)
-                    t.delete(off, n); ref.delete(off, off + n)
+                    t.delete(off, n); ref.deleteRange(off, off + n)
                 }
             }
             if (step % 25 == 0 || step > 3950) {

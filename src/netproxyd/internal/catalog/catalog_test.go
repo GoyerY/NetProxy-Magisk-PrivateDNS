@@ -81,6 +81,22 @@ func TestOfflineInspectionLeavesCatalogTransactionsAlone(t *testing.T) {
 	}
 }
 
+func TestScanByIDSkipsUnrelatedMetadata(t *testing.T) {
+	root := t.TempDir()
+	writeGroup(t, root, "default", "本地", "local", "NODE")
+	writeGroup(t, root, "other", "其他", "subscription", "OTHER")
+	if err := os.WriteFile(filepath.Join(root, "other", "meta.json"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	groups, err := Scan(t.Context(), ScanOptions{Root: root, GroupID: "default", WithNodes: true})
+	if err != nil || len(groups) != 1 || len(groups[0].Nodes) != 1 || groups[0].Nodes[0].Tag != "NODE" {
+		t.Fatal(groups, err)
+	}
+	if _, err := Scan(t.Context(), ScanOptions{Root: root}); err == nil {
+		t.Fatal("全量扫描未报告损坏的元数据")
+	}
+}
+
 func TestConcurrentCreationAllocatesNamesAcrossResourceTypes(t *testing.T) {
 	root := t.TempDir()
 	const name = "我的机场"

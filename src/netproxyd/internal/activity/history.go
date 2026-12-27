@@ -2,6 +2,7 @@ package activity
 
 import (
 	"cmp"
+	"context"
 	"encoding/binary"
 	"encoding/json/v2"
 	"errors"
@@ -22,6 +23,7 @@ type history struct {
 	path         string
 	db           *bbolt.DB
 	pending      map[slot]Bytes
+	cache        *reportCache
 }
 
 type slot struct {
@@ -76,6 +78,7 @@ func (m *Monitor) Clear() (bool, error) {
 		return false, err
 	}
 	clear(m.pending)
+	m.cache = nil
 	m.writeErr = nil
 	m.since = time.Now().UnixMilli()
 	return m.enabled, nil
@@ -94,11 +97,11 @@ func (m *Monitor) Close() error {
 }
 
 // 只记录归属与字节数，不写入连接 ID、端口、源地址和请求内容。
-func (m *Monitor) add(now time.Time, c *serviceapi.Connection, up, down int64) {
+func (m *Monitor) add(day string, hour int, c *serviceapi.Connection, up, down int64) {
 	if !m.enabled || up <= 0 && down <= 0 {
 		return
 	}
-	k := slot{now.Format(time.DateOnly), dimensions{now.Hour(), c.Type == "direct", c.App, c.Domain, c.Outbound}}
+	k := slot{day, dimensions{hour, c.Type == "direct", c.App, c.Domain, c.Outbound}}
 	if _, ok := m.pending[k]; !ok && len(m.pending) >= dayLimit {
 		k.App, k.Domain, k.Node = "", "", ""
 	}
@@ -136,6 +139,7 @@ func stored(raw []byte) Bytes {
 
 // 每分钟批量提交，失败时保留内存增量。每天限制明细条数，超额仍计入总量。
 func (h *history) flush() error {
+	h.cache = nil
 	before := oldest(time.Now()).Format(time.DateOnly)
 	if len(h.pending) == 0 && (h.db == nil || h.prunedBefore == before) {
 		return nil
@@ -204,15 +208,30 @@ type Report struct {
 	Nodes   []Entry `json:"nodes"`
 }
 
-func ranking(values map[string]Bytes) []Entry {
-	result := make([]Entry, 0, len(values))
+const rankLimit = 100
+
+func ranking(values map[string]Bytes, base []Entry) []Entry {
+	if len(values) == 0 && base != nil {
+		return base
+	}
+	result := make([]Entry, 0, len(values)+min(len(base), rankLimit))
+	// 增量非负，原榜单百名之外且没有新增流量的项不会进入前百。
+	for i, entry := range base {
+		if delta, ok := values[entry.Name]; ok {
+			entry.Bytes = entry.Bytes.plus(delta)
+			delete(values, entry.Name)
+		} else if i >= rankLimit {
+			continue
+		}
+		result = append(result, entry)
+	}
 	for k, v := range values {
 		result = append(result, Entry{k, v})
 	}
 	slices.SortFunc(result, func(a, b Entry) int {
 		return cmp.Or(cmp.Compare(b.Up+b.Down, a.Up+a.Down), cmp.Compare(a.Name, b.Name))
 	})
-	return result[:min(len(result), 100)]
+	return result
 }
 
 func periodRange(now time.Time, period string, offset int) (time.Time, int) {
@@ -228,81 +247,167 @@ func periodRange(now time.Time, period string, offset int) (time.Time, int) {
 	}
 }
 
-func (m *Monitor) Report(period string, offset int, dimension, value string) (Report, error) {
+// 仅复用最近一次查询的已落盘聚合。刷盘或清空时丢弃，待写增量每次独立合并。
+type reportKey struct{ start, end, before, dimension, value string }
+
+type reportCache struct {
+	reportKey
+	base *Report
+}
+
+type totals struct {
+	Report
+	apps, domains, nodes map[string]Bytes
+}
+
+func newTotals(bins int) totals {
+	return totals{Report{Bars: make([]Bytes, bins)}, map[string]Bytes{}, map[string]Bytes{}, map[string]Bytes{}}
+}
+
+func (t *totals) add(q *reportKey, day int, d dimensions, v Bytes) {
+	if q.dimension == "app" && d.App != q.value || q.dimension == "domain" && d.Domain != q.value || q.dimension == "node" && d.Node != q.value {
+		return
+	}
+	if len(t.Bars) == 24 {
+		day = d.Hour
+	}
+	if day < 0 || day >= len(t.Bars) {
+		return
+	}
+	t.Bars[day] = t.Bars[day].plus(v)
+	t.Total = t.Total.plus(v)
+	if d.Direct {
+		t.Direct = t.Direct.plus(v)
+	}
+	t.apps[d.App] = t.apps[d.App].plus(v)
+	t.domains[d.Domain] = t.domains[d.Domain].plus(v)
+	t.nodes[d.Node] = t.nodes[d.Node].plus(v)
+}
+
+func (t *totals) merge(base Report) Report {
+	t.Total = t.Total.plus(base.Total)
+	t.Direct = t.Direct.plus(base.Direct)
+	for i, v := range base.Bars {
+		t.Bars[i] = t.Bars[i].plus(v)
+	}
+	t.Apps, t.Domains, t.Nodes = ranking(t.apps, base.Apps), ranking(t.domains, base.Domains), ranking(t.nodes, base.Nodes)
+	return t.Report
+}
+
+func (r Report) cacheable() bool {
+	if len(r.Apps)+len(r.Domains)+len(r.Nodes) > dayLimit {
+		return false
+	}
+	budget := 256 << 10
+	for _, list := range [][]Entry{r.Apps, r.Domains, r.Nodes} {
+		for _, entry := range list {
+			budget -= len(entry.Name)
+		}
+	}
+	return budget >= 0
+}
+
+func (m *Monitor) Report(ctx context.Context, period string, offset int, dimension, value string) (Report, error) {
+	if err := ctx.Err(); err != nil {
+		return Report{}, err
+	}
 	now := time.Now()
 	start, days := periodRange(now, period, offset)
-	result := Report{Start: start.Format(time.DateOnly), End: start.AddDate(0, 0, days-1).Format(time.DateOnly), Earlier: start.After(oldest(now))}
+	before := oldest(now)
+	query := reportKey{
+		start: start.Format(time.DateOnly), end: start.AddDate(0, 0, days-1).Format(time.DateOnly),
+		before: before.Format(time.DateOnly), dimension: dimension, value: value,
+	}
 	bins := days
 	if days == 1 {
 		bins = 24
 	}
-	result.Bars = make([]Bytes, bins)
-	apps, domains, nodes := map[string]Bytes{}, map[string]Bytes{}, map[string]Bytes{}
-	collect := func(day int, d dimensions, v Bytes) {
-		if dimension == "app" && d.App != value || dimension == "domain" && d.Domain != value || dimension == "node" && d.Node != value {
-			return
-		}
-		if days == 1 {
-			day = d.Hour
-		}
-		if day < 0 || day >= bins {
-			return
-		}
-		result.Bars[day] = result.Bars[day].plus(v)
-		result.Total = result.Total.plus(v)
-		if d.Direct {
-			result.Direct = result.Direct.plus(v)
-		}
-		apps[d.App] = apps[d.App].plus(v)
-		domains[d.Domain] = domains[d.Domain].plus(v)
-		nodes[d.Node] = nodes[d.Node].plus(v)
-	}
-	dates := map[string]int{}
+	dates := make(map[string]int, days)
 	for i := range days {
 		day := start.AddDate(0, 0, i)
-		if !day.Before(oldest(now)) {
+		if !day.Before(before) {
 			dates[day.Format(time.DateOnly)] = i
 		}
 	}
 
-	// 在同一把锁内取得待写增量和只读快照，扫描历史时不阻塞实时连接事件。
+	// 同一锁内取得待写增量和只读快照，扫描和排序不持锁。
+	pending := newTotals(bins)
 	m.mu.Lock()
 	if err := m.open(); err != nil {
 		m.mu.Unlock()
 		return Report{}, err
 	}
-	result.Enabled, result.Online = m.enabled, m.online
-	var tx *bbolt.Tx
-	err := m.writeErr
-	if err == nil {
-		for k, v := range m.pending {
-			if index, ok := dates[k.day]; ok {
-				collect(index, k.dimensions, v)
-			}
+	if m.writeErr != nil {
+		err := m.writeErr
+		m.mu.Unlock()
+		return Report{}, err
+	}
+	pending.Enabled, pending.Online = m.enabled, m.online
+	for k, v := range m.pending {
+		if index, ok := dates[k.day]; ok {
+			pending.add(&query, index, k.dimensions, v)
 		}
+	}
+	cache := m.cache
+	if cache == nil || cache.reportKey != query {
+		cache = &reportCache{reportKey: query}
+		if m.enabled {
+			m.cache = cache
+		}
+	}
+	base := cache.base
+	var tx *bbolt.Tx
+	var err error
+	if base == nil {
 		tx, err = m.db.Begin(false)
 	}
 	m.mu.Unlock()
-	if err != nil {
-		return Report{}, err
+	if base == nil {
+		if err != nil {
+			return Report{}, err
+		}
+		saved := newTotals(bins)
+		err = saved.scan(ctx, tx, dates, &query)
+		_ = tx.Rollback()
+		if err != nil {
+			return Report{}, err
+		}
+		base = new(saved.merge(Report{}))
+		if pending.Enabled && base.cacheable() {
+			m.mu.Lock()
+			cache.base = base
+			m.mu.Unlock()
+		}
 	}
-	defer tx.Rollback()
+	result := pending.merge(*base)
+	result.Start, result.End, result.Earlier = query.start, query.end, start.After(before)
+	// 必须在合并增量后截断，避免丢掉本期刚进入前百的条目。
+	for _, list := range []*[]Entry{&result.Apps, &result.Domains, &result.Nodes} {
+		*list = slices.Clone((*list)[:min(len(*list), rankLimit)])
+	}
+	return result, ctx.Err()
+}
+
+func (t *totals) scan(ctx context.Context, tx *bbolt.Tx, dates map[string]int, query *reportKey) error {
+	var d dimensions
 	for date, index := range dates {
 		b := tx.Bucket([]byte(date))
 		if b == nil {
 			continue
 		}
 		if err := b.ForEach(func(key, v []byte) error {
-			var d dimensions
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			d = dimensions{}
 			if err := json.Unmarshal(key, &d); err != nil {
 				return err
 			}
-			collect(index, d, stored(v))
+			t.add(query, index, d, stored(v))
 			return nil
 		}); err != nil {
-			return Report{}, err
+			return err
 		}
 	}
-	result.Apps, result.Domains, result.Nodes = ranking(apps), ranking(domains), ranking(nodes)
-	return result, nil
+	return ctx.Err()
 }

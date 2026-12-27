@@ -1,155 +1,64 @@
 package com.fanjv.netproxy.feature.catalog.presentation.nodes.edit.components
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import org.jetbrains.compose.resources.stringResource
-import androidx.compose.ui.unit.dp
+import com.fanjv.netproxy.feature.catalog.presentation.nodes.edit.NodeEditFields
 import com.fanjv.netproxy.shared.resources.*
+import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TextField
-import com.fanjv.netproxy.core.ui.component.AppDropdown as OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
-/** TLS、uTLS、Reality 和 ECH 配置区。 */
+private val fingerprints = listOf("chrome", "firefox", "safari", "randomised", "none")
+
 @Composable
-internal fun TlsConfigSection(
-    enabled: Boolean,
-    serverName: String,
-    insecure: Boolean,
-    disableSni: Boolean,
-    alpn: String,
-    fingerprint: String,
-    realityEnabled: Boolean,
-    realityPublicKey: String,
-    realityShortId: String,
-    echEnabled: Boolean,
-    echConfig: String,
-    echQueryServerName: String,
-    alpnLabel: String,
-    utlsFingerprintLabel: String,
-    realityPublicKeyLabel: String,
-    realityShortIdLabel: String,
-    echConfigLabel: String,
-    echDnsServerNameLabel: String,
-    onEnabledChange: (Boolean) -> Unit,
-    onServerNameChange: (String) -> Unit,
-    onInsecureChange: (Boolean) -> Unit,
-    onDisableSniChange: (Boolean) -> Unit,
-    onAlpnChange: (String) -> Unit,
-    onFingerprintChange: (String) -> Unit,
-    onRealityEnabledChange: (Boolean) -> Unit,
-    onRealityPublicKeyChange: (String) -> Unit,
-    onRealityShortIdChange: (String) -> Unit,
-    onEchEnabledChange: (Boolean) -> Unit,
-    onEchConfigChange: (String) -> Unit,
-    onEchQueryServerNameChange: (String) -> Unit,
-    onImeDone: () -> Unit
-) {
-    Column(verticalArrangement = Arrangement.Top) {
-        SmallTitle(
-            text = stringResource(Res.string.security_tls_config_security),
-            insideMargin = PaddingValues(start = 26.dp, top = 8.dp, bottom = 8.dp, end = 26.dp)
-        )
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .padding(bottom = 12.dp)
-        ) {
+internal fun TlsConfigSection(draft: NodeEditFields, update: UpdateNode) = with(draft) {
+    Column {
+        EditorTitle(stringResource(Res.string.security_tls_config_security))
+        Card(modifier = editorItem) {
             SwitchPreference(
-                title = stringResource(Res.string.enable_tls),
-                checked = enabled,
-                onCheckedChange = onEnabledChange
+                title = stringResource(Res.string.enable_tls), checked = tlsEnabled,
+                onCheckedChange = { update { copy(tlsEnabled = it) } },
             )
         }
-        if (enabled) {
-            EditorField(
-                serverName,
-                stringResource(Res.string.server_name),
-                onServerNameChange,
-                onImeDone
-            )
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp)
-            ) {
+        if (tlsEnabled) {
+            EditorField(serverName, Res.string.server_name) { update { copy(serverName = it) } }
+            Card(modifier = editorItem) {
                 SwitchPreference(
-                    title = stringResource(Res.string.allow_insecure),
-                    checked = insecure,
-                    onCheckedChange = onInsecureChange
+                    title = stringResource(Res.string.allow_insecure), checked = insecure,
+                    onCheckedChange = { update { copy(insecure = it) } },
                 )
                 SwitchPreference(
-                    title = stringResource(Res.string.disable_sni),
-                    checked = disableSni,
-                    onCheckedChange = onDisableSniChange
+                    title = stringResource(Res.string.disable_sni), checked = disableSni,
+                    onCheckedChange = { update { copy(disableSni = it) } },
                 )
             }
-            EditorField(alpn, alpnLabel, onAlpnChange, onImeDone)
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp)
-            ) {
-                val fingerprints = listOf("chrome", "firefox", "safari", "randomised", "none")
-                OverlayDropdownPreference(
-                    title = utlsFingerprintLabel,
-                    items = fingerprints,
-                    selectedIndex = fingerprints.indexOf(fingerprint).coerceAtLeast(0),
-                    onSelectedIndexChange = { index -> onFingerprintChange(fingerprints[index]) }
-                )
+            EditorField(alpn, Res.string.alpn_label) { update { copy(alpn = it) } }
+            Card(modifier = editorItem) {
+                EditorDropdown(Res.string.utls_fingerprint, fingerprint, fingerprints) { update { copy(fingerprint = it) } }
                 SwitchPreference(
-                    title = stringResource(Res.string.enable_reality),
-                    checked = realityEnabled,
-                    onCheckedChange = onRealityEnabledChange
+                    title = stringResource(Res.string.enable_reality), checked = realityEnabled,
+                    onCheckedChange = { update { copy(realityEnabled = it) } },
                 )
             }
             if (realityEnabled) {
-                EditorField(
-                    realityPublicKey,
-                    realityPublicKeyLabel,
-                    onRealityPublicKeyChange,
-                    onImeDone
-                )
-                EditorField(realityShortId, realityShortIdLabel, onRealityShortIdChange, onImeDone)
+                EditorField(realityPublicKey, Res.string.reality_public_key) { update { copy(realityPublicKey = it) } }
+                EditorField(realityShortId, Res.string.reality_short_id) { update { copy(realityShortId = it) } }
             }
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp)
-            ) {
+            Card(modifier = editorItem) {
                 SwitchPreference(
-                    title = stringResource(Res.string.enable_ech),
-                    checked = echEnabled,
-                    onCheckedChange = onEchEnabledChange
+                    title = stringResource(Res.string.enable_ech), checked = echEnabled,
+                    onCheckedChange = { update { copy(echEnabled = it) } },
                 )
             }
             if (echEnabled) {
                 TextField(
-                    value = echConfig,
-                    onValueChange = onEchConfigChange,
-                    label = echConfigLabel,
-                    minLines = 2,
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp)
+                    value = echConfig, onValueChange = { update { copy(echConfig = it) } },
+                    label = stringResource(Res.string.ech_config_list),
+                    minLines = 2, maxLines = 4, modifier = editorItem,
                 )
-                EditorField(
-                    echQueryServerName,
-                    echDnsServerNameLabel,
-                    onEchQueryServerNameChange,
-                    onImeDone
-                )
+                EditorField(echQueryServerName, Res.string.ech_dns_server_name) { update { copy(echQueryServerName = it) } }
             }
         }
     }
 }
-

@@ -3,6 +3,7 @@ package com.fanjv.netproxy.feature.catalog.presentation.subscriptions
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fanjv.netproxy.shared.resources.*
+import com.fanjv.netproxy.core.api.FIRST_FRAME_GRACE_MS
 import com.fanjv.netproxy.core.ui.UiText
 import com.fanjv.netproxy.core.ui.toUiText
 import com.fanjv.netproxy.feature.catalog.data.SubscriptionRepository
@@ -45,9 +46,10 @@ class SubscriptionsViewModel(
     private var eventsJob: Job? = null
 
     fun setVisible(value: Boolean) {
+        if (visible == value) return
         visible = value
         if (value) {
-            refresh(silent = loaded)
+            refresh(silent = loaded, awaitFrame = true)
             if (eventsJob?.isActive != true) eventsJob = viewModelScope.launch {
                 repository.observe().collect { result ->
                     if (_state.value.operation.isEmpty()) result.fold(
@@ -70,13 +72,16 @@ class SubscriptionsViewModel(
         }
     }
 
-    fun refresh(silent: Boolean = false) {
+    fun refresh(silent: Boolean = false) = refresh(silent, awaitFrame = false)
+
+    private fun refresh(silent: Boolean, awaitFrame: Boolean) {
         if (_state.value.operation.isNotEmpty()) return
         refreshJob?.cancel()
         val request = ++refreshGeneration
         if (!silent) _state.update { it.copy(loading = true) }
         refreshJob = viewModelScope.launch {
             try {
+                if (awaitFrame) kotlinx.coroutines.delay(FIRST_FRAME_GRACE_MS)
                 val groups = repository.list()
                 currentCoroutineContext().ensureActive()
                 if (request == refreshGeneration) {

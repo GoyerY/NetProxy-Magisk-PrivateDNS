@@ -35,6 +35,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Assert.assertSame
 
 class PolicyViewModelTest {
     @Test fun feedbackReusesMembersButNewCoreDropsOldSelectionAndLatency() {
@@ -56,6 +57,20 @@ class PolicyViewModelTest {
         val updated = busy.copy(data = busy.data.copy(runtime = restarted)).snapshot!!.groups.single()
         assertEquals("", updated.selected)
         assertEquals(0, updated.items.single().delay)
+    }
+
+    @Test fun changingOnlySelectionReusesMemberListsWithoutLeakingOldConfig() {
+        val member = PolicyMember("node", "socks")
+        val group = PolicyGroup("Proxy", "selector", false, listOf(member))
+        val config = PolicySnapshot(listOf(group), false, 0)
+        val live = group.copy(selectable = true, selected = "node")
+        val initial = PolicyData(config, PolicySnapshot(listOf(live), true, 1))
+        val next = initial.copy(runtime = PolicySnapshot(listOf(live.copy(selected = "")), true, 1))
+        assertSame(initial.snapshot!!.groups.single().items, next.snapshot!!.groups.single().items)
+        assertEquals("", next.snapshot!!.groups.single().selected)
+        val renamed = group.copy(items = listOf(member.copy(name = "new")))
+        assertEquals("new", next.copy(configured = config.copy(groups = listOf(renamed)))
+            .snapshot!!.groups.single().items.single().name)
     }
 
     @Test fun stoppedEventsReusePersistedMembersWithoutAnotherConfigRead() = runBlocking {
@@ -442,9 +457,31 @@ class PolicyViewModelTest {
         assertEquals("80", restored.latency(restored.snapshot!!.groups.last().items.single()))
     }
 
+    @Test fun stoppedFirstFrameWithRevisionDoesNotNeedEitherRestRead() = runTest(timeout = 5.seconds) {
+        val requests = CopyOnWriteArrayList<ApiTestRequest>()
+        val stopped = snapshot(live = false).replaceFirst("{", "{\"config_revision\":\"rev1\",")
+        val transport = object : TestApiTransport() {
+            override suspend fun respond(request: ApiTestRequest): ModuleHttpResponse {
+                requests += request
+                return apiSuccess(stopped)
+            }
+
+            override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit) {
+                consume(ModuleEvent("groups", apiSuccess(stopped).content))
+                awaitCancellation()
+            }
+        }
+        val vm = PolicyViewModel(PolicyRepository(NetProxyApiClient(transport, backgroundScope)), backgroundScope)
+        vm.setVisible(true)
+        val state = vm.state.first { it.stopped && !it.loading }
+        assertEquals("direct", state.snapshot!!.groups.first().configuredDefault)
+        testScheduler.advanceTimeBy(1000)
+        assertTrue(requests.isEmpty())
+    }
+
     @Test fun onlyInitialLoadShowsProgressAndResumeKeepsExistingCards() = runTest(timeout = 5.seconds) {
         val finish = CompletableDeferred<Unit>()
-        val requests = mutableListOf<ApiTestRequest>()
+        val requests = CopyOnWriteArrayList<ApiTestRequest>()
         var reads = 0
         val transport = TestApiTransport { request ->
             requests += request

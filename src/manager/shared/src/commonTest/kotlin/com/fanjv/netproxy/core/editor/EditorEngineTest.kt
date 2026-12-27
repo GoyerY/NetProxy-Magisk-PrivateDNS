@@ -8,6 +8,21 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class EditorEngineTest {
+    @Test fun inputRespectsIndentationCompositionAndExplicitCursorPlacement() {
+        val e = EditorEngine("  a")
+        e.setCursor(TextPosition(0, 3))
+        e.commitInput("\n", 1)
+        e.commitInput("(", 1)
+        assertEquals("  a\n  ()", e.getText())
+        e.setComposingText("x", 1)
+        e.commitInput("[", 1)
+        assertEquals("  a\n  ([)", e.getText())
+        val plain = EditorEngine()
+        plain.commitInput("(", 0, typedKey = false)
+        assertEquals("(", plain.getText())
+        assertEquals(TextPosition(0, 0), plain.caret)
+    }
+
     @Test
     fun initialCursorAtStart() {
         val e = EditorEngine("abc")

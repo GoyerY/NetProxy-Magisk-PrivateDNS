@@ -13,7 +13,7 @@ import com.fanjv.netproxy.core.editor.text.TextPosition
 import java.io.File
 
 class InboundEditorSchemaTest {
-    private val source = File("../shared/src/commonMain/composeResources/files/sing-box.schema.json").readText()
+    private val source = File("src/commonMain/composeResources/files/sing-box.schema.json").readText()
     private val ebpf = """{"type":"ebpf","tag":"netproxy-in","local":{"enabled":true,"dns_mode":"respect_policy"},"shared":{"enabled":false}}"""
     private val tun = """{"type":"tun","tag":"netproxy-in","address":["172.19.0.1/30","fdfe:dcba:9876::1/126"],"auto_route":true,"auto_redirect":true,"dns_mode":"hijack"}"""
     private val app = """{"enabled":true,"mode":"blacklist","proxy_apps":["0:com.example.client","10:com.example.client"],"bypass_apps":[]}"""

@@ -26,7 +26,7 @@ kotlin {
 }
 
 // Windows 的 ICO 目录以小端序保存多尺寸 PNG，直接复用管理器的透明前景。
-val artwork = project(":android").layout.projectDirectory.file("src/main/res/drawable-nodpi/netproxy_icon_artwork.png")
+val artwork = rootProject.layout.projectDirectory.file("shared/artwork/drawable-nodpi/netproxy_icon_artwork.png")
 val icon = layout.buildDirectory.file("icons/NetProxy.ico")
 val setupBanner = layout.buildDirectory.file("icons/Setup.bmp")
 val windowsIcon = tasks.register("windowsIcon") {

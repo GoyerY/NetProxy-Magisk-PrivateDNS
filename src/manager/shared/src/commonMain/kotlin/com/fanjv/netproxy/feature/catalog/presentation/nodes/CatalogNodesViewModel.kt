@@ -48,10 +48,10 @@ class CatalogNodesViewModel(
         }
     }
 
-    suspend fun loadNodeConfigContent(reference: String): String = repository.get(reference)
+    suspend fun loadNodeConfigContent(reference: String) = repository.get(reference)
 
     fun saveNodeConfigContent(nodeRef: String, content: String, onResult: (Boolean) -> Unit) =
-        runOperation("edit", onResult = onResult) { repository.editJson(nodeRef, content) }
+        runOperation("edit", onResult = onResult) { repository.edit(nodeRef, content) }
 
     fun clearNotice() = mutable.update { it.copy(notice = UiText.Empty, error = UiText.Empty) }
 

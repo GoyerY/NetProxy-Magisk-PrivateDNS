@@ -7,7 +7,6 @@ import (
 	"io"
 	"log"
 	"os"
-
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -19,6 +18,9 @@ import (
 
 // RunProcess 安装系统信号并运行 Worker。
 func RunProcess(ctx context.Context, options Options, logger *log.Logger) error {
+	if options.ServiceAPI != nil {
+		defer options.ServiceAPI.Activate(nil)
+	}
 	if runtime.GOOS == "android" {
 		if err := prepareProcessEnvironment(); err != nil {
 			return err
@@ -150,4 +152,28 @@ func OpenLogger(path string) (*log.Logger, io.Closer, error) {
 		return nil, nil, err
 	}
 	return log.New(logfile.NewWriter(path), "", 0), io.NopCloser(strings.NewReader("")), nil
+}
+
+// 调用者持有进程级 flock；PID 文件只用于查询身份和发送信号。
+func acquirePID(path string) error {
+	if pid := readPID(path); pid > 0 && pid != os.Getpid() && workerProcessPID(pid) {
+		return fmt.Errorf("守护进程已在运行: %d", pid)
+	}
+	return os.WriteFile(path, []byte(fmt.Sprintf("%d\n", os.Getpid())), 0600)
+}
+
+func releasePID(path string) {
+	if readPID(path) == os.Getpid() {
+		_ = os.Remove(path)
+	}
+}
+
+func readPID(path string) int {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	var pid int
+	_, _ = fmt.Sscanf(string(content), "%d", &pid)
+	return pid
 }

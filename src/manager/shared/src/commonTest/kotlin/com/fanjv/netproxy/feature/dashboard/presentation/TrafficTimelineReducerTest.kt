@@ -2,8 +2,8 @@ package com.fanjv.netproxy.feature.dashboard.presentation
 
 import androidx.compose.ui.geometry.Offset
 import com.fanjv.netproxy.core.module.ServiceStatusSnapshot
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.Test
 
 class TrafficTimelineReducerTest {
     @Test

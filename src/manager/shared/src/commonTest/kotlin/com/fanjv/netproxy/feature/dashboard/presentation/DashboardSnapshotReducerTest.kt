@@ -3,8 +3,8 @@ package com.fanjv.netproxy.feature.dashboard.presentation
 import com.fanjv.netproxy.core.module.HostAvailability
 import com.fanjv.netproxy.core.module.ApiConnectionState
 import com.fanjv.netproxy.core.module.ServiceStatusSnapshot
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.Test
 
 class DashboardSnapshotReducerTest {
     @Test

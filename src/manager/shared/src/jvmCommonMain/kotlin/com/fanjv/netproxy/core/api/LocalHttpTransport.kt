@@ -10,12 +10,10 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.ConnectionPool
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -43,7 +41,6 @@ class LocalHttpTransport(
     private val connections: ConnectionStore,
     private val defaultConnection: ApiConnection = ApiConnection.Default,
 ) : ModuleApiTransport {
-    val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
     private val reconnectLock = Mutex()
     private val requestDispatcher = okhttp3.Dispatcher().apply { maxRequestsPerHost = 8 }
     private val eventDispatcher = okhttp3.Dispatcher().apply { maxRequests = 1; maxRequestsPerHost = 1 }
@@ -56,7 +53,7 @@ class LocalHttpTransport(
         reconnectLock.withLock {
             val request = requestBuilder(candidate, "/info", emptyMap()).build()
             val result = execute(httpClient, request, 5_000) { response ->
-                ModuleApiCodec(json).decode(response.code, LimitedInputStream(response.body.byteStream(), 64 * 1024))
+                moduleCodec.decode(response.code, LimitedInputStream(response.body.byteStream(), 64 * 1024))
             }
             if (result.code != "api.info") throw ModuleApiException("api.invalid_response", "地址没有返回有效的 NetProxy API 响应")
             connections.write(candidate)
@@ -116,7 +113,7 @@ class LocalHttpTransport(
 
     override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit) {
         val credentials = connection()
-        val request = requestBuilder(credentials, "/events", mapOf("topics" to topics.sorted().joinToString(",")))
+        val request = requestBuilder(credentials, "/events", eventQuery(topics))
             .header("Connection", "close").build()
         val client = httpClient.newBuilder()
             .dispatcher(eventDispatcher)
@@ -136,26 +133,28 @@ class LocalHttpTransport(
                             require(response.body.contentType()?.let { it.type == "text" && it.subtype == "event-stream" } == true)
                             val source = response.body.source()
                             var name = ""
-                            val data = StringBuilder()
+                            val data = mutableListOf<String>()
                             var size = 0L
                             while (!call.isCanceled() && !source.exhausted()) {
-                                val line = source.readUtf8LineStrict(RESPONSE_LIMIT - size)
-                                size += line.toByteArray(Charsets.UTF_8).size + 1
-                                require(size <= RESPONSE_LIMIT)
+                                // 直接按原始字节限长，避免把大帧重新编码为 UTF-8。
+                                val end = source.indexOf('\n'.code.toByte(), 0, RESPONSE_LIMIT - size)
+                                if (end < 0) throw IOException("事件行未结束或超出长度限制")
+                                val line = source.readUtf8LineStrict(end)
+                                size += end + 1
                                 when {
                                     line.isEmpty() -> {
                                         if (data.isNotEmpty()) {
                                             require(name in topics)
-                                            if (trySendBlocking(ModuleEvent(name, data.toString())).isFailure) return
+                                            if (trySendBlocking(ModuleEvent(name, data.singleOrNull() ?: data.joinToString("\n"))).isFailure) return
                                         }
                                         name = ""
-                                        data.setLength(0)
+                                        data.clear()
                                         size = 0
                                     }
                                     line.startsWith("event:") -> name = line.substringAfter(':').trim()
                                     line.startsWith("data:") -> {
-                                        if (data.isNotEmpty()) data.append('\n')
-                                        data.append(line.substringAfter(':').removePrefix(" "))
+                                        val part = line.substring(if (line.getOrNull(5) == ' ') 6 else 5)
+                                        if (part.isNotEmpty() || data.isNotEmpty()) data += part
                                     }
                                 }
                             }
@@ -171,10 +170,7 @@ class LocalHttpTransport(
     }
 
     private fun requestBuilder(credentials: ApiConnection, path: String, query: Map<String, String>): Request.Builder {
-        require(path.startsWith('/') && !path.contains('?') && !path.contains('#'))
-        val url = (credentials.address + "/api/v1" + path).toHttpUrl().newBuilder()
-        query.forEach { (key, value) -> url.addQueryParameter(key, value) }
-        return Request.Builder().url(url.build()).apply {
+        return Request.Builder().url(credentials.endpoint(path, query)).apply {
             if (credentials.secret.isNotEmpty()) header("Authorization", "Bearer ${credentials.secret}")
         }
     }
@@ -212,7 +208,7 @@ class LocalHttpTransport(
     }
 
     private fun fail(response: Response, code: String, message: String): Nothing {
-        ModuleApiCodec(json).decode(response.code, LimitedInputStream(response.body.byteStream(), 64 * 1024))
+        moduleCodec.decode(response.code, LimitedInputStream(response.body.byteStream(), 64 * 1024))
         throw ModuleApiException(code, message)
     }
 

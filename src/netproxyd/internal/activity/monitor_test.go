@@ -1,6 +1,8 @@
 package activity
 
 import (
+	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -13,7 +15,7 @@ func TestAccounting(t *testing.T) {
 	m := New(path, true, nil)
 	report := func(dimension, value string) Report {
 		t.Helper()
-		r, err := m.Report("day", 0, dimension, value)
+		r, err := m.Report(t.Context(), "day", 0, dimension, value)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -104,11 +106,56 @@ func TestPeriodsAndRetention(t *testing.T) {
 	m := New(filepath.Join(t.TempDir(), "usage.db"), true, nil)
 	defer m.Close()
 	expired := oldest(time.Now()).AddDate(0, 0, -1)
-	m.add(expired, &serviceapi.Connection{}, 1234, 5678)
+	m.add(expired.Format(time.DateOnly), expired.Hour(), &serviceapi.Connection{}, 1234, 5678)
 	if err := m.flush(); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := m.Report("month", 3, "", ""); err != nil || r.Total != (Bytes{}) {
+	if r, err := m.Report(t.Context(), "month", 3, "", ""); err != nil || r.Total != (Bytes{}) {
 		t.Fatal(err, r)
+	}
+}
+
+func TestReportSnapshotAndPending(t *testing.T) {
+	m := New(filepath.Join(t.TempDir(), "usage.db"), true, nil)
+	defer m.Close()
+	day := time.Now().Format(time.DateOnly)
+	for i := range 101 {
+		m.add(day, 1, &serviceapi.Connection{App: fmt.Sprint(i)}, int64(101-i), 0)
+	}
+	if err := m.flush(); err != nil {
+		t.Fatal(err)
+	}
+	check := func(name string, up int64) {
+		t.Helper()
+		r, err := m.Report(t.Context(), "day", 0, "", "")
+		if err != nil || len(r.Apps) != 100 || r.Apps[0].Name != name || r.Apps[0].Up != up || r.Total.Up != r.Bars[1].Up {
+			t.Fatalf("榜单或分时聚合错误: %+v, %v", r, err)
+		}
+		r.Apps[0].Name = "changed"
+	}
+	check("0", 101)
+	check("0", 101)
+	m.add(day, 1, &serviceapi.Connection{App: "100"}, 150, 0)
+	check("100", 151)
+	if err := m.flush(); err != nil {
+		t.Fatal(err)
+	}
+	check("100", 151)
+	for _, name := range []string{"0", "100"} {
+		r, err := m.Report(t.Context(), "day", 0, "app", name)
+		if err != nil || len(r.Apps) != 1 || r.Apps[0].Name != name {
+			t.Fatal(r, err)
+		}
+	}
+	if _, err := m.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := m.Report(t.Context(), "day", 0, "app", "100"); err != nil || r.Total != (Bytes{}) {
+		t.Fatal(r, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := m.Report(ctx, "day", 0, "", ""); err != context.Canceled {
+		t.Fatal(err)
 	}
 }

@@ -26,6 +26,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import com.fanjv.netproxy.feature.catalog.presentation.subscriptions.formatDate
 import kotlin.time.Instant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal enum class RequestStatus(val label: StringResource) {
     Active(Res.string.activity_active), Closed(Res.string.activity_closed), All(Res.string.activity_all);
@@ -53,10 +55,16 @@ internal fun RequestsScreen(model: RequestsViewModel, back: () -> Unit) {
     LaunchedEffect(snapshot?.online) {
         if (snapshot?.online != true) { selected = null; confirm = false }
     }
-    val rows = remember(snapshot, status, query, sort) {
+    val filtered by produceState<List<Connection>?>(null, snapshot, status, query, sort) {
         val term = query.trim()
-        snapshot?.items.orEmpty().filter { status.accepts(it) && it.matches(term) }.sortedWith(sort.order)
+        val filter = status
+        val order = sort.order
+        value = if (snapshot == null) null else withContext(Dispatchers.Default) {
+            snapshot.items.filterTo(ArrayList()) { filter.accepts(it) && it.matches(term) }
+                .apply { sortWith(order) }
+        }
     }
+    val rows = if (snapshot != null) filtered.orEmpty() else emptyList()
     ActivityActions { snackbar, run ->
         ManagerMenu(listOf(DropdownEntry(items = listOf(
             DropdownItem(text = stringResource(Res.string.activity_status), children = RequestStatus.entries.map { option ->
@@ -76,6 +84,7 @@ internal fun RequestsScreen(model: RequestsViewModel, back: () -> Unit) {
                         result == null -> null
                         snapshot == null -> stringResource(Res.string.activity_failed)
                         !snapshot.online -> stringResource(Res.string.activity_offline)
+                        filtered == null -> null
                         else -> stringResource(Res.string.activity_empty)
                     })
                 }

@@ -43,7 +43,6 @@ func (s *Server) activityClient(ctx context.Context) (*serviceapi.Client, error)
 	started, err := client.Ready(ctx)
 	current, readErr := host.ReadServiceState(s.options.StateFile)
 	if err != nil || started.UnixMilli != state.CoreStartedAtMillis || readErr != nil || current != state {
-		client.Close()
 		return nil, errConnections
 	}
 	return client, nil
@@ -61,7 +60,6 @@ func (s *Server) closeConnections(ctx context.Context, r *http.Request) (contrac
 	if err != nil {
 		return contract.Result{}, err
 	}
-	defer client.Close()
 	if id != "" {
 		err = client.CloseConnection(ctx, id)
 	} else {
@@ -73,7 +71,7 @@ func (s *Server) closeConnections(ctx context.Context, r *http.Request) (contrac
 	return contract.Success("connections.closed", "已断开连接", map[string]bool{"closed": true}), nil
 }
 
-func (s *Server) readUsage(_ context.Context, r *http.Request) (contract.Result, error) {
+func (s *Server) readUsage(ctx context.Context, r *http.Request) (contract.Result, error) {
 	q, err := resourceQuery(r, "period", "offset", "dimension", "value")
 	if err != nil {
 		return contract.Result{}, err
@@ -95,7 +93,7 @@ func (s *Server) readUsage(_ context.Context, r *http.Request) (contract.Result,
 	if q.Has("dimension") != q.Has("value") || q.Has("dimension") && dimension != "app" && dimension != "domain" && dimension != "node" {
 		return contract.Result{}, invalid("统计筛选条件无效")
 	}
-	report, err := s.activity.Report(period, offset, dimension, q.Get("value"))
+	report, err := s.activity.Report(ctx, period, offset, dimension, q.Get("value"))
 	return contract.Success("traffic.usage", "流量统计", report), err
 }
 

@@ -79,7 +79,7 @@ func TestInspectFileMatchesTypedSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := provider.Inspect(document)
-	got, err := provider.InspectFile(context.Background(), path)
+	got, err := provider.InspectFile(context.Background(), path, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestInspectFileRejectsInvalidShapeAndDuplicateTags(t *testing.T) {
 			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := provider.InspectFile(context.Background(), path); err == nil {
+			if _, err := provider.InspectFile(context.Background(), path, 0); err == nil {
 				t.Fatal("invalid provider summary was accepted")
 			}
 		})

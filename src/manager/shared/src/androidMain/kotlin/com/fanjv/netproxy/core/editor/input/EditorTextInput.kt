@@ -52,17 +52,8 @@ internal class EditorInputConnection(
     }
 
     override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
-        // 有的输入法把回车键发成 commitText("\n")：无预编辑时等同回车键，走缩进继承；
-        // 预编辑中的 "\n" 仍按提交语义处理（结束会话入文），那是会话文本、不是回车键。
-        if (engine.composing == null && text.length == 1 && text[0] == '\n') {
-            engine.insertNewlineAutoIndent(); return true
-        }
-        // 软键盘的普通单字符提交 = 键入：走键入原语（自动配对/跳过闭合）。仅限无预编辑且
-        // newCursorPosition==1（标准打字形态）；预编辑提交/整词候选/含格式的 commit 照走原语义。
-        if (engine.composing == null && text.length == 1 && newCursorPosition == 1) {
-            engine.typeCharacter(text.toString()); return true
-        }
-        engine.commitText(text.toString(), newCursorPosition); return true
+        engine.commitInput(text.toString(), newCursorPosition, typedKey = newCursorPosition == 1)
+        return true
     }
 
     override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
@@ -129,20 +120,17 @@ internal class EditorInputConnection(
     }
 
     override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText {
-        // 只返回光标周围的有界窗口，不再 getText() 拼全篇——大文件下那正是 OOM 来源。已设 IME_FLAG_NO_EXTRACT_UI，
-        // 主流输入法几乎不走提取式全文编辑；偏移相对窗口换算，selection 仍准确。partialStartOffset=-1 表示 text
-        // 即 [startOffset, startOffset+len) 的完整内容（非增量）。
-        val before = engine.textBeforeCursor(EXTRACT_WINDOW).toString()
-        val selected = engine.selectedText() ?: ""
-        val after = engine.textAfterCursor(EXTRACT_WINDOW).toString()
-        val (s, _) = engine.selectionOffsets()
+        // 只截取选区及其两侧窗口；全选时复用现有文本，避免再复制一遍。
+        val (start, end) = engine.selectionOffsets()
+        val from = (start - EXTRACT_WINDOW).coerceAtLeast(0)
+        val to = end + minOf(EXTRACT_WINDOW, engine.buffer.totalLength() - end)
         return ExtractedText().apply {
-            text = before + selected + after
-            startOffset = s - before.length
+            text = engine.buffer.substring(from, to)
+            startOffset = from
             partialStartOffset = -1
             partialEndOffset = -1
-            selectionStart = before.length
-            selectionEnd = before.length + selected.length
+            selectionStart = start - from
+            selectionEnd = end - from
         }
     }
 

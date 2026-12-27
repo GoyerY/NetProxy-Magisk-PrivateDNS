@@ -518,7 +518,7 @@ func TestCoreFeedCancellationUnblocksFullQueueAndAllStreams(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.start(client)
+	f.start(client, topicStatus|topicGroups)
 	for range 3 {
 		select {
 		case <-started:
@@ -900,5 +900,45 @@ func TestFileEventBatchHasFixedRefreshDeadline(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("持续事件无限推迟了刷新")
+	}
+}
+
+func TestCoreFeedStartsOnlyRequestedStreams(t *testing.T) {
+	for _, tc := range []struct {
+		topics int
+		count  int
+	}{{topicStatus, 2}, {topicGroups, 1}} {
+		var requests atomic.Int32
+		started := make(chan struct{}, 3)
+		api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests.Add(1)
+			if strings.HasSuffix(r.URL.Path, "/SubscribeGroups") != (tc.topics == topicGroups) {
+				t.Error(r.URL.Path)
+			}
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.(http.Flusher).Flush()
+			started <- struct{}{}
+			<-r.Context().Done()
+		}))
+		defer api.Close()
+		client, err := serviceapi.New(api.URL, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer client.Close()
+		f := newCoreFeed(testHub(t))
+		defer f.close()
+		f.start(client, tc.topics)
+		for range tc.count {
+			select {
+			case <-started:
+			case <-time.After(3 * time.Second):
+				t.Fatal("订阅未启动")
+			}
+		}
+		f.close()
+		if int(requests.Load()) != tc.count {
+			t.Fatal(requests.Load())
+		}
 	}
 }

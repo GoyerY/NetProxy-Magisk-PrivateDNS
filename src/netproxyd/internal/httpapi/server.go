@@ -33,7 +33,6 @@ import (
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/logfile"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/paths"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/platform"
-	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/service"
 )
 
 const (
@@ -510,14 +509,6 @@ func invalid(message string) error {
 }
 func busy() error {
 	return &contract.Error{Code: "api.busy", Message: "操作正在进行，请稍后再试", HTTPStatus: http.StatusConflict}
-}
-
-func (s *Server) controlOptions() service.Options {
-	return service.Options{Platform: s.options.Platform, CatalogRoot: s.options.CatalogRoot, HostConfig: s.options.HostConfig,
-		SingBoxConfig: paths.SingBoxConfig(s.options.SingBoxDir), InboundConfig: s.options.InboundConfig,
-		StateFile: s.options.StateFile, ProgressDir: s.options.ProgressDir,
-		WorkerPIDFile: s.options.WorkerPIDFile, SingBoxPath: s.options.SingBoxPath,
-		ServiceAPI: s.options.ServiceAPI, RequestTimeout: s.options.RequestTimeout}
 }
 
 type coreInfo struct {

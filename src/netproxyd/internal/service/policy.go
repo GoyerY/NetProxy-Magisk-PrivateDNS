@@ -644,7 +644,6 @@ func runWithPolicyCore[T any](ctx context.Context, options Options, state Record
 		return zero, policyError("api_failed", "核心策略组接口不可用")
 	}
 	defer cancel()
-	defer client.Close()
 	if err := confirmPolicyCore(ctx, options, state, client); err != nil {
 		return zero, err
 	}

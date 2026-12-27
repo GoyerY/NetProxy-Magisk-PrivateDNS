@@ -1,6 +1,5 @@
 package com.fanjv.netproxy.feature.catalog.presentation.nodes.edit
 
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -157,8 +156,7 @@ internal data class NodeEditDraft(
     }
 
     companion object {
-        fun parse(content: String): NodeEditDraft {
-            val root = Json.parseToJsonElement(content) as JsonObject
+        fun parse(root: JsonObject): NodeEditDraft {
             val outbound = root.outbound()
             val tls = outbound["tls"] as? JsonObject
             val transport = outbound["transport"] as? JsonObject

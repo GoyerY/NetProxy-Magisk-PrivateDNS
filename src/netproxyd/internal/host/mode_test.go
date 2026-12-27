@@ -259,7 +259,6 @@ func TestModeTargetCoreRestoresCacheAndReconcilesDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
 	start := func() func() {
 		command := exec.CommandContext(t.Context(), core, "run", "-c", path)
 		command.Dir = options.SingBoxDir
@@ -294,7 +293,7 @@ func TestModeTargetCoreRestoresCacheAndReconcilesDefault(t *testing.T) {
 		}
 	}
 	stop := start()
-	if err := service.SetMode(t.Context(), networkControlOptions(options), "Direct"); err != nil {
+	if err := service.SetMode(t.Context(), options.ServiceOptions(), "Direct"); err != nil {
 		t.Fatal(err)
 	}
 	stop()
@@ -318,7 +317,7 @@ func TestModeTargetCoreRestoresCacheAndReconcilesDefault(t *testing.T) {
 	if err != nil || loadErr != nil || mode.Current != "Proxy" || !slices.Equal(mode.Available, modes.Available) {
 		t.Fatalf("模式列表或实际模式与内核不一致: native=%+v parsed=%+v errors=%v/%v", mode, modes, err, loadErr)
 	}
-	if err := service.SetMode(t.Context(), networkControlOptions(options), "RuleAllowAds"); err != nil {
+	if err := service.SetMode(t.Context(), options.ServiceOptions(), "RuleAllowAds"); err != nil {
 		t.Fatal(err)
 	}
 	mode, err = client.Mode(t.Context())

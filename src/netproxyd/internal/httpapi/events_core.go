@@ -76,6 +76,7 @@ type coreFeed struct {
 	done           chan struct{}
 	identity       int64
 	generation     uint64
+	streamTopics   int
 	saved          host.ServiceState
 	groups         []serviceapi.Group
 	groupsReady    bool
@@ -100,7 +101,7 @@ func (f *coreFeed) stopStream() {
 	if f.cancel != nil {
 		f.cancel()
 		<-f.done
-		f.cancel, f.done = nil, nil
+		f.cancel, f.done, f.streamTopics = nil, nil, 0
 	}
 }
 
@@ -139,7 +140,8 @@ func (f *coreFeed) unavailable(message string) {
 }
 
 func (f *coreFeed) sync() bool {
-	if f.h.interests()&(topicStatus|topicGroups) == 0 {
+	topics := f.h.interests() & (topicStatus | topicGroups)
+	if topics == 0 {
 		if f.cancel != nil || f.identity != 0 {
 			f.reset(f.saved)
 		}
@@ -162,7 +164,7 @@ func (f *coreFeed) sync() bool {
 	if changed {
 		f.reset(state)
 	}
-	if next == f.identity {
+	if next == f.identity && (next == 0 || topics == f.streamTopics) {
 		if changed && next == 0 {
 			f.unavailable("核心未运行")
 		}
@@ -176,29 +178,49 @@ func (f *coreFeed) sync() bool {
 	started, err := client.Ready(ctx)
 	cancel()
 	if err != nil || started.UnixMilli != next {
-		client.Close()
 		return changed
 	}
 	// Ready 也是异步读取：建立流前再次核对状态文件，拒绝校准期间的替换。
 	current, err := f.h.readNative()
 	if err != nil || current != state || f.h.ctx.Err() != nil {
-		client.Close()
 		return changed
 	}
-	f.reset(state)
-	f.identity = next
-	f.unavailable("核心控制接口正在校准")
-	f.start(client)
+	if next != f.identity {
+		f.reset(state)
+		f.identity = next
+		if topics&topicStatus != 0 {
+			f.unavailable("核心控制接口正在校准")
+		}
+	} else {
+		// 同一核心增减订阅时只更换流，不重置仍在展示的状态。
+		f.stopStream()
+		f.generation++
+		if topics&topicGroups == 0 {
+			f.clearGroupWindow()
+			f.groups, f.groupsReady = nil, false
+		}
+		if topics&topicStatus == 0 {
+			f.statusReady = false
+		}
+		f.h.mu.Lock()
+		for name, event := range f.h.latest {
+			if event.topic&(topicGroups|topicStatus) != 0 && topics&event.topic == 0 {
+				delete(f.h.latest, name)
+			}
+		}
+		f.h.mu.Unlock()
+	}
+	f.start(client, topics)
 	return true
 }
 
-func (f *coreFeed) start(client *serviceapi.Client) {
+func (f *coreFeed) start(client *serviceapi.Client, topics int) {
+	f.streamTopics = topics
 	ctx, cancel := context.WithCancel(f.h.ctx)
 	f.cancel, f.done = cancel, make(chan struct{})
 	generation, done := f.generation, f.done
 	go func() {
 		defer close(done)
-		defer client.Close()
 		send := func(value coreEvent) error {
 			value.generation = generation
 			select {
@@ -218,21 +240,25 @@ func (f *coreFeed) start(client *serviceapi.Client) {
 			}
 		}
 		var tasks sync.WaitGroup
-		tasks.Go(func() {
-			finish(client.SubscribeStatus(ctx, time.Second, func(value serviceapi.Status) error {
-				return send(coreEvent{status: &value})
-			}))
-		})
-		tasks.Go(func() {
-			finish(client.SubscribeGroups(ctx, func(value []serviceapi.Group) error {
-				return send(coreEvent{groups: &value})
-			}))
-		})
-		tasks.Go(func() {
-			finish(client.SubscribeClashMode(ctx, func(value string) error {
-				return send(coreEvent{mode: &value})
-			}))
-		})
+		if topics&topicStatus != 0 {
+			tasks.Go(func() {
+				finish(client.SubscribeStatus(ctx, time.Second, func(value serviceapi.Status) error {
+					return send(coreEvent{status: &value})
+				}))
+			})
+			tasks.Go(func() {
+				finish(client.SubscribeClashMode(ctx, func(value string) error {
+					return send(coreEvent{mode: &value})
+				}))
+			})
+		}
+		if topics&topicGroups != 0 {
+			tasks.Go(func() {
+				finish(client.SubscribeGroups(ctx, func(value []serviceapi.Group) error {
+					return send(coreEvent{groups: &value})
+				}))
+			})
+		}
 		tasks.Wait()
 	}()
 }
@@ -242,7 +268,7 @@ func (f *coreFeed) refresh(topics int) {
 	ctx, cancel := context.WithTimeout(f.h.ctx, 3*time.Second)
 	defer cancel()
 	if topics&topicStatus != 0 {
-		data, err := service.ReadRecordedStatus(ctx, f.h.server.controlOptions())
+		data, err := service.ReadRecordedStatus(ctx, f.h.server.options.ServiceOptions())
 		f.statusReady = err == nil
 		if err != nil {
 			response := contract.Failure(ctx, err)
@@ -267,7 +293,7 @@ func (f *coreFeed) refresh(topics int) {
 		if f.identity > 0 {
 			f.publishGroups(epoch, false)
 		} else {
-			snapshot, err := service.ReadConfiguredPolicyGroups(ctx, f.h.server.controlOptions())
+			snapshot, err := service.ReadConfiguredPolicyGroups(ctx, f.h.server.options.ServiceOptions())
 			if err != nil {
 				response := contract.Failure(ctx, err)
 				f.h.emitAt(topicGroups, "groups", response, epoch)

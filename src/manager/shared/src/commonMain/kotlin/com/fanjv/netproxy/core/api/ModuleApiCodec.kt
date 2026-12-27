@@ -50,6 +50,9 @@ internal object ModuleStringSerializer : KSerializer<String> {
     }
 }
 
+internal val moduleJson = Json { ignoreUnknownKeys = true; explicitNulls = false }
+internal val moduleCodec = ModuleApiCodec(moduleJson)
+
 @OptIn(ExperimentalSerializationApi::class)
 class ModuleApiCodec(private val json: Json) {
     fun decode(status: Int, input: ModuleResponseBody): ModuleApiResponse {

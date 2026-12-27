@@ -9,7 +9,7 @@ import (
 
 func TestServiceConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	load := func(entries string) (*Endpoint, error) {
+	load := func(entries string) (*Client, error) {
 		t.Helper()
 		if err := os.WriteFile(path, []byte(`{"services":[`+entries+`]}`), 0600); err != nil {
 			t.Fatal(err)
@@ -19,7 +19,7 @@ func TestServiceConfig(t *testing.T) {
 	const api = `{"type":"api","listen":"127.0.0.1","listen_port":3456,"secret":"private-marker"}`
 	for addr, want := range map[string]string{"127.0.0.2": "127.0.0.2:3456", "0.0.0.0": "127.0.0.1:3456", "::": "[::1]:3456", "::1": "[::1]:3456"} {
 		e, err := load(`{"type":"other"},` + strings.Replace(api, "127.0.0.1", addr, 1))
-		if err != nil || e.address != want || e.secret != "private-marker" {
+		if err != nil || e.baseURL != "http://"+want || e.secret != "private-marker" {
 			t.Fatalf("listen %s: %v", addr, err)
 		}
 	}
@@ -27,6 +27,30 @@ func TestServiceConfig(t *testing.T) {
 		if _, err := load(invalid); err == nil || strings.Contains(err.Error(), "private-marker") {
 			t.Fatalf("invalid case %d accepted or leaked credentials", i)
 		}
+	}
+}
+
+func TestRuntimeReusesClientUntilActivation(t *testing.T) {
+	first, err := New("127.0.0.1:1234", "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := New("127.0.0.1:1234", "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &Runtime{}
+	for _, want := range []*Client{first, second} {
+		r.Activate(want)
+		for range 2 {
+			if got, err := r.Client(); err != nil || got != want {
+				t.Fatal("同一运行实例应复用客户端", err)
+			}
+		}
+	}
+	r.Activate(nil)
+	if _, err := r.Client(); err == nil {
+		t.Fatal("停用后不应继续使用旧客户端")
 	}
 }
 

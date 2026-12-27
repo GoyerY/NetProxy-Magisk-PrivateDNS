@@ -16,7 +16,7 @@ for (const [enabled, paths] of [
   ['module web windows linux', ['src/manager/shared/src/skikoMain/Input.kt', 'LICENSE', 'NOTICE']],
   ['module android web windows linux', ['src/manager/shared/build.gradle.kts', 'src/manager/gradle/libs.versions.toml',
     'src/manager/shared/src/commonMain/composeResources/files/sing-box.schema.json', 'src/manager/shared/src/newMain/App.kt',
-    'src/manager/android/src/main/res/drawable-nodpi/netproxy_icon_artwork.png', 'src/manager/android/src/main/assets/licenses/Scripta-LICENSE.txt']],
+    'src/manager/shared/artwork/drawable-nodpi/netproxy_icon_artwork.png', 'src/manager/android/src/main/assets/licenses/Scripta-LICENSE.txt']],
   ['module core android', ['src/netproxyd/android-platform/build.gradle.kts']],
   ['module core android windows linux', ['src/netproxyd/internal/host/app.go', 'src/defaults/config/singbox/config.json', 'src/defaults/inbound/android.json',
     '.github/workflows/ci.yml', '.github/workflows/build-windows.yml', '.github/workflows/build-linux.yml', '.github/actions/build-module/action.yml', '.github/workflows/publish-kernelsu.yml']],

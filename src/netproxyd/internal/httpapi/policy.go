@@ -19,7 +19,7 @@ func (s *Server) readPolicyGroups(ctx context.Context, r *http.Request) (contrac
 	case !query.Has("source"):
 		groups, err = host.ReadPolicyGroups(ctx, s.options)
 	case query.Get("source") == "config":
-		groups, err = service.ReadConfiguredPolicyGroups(ctx, s.controlOptions())
+		groups, err = service.ReadConfiguredPolicyGroups(ctx, s.options.ServiceOptions())
 	default:
 		return contract.Result{}, invalid("策略组来源无效")
 	}
@@ -74,7 +74,7 @@ func (s *Server) startPolicyDelay(plan service.PolicyDelayPlan) {
 	s.delayWG.Add(1)
 	s.delayMu.Unlock()
 
-	controls := s.controlOptions()
+	controls := s.options.ServiceOptions()
 	go func() {
 		defer s.delayWG.Done()
 		defer cancel()

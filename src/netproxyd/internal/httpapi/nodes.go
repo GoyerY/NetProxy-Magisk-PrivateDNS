@@ -18,7 +18,7 @@ func (s *Server) readNodes(ctx context.Context, r *http.Request) (contract.Resul
 	if err != nil {
 		return contract.Result{}, err
 	}
-	data, err := service.ReadNodes(ctx, s.controlOptions(), group)
+	data, err := service.ReadNodes(ctx, s.options.ServiceOptions(), group)
 	return contract.Success("node.list", "节点列表", data), err
 }
 
@@ -68,7 +68,7 @@ func (s *Server) addNode(ctx context.Context, r *http.Request) (contract.Result,
 	if err := input.decode(r); err != nil {
 		return contract.Result{}, err
 	}
-	data, err := host.NodeAppendContent(ctx, s.options, input.GroupID, []byte(input.Content), input.AllowInsecure)
+	data, err := host.NodeAppend(ctx, s.options, input.GroupID, input.Content, input.AllowInsecure)
 	return contract.Success("node.added", "节点已加入本地配置", data), err
 }
 
@@ -87,7 +87,7 @@ func (s *Server) editNode(ctx context.Context, r *http.Request) (contract.Result
 	if strings.TrimSpace(input.Content) == "" {
 		return contract.Result{}, invalid("节点内容不能为空")
 	}
-	data, err := host.NodeEditContent(ctx, s.options, group, tag, []byte(input.Content), input.AllowInsecure)
+	data, err := host.NodeEdit(ctx, s.options, group, tag, input.Content, input.AllowInsecure)
 	return contract.Success("node.edited", "节点已更新", data), err
 }
 
@@ -108,6 +108,6 @@ func (s *Server) importNodes(ctx context.Context, r *http.Request) (contract.Res
 	if err := input.decode(r); err != nil {
 		return contract.Result{}, err
 	}
-	data, err := host.NodeImportContent(ctx, s.options, input.GroupID, []byte(input.Content), input.AllowInsecure)
+	data, err := host.NodeImport(ctx, s.options, input.GroupID, input.Content, input.AllowInsecure)
 	return contract.Success("node.imported", "文件节点已加入本地配置", data), err
 }

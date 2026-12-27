@@ -36,7 +36,7 @@ func TestExportVLESSRealityRoundTrip(t *testing.T) {
 	if !strings.HasPrefix(result.Link, "vless://") || !strings.Contains(result.Link, "security=reality") {
 		t.Fatalf("unexpected link: %s", result.Link)
 	}
-	parsed, err := convert.Link(context.Background(), result.Link, false)
+	parsed, err := convert.Content(context.Background(), result.Link, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestExportSOCKSRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := convert.Link(context.Background(), result.Link, false)
+	parsed, err := convert.Content(context.Background(), result.Link, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestExportShadowsocksRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := convert.Link(context.Background(), result.Link, false)
+	parsed, err := convert.Content(context.Background(), result.Link, false)
 	if err != nil {
 		t.Fatal(err)
 	}

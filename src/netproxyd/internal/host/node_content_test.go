@@ -16,7 +16,7 @@ import (
 	"github.com/sagernet/sing-box/option"
 )
 
-func TestNodeImportContentAppendsSupportedFormats(t *testing.T) {
+func TestNodeImportAppendsSupportedFormats(t *testing.T) {
 	for name, content := range map[string]string{
 		"link":   "socks://example.test:1080#IMPORTED",
 		"base64": base64.StdEncoding.EncodeToString([]byte("socks://example.test:1080#IMPORTED")),
@@ -25,7 +25,7 @@ func TestNodeImportContentAppendsSupportedFormats(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			options := catalogFixture(t)
-			result, err := NodeImportContent(t.Context(), options, "default", []byte(content), false)
+			result, err := NodeImport(t.Context(), options, "default", content, false)
 			if err != nil || result.GroupID != "default" || result.NodeCount != 3 || result.Revision != 3 || result.StructureChanged {
 				t.Fatal("内容导入结果错误", result, err)
 			}
@@ -47,10 +47,10 @@ func TestNodeImportContentAppendsSupportedFormats(t *testing.T) {
 	}
 }
 
-func TestNodeImportContentAppliesAllowInsecure(t *testing.T) {
+func TestNodeImportAppliesAllowInsecure(t *testing.T) {
 	options := catalogFixture(t)
 	content := []byte(`{"outbounds":[{"type":"trojan","tag":"TLS","server":"example.test","server_port":443,"password":"fixture-password","tls":{"enabled":true}}]}`)
-	if _, err := NodeImportContent(t.Context(), options, "default", content, true); err != nil {
+	if _, err := NodeImport(t.Context(), options, "default", string(content), true); err != nil {
 		t.Fatal(err)
 	}
 	document, err := catalog.GroupProvider(t.Context(), options.CatalogRoot, "default")
@@ -83,16 +83,16 @@ func TestNodeContentDoesNotReadSystemPaths(t *testing.T) {
 	}
 	for name, mutate := range map[string]func() (catalog.MutationResult, error){
 		"content-import": func() (catalog.MutationResult, error) {
-			return NodeImportContent(t.Context(), options, "default", []byte(source), false)
+			return NodeImport(t.Context(), options, "default", source, false)
 		},
 		"empty-import": func() (catalog.MutationResult, error) {
-			return NodeImportContent(t.Context(), options, "default", nil, false)
+			return NodeImport(t.Context(), options, "default", "", false)
 		},
 		"content-append": func() (catalog.MutationResult, error) {
-			return NodeAppendContent(t.Context(), options, "default", []byte(source), false)
+			return NodeAppend(t.Context(), options, "default", source, false)
 		},
 		"content-edit": func() (catalog.MutationResult, error) {
-			return NodeEditContent(t.Context(), options, "default", "NODE", []byte(source), false)
+			return NodeEdit(t.Context(), options, "default", "NODE", source, false)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -111,15 +111,19 @@ func TestNodeContentDoesNotReadSystemPaths(t *testing.T) {
 	if err := os.WriteFile(inputFile, []byte("socks://example.test:1080#PRIVATE_INPUT"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NodeAppend(t.Context(), options, "default", inputFile, false); err != nil {
+	data, err := os.ReadFile(inputFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NodeAppend(t.Context(), options, "default", string(data), false); err != nil {
 		t.Fatal("私有内容文件无法安全添加节点", err)
 	}
-	if _, err := NodeEdit(t.Context(), options, "default", "NODE", inputFile, false); err != nil {
+	if _, err := NodeEdit(t.Context(), options, "default", "NODE", string(data), false); err != nil {
 		t.Fatal("私有内容文件无法安全编辑节点", err)
 	}
 }
 
-func TestNodeImportContentWaitsForLifecycleLock(t *testing.T) {
+func TestNodeImportWaitsForLifecycleLock(t *testing.T) {
 	options := catalogFixture(t)
 	lock, err := acquireLifecycleLock(options.StateFile)
 	if err != nil {
@@ -128,7 +132,7 @@ func TestNodeImportContentWaitsForLifecycleLock(t *testing.T) {
 	defer lock.release()
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	if _, err := NodeImportContent(ctx, options, "default", []byte("socks://example.test:1080#WAIT"), false); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := NodeImport(ctx, options, "default", "socks://example.test:1080#WAIT", false); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("内容导入绕过生命周期锁或丢失取消", err)
 	}
 	document, err := catalog.GroupProvider(t.Context(), options.CatalogRoot, "default")

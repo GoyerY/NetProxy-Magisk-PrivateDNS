@@ -2,6 +2,7 @@ package com.fanjv.netproxy.core.api
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.serializer
 import kotlinx.serialization.json.*
 
@@ -16,9 +17,13 @@ class ModuleApiException(
     val persisted: Boolean get() = ((data as? JsonObject)?.get("persisted") as? JsonPrimitive)?.let { !it.isString && it.booleanOrNull == true } == true
 }
 
+// 给 SSE 首帧一次机会，超时仍走原有 REST 读取。
+internal const val FIRST_FRAME_GRACE_MS = 200L
 internal const val RESPONSE_LIMIT = 8 * 1024 * 1024
 internal const val ICON_LIMIT = 256 * 1024
 internal const val DIAGNOSTIC_LIMIT = 64 * 1024 * 1024
+internal fun eventQuery(topics: Set<String>) = mapOf("topics" to topics.sorted().joinToString(","))
+
 private val eventNames = setOf("status", "traffic", "groups", "subscriptions", "connections")
 
 fun moduleRequestTimeout(path: String, mutation: Boolean): Int = when {
@@ -43,8 +48,7 @@ class NetProxyApiClient(
     private val transport: ModuleApiTransport,
     private val eventScope: CoroutineScope = CoroutineScope(SupervisorJob() + moduleRequestDispatcher),
 ) {
-    val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
-    private val codec = ModuleApiCodec(json)
+    val json get() = moduleJson
     private val interests = HashMap<String, Int>()
     private val topics = MutableStateFlow<Set<String>>(emptySet())
     private val connectionGeneration = MutableStateFlow(0L)
@@ -61,14 +65,14 @@ class NetProxyApiClient(
                 delay(wait)
                 wait = (wait * 2).coerceAtMost(15_000L)
             }
-        }.scan(ModuleEventSnapshot(generation)) { previous, event ->
+        }.buffer(1).scan(ModuleEventSnapshot(generation)) { previous, event ->
             when {
                 event.name == "reset" -> ModuleEventSnapshot(generation)
                 event.name.isEmpty() -> ModuleEventSnapshot(generation, error = ModuleApiException("api.disconnected", "模块事件连接已断开"))
-                else -> previous.copy(frames = previous.frames + (event.name to ModuleEventFrame(event.content, codec)))
+                else -> previous.copy(frames = previous.frames + (event.name to ModuleEventFrame(event.content, moduleCodec)))
             }
         }
-    }.onCompletion {
+    }.buffer(0).onCompletion {
         // 真正停止共享流后才释放本次前台会话的主题并丢弃快照。
         withModuleLock(interests) { topics.value = interests.keys.toSet() }
     }.stateIn(eventScope, SharingStarted.WhileSubscribed(2_000, 0), ModuleEventSnapshot())
@@ -100,6 +104,11 @@ class NetProxyApiClient(
         else if ("connections" in names && "connections" !in interests) topics.value = topics.value - "connections"
     }
 
+    internal inline fun <reified T> observeTopic(name: String): Flow<Result<T>> =
+        observe(setOf(name)).map { result ->
+            result.mapCatching { it.getValue(name).decode<T>() }
+        }.flowOn(eventScope.coroutineContext.minusKey(Job)).buffer(0)
+
     suspend fun get(path: String, query: Map<String, String> = emptyMap()) = request("GET", path, query = query)
     suspend fun reconnect(candidate: ApiConnection): ModuleApiResponse {
         val info = transport.reconnect(candidate)
@@ -112,15 +121,20 @@ class NetProxyApiClient(
     suspend fun patch(path: String, body: JsonObject) = request("PATCH", path, body, mutation = true)
     suspend fun delete(path: String, query: Map<String, String> = emptyMap()) = request("DELETE", path, query = query, mutation = true)
     suspend inline fun <reified T> read(path: String, query: Map<String, String> = emptyMap()): T =
-        read(path, query, serializer<T>())
-    suspend fun <T> read(path: String, query: Map<String, String>, serializer: kotlinx.serialization.KSerializer<T>): T =
-        request("GET", path, query = query) { status, input -> codec.decode(status, input, serializer) }
+        typed("GET", path, null, query, serializer<T>())
+
+    internal suspend inline fun <reified T> postTyped(path: String, body: JsonObject): T =
+        typed("POST", path, body, emptyMap(), serializer<T>())
+
+    @PublishedApi
+    internal suspend fun <T> typed(method: String, path: String, body: JsonObject?, query: Map<String, String>, serializer: KSerializer<T>): T =
+        request(method, path, body, query, mutation = method != "GET") { status, input -> moduleCodec.decode(status, input, serializer) }
     suspend fun download(path: String, query: Map<String, String>, destination: ModuleDownloadTarget) = transport.download(path, query, destination)
     suspend fun image(path: String) = transport.image(path)
 
     private suspend fun request(method: String, path: String, body: JsonObject? = null,
         query: Map<String, String> = emptyMap(), mutation: Boolean = false): ModuleApiResponse {
-        return request(method, path, body, query, mutation) { status, input -> codec.decode(status, input) }
+        return request(method, path, body, query, mutation) { status, input -> moduleCodec.decode(status, input) }
     }
 
     private suspend fun <T> request(method: String, path: String, body: JsonObject? = null,

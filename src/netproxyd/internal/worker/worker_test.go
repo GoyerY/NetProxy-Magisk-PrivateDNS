@@ -474,7 +474,7 @@ func TestUpdateGroupProviderWatchFailureDoesNotReload(t *testing.T) {
 }
 
 func TestRuntimeProviderMatchesRequiresExactNodeSet(t *testing.T) {
-	expected := map[string]struct{}{"keep": {}}
+	expected := map[string]bool{"keep": true}
 	if !runtimeProviderMatches([]serviceapi.GroupItem{{Tag: "fixture/keep"}}, "fixture", expected) {
 		t.Fatal("完全一致的 Provider 节点未通过验证")
 	}
@@ -773,14 +773,11 @@ func TestNextUpdateUsesNearestEnabledSubscription(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	options := newTestOptions(root)
-	options.HostConfig = filepath.Join(root, "netproxy.json")
-	options.Now = func() time.Time { return now }
-	got, err := NextUpdate(context.Background(), root, now)
+	schedule, err := subscriptionSchedule(t.Context(), root, now.Unix(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != now.Unix()+900 {
+	if got := schedule.Nearest; got != now.Unix()+900 {
 		t.Fatalf("nearest = %d, want %d", got, now.Unix()+900)
 	}
 }

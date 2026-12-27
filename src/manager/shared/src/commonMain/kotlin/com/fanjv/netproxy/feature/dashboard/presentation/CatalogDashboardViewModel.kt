@@ -2,6 +2,7 @@ package com.fanjv.netproxy.feature.dashboard.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.fanjv.netproxy.core.api.FIRST_FRAME_GRACE_MS
 import com.fanjv.netproxy.core.module.HostAvailability
 import com.fanjv.netproxy.core.module.ServiceControl
 import com.fanjv.netproxy.core.module.ServiceStatusSnapshot
@@ -95,7 +96,7 @@ class CatalogDashboardViewModel(
                 serviceStatusKnown = available && previous.serviceStatusKnown)
         }
         if (available && visible) {
-            if (!previous.connected) refreshSnapshot()
+            if (!previous.connected) refreshSnapshot(awaitFrame = previous.connection == null)
             startUptimeTicker()
             startEvents()
         } else if (!available) {
@@ -117,7 +118,7 @@ class CatalogDashboardViewModel(
         this.visible = visible
         if (visible) {
             if (_state.value.connected) {
-                refreshSnapshot()
+                refreshSnapshot(awaitFrame = _state.value.loading)
                 startUptimeTicker()
                 startEvents()
             }
@@ -168,7 +169,10 @@ class CatalogDashboardViewModel(
             repository.observe().collect { result ->
                 if (_state.value.operation.isEmpty()) {
                     result.fold(
-                        onSuccess = { readSnapshot(++stateRevision, it) },
+                        onSuccess = {
+                            snapshotJob?.cancel()
+                            readSnapshot(++stateRevision, it)
+                        },
                         onFailure = { error -> _state.update {
                             it.copy(loading = false, serviceStatusKnown = false, serviceError = error.userMessage())
                         } }
@@ -194,11 +198,14 @@ class CatalogDashboardViewModel(
         }
     }
 
-    private fun refreshSnapshot() {
+    private fun refreshSnapshot(awaitFrame: Boolean = false) {
         if (!_state.value.connected || _state.value.operation.isNotEmpty()) return
         val requestRevision = ++stateRevision
         snapshotJob?.cancel()
-        snapshotJob = viewModelScope.launch { readSnapshot(requestRevision) }
+        snapshotJob = viewModelScope.launch {
+            if (awaitFrame) delay(FIRST_FRAME_GRACE_MS)
+            if (requestRevision == stateRevision) readSnapshot(requestRevision)
+        }
     }
 
     private suspend fun readSnapshot(requestRevision: Long, event: ServiceStatusSnapshot? = null) {

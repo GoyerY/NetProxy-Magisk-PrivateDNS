@@ -26,8 +26,7 @@ class NodeRepository(private val client: NetProxyApiClient) {
         }, nodeTarget(nodeRef))
     }
 
-    suspend fun editJson(nodeRef: String, content: String) = edit(nodeRef, content)
-    suspend fun get(nodeRef: String): String = client.get("/nodes/detail", nodeTarget(nodeRef)).data.toString()
+    suspend fun get(nodeRef: String): JsonObject = client.read("/nodes/detail", nodeTarget(nodeRef))
     suspend fun export(nodeRef: String): ExportedNodeLink = client.read("/nodes/export", nodeTarget(nodeRef))
 
     suspend fun remove(nodeRef: String) { client.delete("/nodes", nodeTarget(nodeRef)) }

@@ -3,11 +3,14 @@ package com.fanjv.netproxy.core.ui.component
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.text.PlatformTextStyle
 import com.fanjv.netproxy.core.editor.input.plainText
 import com.fanjv.netproxy.core.editor.input.plainTextClipEntry
 import com.fanjv.netproxy.shared.resources.*
 import kotlinx.coroutines.CancellationException
 import org.jetbrains.compose.resources.stringResource
+
+internal actual fun platformNoFontPadding(): PlatformTextStyle? = null
 
 @Composable
 internal actual fun platformUiActions(): PlatformUiActions {

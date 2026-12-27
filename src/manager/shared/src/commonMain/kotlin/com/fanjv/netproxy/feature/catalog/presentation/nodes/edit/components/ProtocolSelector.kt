@@ -1,10 +1,6 @@
 package com.fanjv.netproxy.feature.catalog.presentation.nodes.edit.components
 
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.fanjv.netproxy.shared.resources.*
 import top.yukonga.miuix.kmp.basic.Card
 import com.fanjv.netproxy.core.ui.component.AppDropdown as OverlayDropdownPreference
@@ -15,15 +11,9 @@ internal fun ProtocolSelector(
     selectedProtocol: String,
     availableProtocols: List<String>,
     onProtocolSelected: (String) -> Unit,
-    modifier: Modifier = Modifier
 ) {
     val protocols = if (selectedProtocol in availableProtocols) availableProtocols else availableProtocols + selectedProtocol
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 12.dp)
-    ) {
+    Card(modifier = editorItem) {
         OverlayDropdownPreference(
             title = org.jetbrains.compose.resources.stringResource(Res.string.protocol_type),
             items = protocols.map(String::uppercase),
@@ -34,5 +24,3 @@ internal fun ProtocolSelector(
         )
     }
 }
-
-

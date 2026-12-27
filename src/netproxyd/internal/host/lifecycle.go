@@ -565,7 +565,7 @@ func InitializeHost(ctx context.Context, options Options, reason string) error {
 }
 
 func serviceResult(ctx context.Context, options Options, action string) (ServiceResult, error) {
-	status, err := service.ReadStatus(ctx, networkControlOptions(options))
+	status, err := service.ReadStatus(ctx, options.ServiceOptions())
 	if err != nil {
 		return ServiceResult{}, err
 	}
@@ -657,7 +657,6 @@ func serviceStartedAtMillis(ctx context.Context, options Options) (int64, error)
 	if err != nil {
 		return 0, err
 	}
-	defer client.Close()
 	return probeStartedAt(ctx, client)
 }
 
@@ -682,15 +681,15 @@ func waitForServiceReady(ctx context.Context, options Options, pid int, timeout 
 	if active == nil {
 		return 0, errors.New("缺少 Service API 运行配置")
 	}
-	candidate, err := serviceapi.Load(active.Config)
+	client, err := serviceapi.Load(active.Config)
 	if err != nil {
 		return 0, readyFailure(err)
 	}
-	client, err := candidate.Client()
-	if err != nil {
-		return 0, readyFailure(err)
-	}
-	defer client.Close()
+	defer func() {
+		if client != nil {
+			client.Close()
+		}
+	}()
 	probe, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	ticker := time.NewTicker(200 * time.Millisecond)
@@ -702,7 +701,8 @@ func waitForServiceReady(ctx context.Context, options Options, pid int, timeout 
 		}
 		if startedAt, err := probeStartedAt(probe, client); err == nil {
 			if previousStartedAtMillis == 0 || startedAt != previousStartedAtMillis {
-				active.Activate(candidate)
+				active.Activate(client)
+				client = nil
 				return startedAt, nil
 			}
 			lastError = errUnchangedCore

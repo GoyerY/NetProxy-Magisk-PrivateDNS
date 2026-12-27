@@ -1,7 +1,7 @@
 package com.fanjv.netproxy.feature.dashboard.presentation
 
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.Test
 
 class CatalogDashboardStateTest {
     @Test

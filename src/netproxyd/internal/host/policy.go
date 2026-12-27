@@ -14,7 +14,7 @@ import (
 )
 
 func ReadPolicyGroups(ctx context.Context, options Options) (service.PolicySnapshot, error) {
-	return service.ReadPolicyGroups(ctx, networkControlOptions(options))
+	return service.ReadPolicyGroups(ctx, options.ServiceOptions())
 }
 
 func SelectPolicyGroup(ctx context.Context, options Options, target service.PolicyTarget, member string) (service.PolicySnapshot, error) {
@@ -49,7 +49,7 @@ func SelectPolicyGroup(ctx context.Context, options Options, target service.Poli
 	if err != nil {
 		return snapshot, err
 	}
-	control := networkControlOptions(options)
+	control := options.ServiceOptions()
 	if live {
 		snapshot, err = service.SelectPolicyGroup(ctx, control, target, member)
 	} else {
@@ -148,7 +148,7 @@ func RequestPolicyDelay(ctx context.Context, options Options, target service.Pol
 		return err
 	}
 	defer release()
-	return service.RequestPolicyDelay(ctx, networkControlOptions(options), target)
+	return service.RequestPolicyDelay(ctx, options.ServiceOptions(), target)
 }
 
 // PreparePolicyDelay 持有生命周期锁校验运行中的策略组，并返回用于异步并发测速的计划。
@@ -158,7 +158,7 @@ func PreparePolicyDelay(ctx context.Context, options Options, target service.Pol
 		return service.PolicyDelayPlan{}, err
 	}
 	defer release()
-	return service.PreparePolicyDelay(ctx, networkControlOptions(options), target)
+	return service.PreparePolicyDelay(ctx, options.ServiceOptions(), target)
 }
 
 func lockPolicyOperation(ctx context.Context, options Options) (func(), error) {
