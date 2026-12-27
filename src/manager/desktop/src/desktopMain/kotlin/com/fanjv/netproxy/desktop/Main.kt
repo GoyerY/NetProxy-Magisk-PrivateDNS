@@ -10,7 +10,6 @@ import com.fanjv.netproxy.ManagerSession
 import com.fanjv.netproxy.RefreshOnResume
 import com.fanjv.netproxy.reportActions
 import com.fanjv.netproxy.feature.catalog.data.readNodeFile
-import com.fanjv.netproxy.feature.proxy.data.desktopDelays
 import com.fanjv.netproxy.NetProxyApp
 import com.fanjv.netproxy.core.api.ConnectionStore
 import com.fanjv.netproxy.core.api.LocalHttpTransport
@@ -60,7 +59,7 @@ fun main() = application {
         val parent = window
         val version = remember { System.getProperty("netproxy.client.version", "") }
         access.RefreshOnResume(keepActiveInBackground = true)
-        ManagerSession(api, scope, remember { desktopDelays(preferences.node("policyDelays")) }) { models ->
+        ManagerSession(api, scope) { models ->
             NetProxyApp(
                 models = models,
                 access = access,

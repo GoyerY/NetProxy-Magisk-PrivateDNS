@@ -333,12 +333,13 @@ func TestNativePolicyTargetCoreSelectionPersistsByGroup(t *testing.T) {
 	}
 	run(func(identity int64) {
 		selectAuto(identity)
-		if err := client.URLTest(ctx, "Auto"); err != nil {
+		target := service.PolicyTarget{CoreStartedAtMillis: identity, GroupTag: "Auto"}
+		if err := RequestPolicyDelay(ctx, options, target); err != nil {
 			t.Fatal(err)
 		}
 		waitAuto("Auto test/healthy", "")
 		probe.Close()
-		if err := client.URLTest(ctx, "Auto"); err != nil {
+		if err := RequestPolicyDelay(ctx, options, target); err != nil {
 			t.Fatal(err)
 		}
 		// 所有测速记录失效时，当前核心回退到支持该网络的首个成员。

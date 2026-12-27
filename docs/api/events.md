@@ -34,6 +34,8 @@ async function watch(address, secret, signal, receive) {
 
 每个事件的 data 行本身是完整响应对象。先检查 schema、ok 和 code。status 为服务状态；traffic.available 为 false 时清空速率，只有 started_at_millis 与 status.core_started_at_millis 相同且非零才能合并。groups 为完整策略组快照，运行时变化可在 40 毫秒窗口内合并。subscriptions 包含全部 Catalog 分组摘要，不含编辑凭据。
 
+手动和自动测速共用 `groups`。按最新快照中的 `url_test_delay`（毫秒）展示延迟，缺失或为 0 表示没有有效值。一次测速可能收到多条相同的快照，也可能同时收到选择变化。事件不含测速任务标识或整组完成标志。
+
 `GET /api/v1/service` 和 SSE `traffic` 的 `status` 直接返回 `memory_percent`，表示 sing-box 已用内存占设备总内存的百分比，缺少采样时为 `null`。这与 `/info` 中的 netproxyd 自身运行时内存诊断指标无关。
 
 <!-- api:events -->

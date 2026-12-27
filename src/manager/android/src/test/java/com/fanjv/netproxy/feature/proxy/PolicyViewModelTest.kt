@@ -7,20 +7,16 @@ import com.fanjv.netproxy.core.api.ModuleHttpResponse
 import com.fanjv.netproxy.core.api.TestApiTransport
 import com.fanjv.netproxy.core.api.apiSuccess
 import com.fanjv.netproxy.core.ui.UiText
-import com.fanjv.netproxy.feature.proxy.data.PolicyDelayStore
-import com.fanjv.netproxy.feature.proxy.data.PolicyDelays
 import com.fanjv.netproxy.feature.proxy.data.PolicyGroup
 import com.fanjv.netproxy.feature.proxy.data.PolicyMember
 import com.fanjv.netproxy.feature.proxy.data.PolicyRepository
 import com.fanjv.netproxy.feature.proxy.data.PolicySnapshot
 import com.fanjv.netproxy.feature.proxy.data.withRuntime
-import com.fanjv.netproxy.feature.proxy.presentation.ManualPolicyTest
 import com.fanjv.netproxy.feature.proxy.presentation.PolicyData
 import com.fanjv.netproxy.feature.proxy.presentation.PolicyState
 import com.fanjv.netproxy.feature.proxy.presentation.PolicyViewModel
 import com.fanjv.netproxy.feature.proxy.presentation.displayMembers
 import com.fanjv.netproxy.feature.proxy.presentation.displayName
-import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.seconds
@@ -34,7 +30,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,9 +41,10 @@ class PolicyViewModelTest {
         val member = PolicyMember("node", "socks")
         val group = PolicyGroup("Proxy", "selector", false, listOf(member))
         val config = PolicySnapshot(listOf(group), false, 0)
-        val running = PolicySnapshot(listOf(group.copy(selectable = true, selected = "node")), true, 1)
-        val delays = PolicyDelays(1, mapOf("Proxy" to mapOf("node" to 42)))
-        val state = PolicyState(PolicyData(config, running, delays = delays))
+        val running = PolicySnapshot(
+            listOf(group.copy(items = listOf(member.copy(delay = 42)), selectable = true, selected = "node")), true, 1,
+        )
+        val state = PolicyState(PolicyData(config, running))
         val initial = state.snapshot!!
         assertEquals(42, initial.groups.single().items.single().delay)
         assertEquals("node", initial.groups.single().selected)
@@ -203,7 +199,8 @@ class PolicyViewModelTest {
             resume.complete(apiSuccess(snapshot(selected = "Example/日本")))
             withTimeout(5_000) { vm.state.first { it.live && it.selected() == "Example/日本" } }
 
-            vm.refresh(showProgress = true)
+            vm.setVisible(false)
+            vm.setVisible(true)
             withTimeout(5_000) { reads.receive() }.complete(apiSuccess(snapshot(live = false)))
             val stopped = withTimeout(5_000) { vm.state.first { it.data.runtimeConfirmed && it.data.runtime?.live == false } }
             assertEquals("", stopped.selected())
@@ -213,43 +210,66 @@ class PolicyViewModelTest {
         }
     }
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    @Test fun nestedGroupShowsLoadingAndOnlyTestedLeavesTimeOut() = runTest(timeout = 5.seconds) {
-        fun nested(live: Boolean) = snapshot(live = live).replaceFirst("\"tag\":\"Example/日本\",\"type\":\"vless\"", "\"tag\":\"Auto\",\"type\":\"urltest\"")
+    @Test fun nestedTestUsesGroupsEventsRatherThanTheAcknowledgement() = runTest(timeout = 5.seconds) {
+        val acknowledged = CompletableDeferred<Unit>()
+        val events = Channel<ModuleEvent>(Channel.UNLIMITED)
+        var requests = 0
+        fun nested(live: Boolean, direct: Int = 0, delay: Int = 0) =
+            snapshot(live = live, directDelay = direct, delay = delay)
+                .replaceFirst("\"tag\":\"Example/日本\",\"type\":\"vless\"", "\"tag\":\"Auto\",\"type\":\"urltest\"")
         val transport = object : TestApiTransport() {
             override suspend fun respond(request: ApiTestRequest): ModuleHttpResponse = when {
-                request.path == "/policy-groups/delay" -> apiSuccess("{}", "policy.delay_requested")
+                request.path == "/policy-groups/delay" -> {
+                    requests++
+                    accepted("Work / 组").also { acknowledged.complete(Unit) }
+                }
                 else -> apiSuccess(nested(request.query["source"] != "config"))
             }
-            override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit) = awaitCancellation()
+            override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit) {
+                for (event in events) consume(event)
+            }
         }
         val vm = PolicyViewModel(PolicyRepository(NetProxyApiClient(transport, backgroundScope)), backgroundScope)
         vm.setVisible(true)
-        // 在测试调度器上观察状态，避免跨线程等待时虚拟时钟先跳到测速截止时间。
         vm.state.first { it.live }
         fun latency() = vm.state.value.run { latency(snapshot!!.groups.last().items.single()) }
         assertEquals(null, latency())
         vm.delay("Work / 组")
-        vm.state.first { it.manualTests.isNotEmpty() }
+        val pending = vm.state.value
+        assertEquals(setOf("Work / 组", "Auto", "direct", "Example/日本"), pending.testing)
+        assertEquals("testing...", pending.latency(pending.snapshot!!.groups.first().items.last()))
         assertEquals("testing...", latency())
-        advanceTimeBy(15_999L)
+        assertFalse(pending.canTest(pending.snapshot!!.groups.last()))
+        assertTrue(pending.canSelect(pending.snapshot!!.groups.first(), pending.snapshot!!.groups.first().items.first()))
+        vm.delay("Auto")
+        acknowledged.await()
+        testScheduler.runCurrent()
+        assertEquals(1, requests)
+        assertEquals(pending.testing, vm.state.value.testing)
         assertEquals("testing...", latency())
-        advanceTimeBy(2L)
-        vm.state.first { it.manualTests.isEmpty() }
-        assertEquals("timeout", latency())
-        assertTrue(vm.state.value.manualTests.isEmpty())
+        events.send(ModuleEvent("groups", apiSuccess(nested(true, direct = 18)).content))
+        val done = vm.state.first { it.snapshot!!.groups.first().items.first().delay == 18 }
+        assertEquals("failed", latency())
+        assertTrue(done.testing.isEmpty())
+        assertEquals(pending.testing, done.tested)
+        events.send(ModuleEvent("groups", apiSuccess(nested(true, direct = 18, delay = 25)).content))
+        vm.state.first { it.snapshot!!.groups.last().items.single().delay == 25 }
+        assertEquals("25", latency())
         vm.setVisible(false)
         assertEquals(null, latency())
     }
 
     @Test fun blockRemainsSelectableButNeverHoldsUpDirectTest() = runTest(timeout = 5.seconds) {
         fun groups(live: Boolean, direct: Int = 0) = snapshot(
-            live = live, delay = 1, directDelay = direct, delayTime = Instant.now().epochSecond + direct,
+            live = live, delay = 1, directDelay = direct, delayTime = 100L + direct,
         ).replace("\"type\":\"vless\"", "\"type\":\"block\"")
         val result = CompletableDeferred<Unit>()
         val transport = object : TestApiTransport() {
             override suspend fun respond(request: ApiTestRequest): ModuleHttpResponse = when {
-                request.path == "/policy-groups/delay" -> apiSuccess("{}", "policy.delay_requested")
+                request.path == "/policy-groups/delay" -> {
+                    result.await()
+                    accepted("Work / 组")
+                }
                 else -> apiSuccess(groups(request.query["source"] != "config"))
             }
             override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit) {
@@ -268,139 +288,188 @@ class PolicyViewModelTest {
         assertTrue(initial.canTest(selector))
         assertEquals(0, block.delay)
         vm.delay(selector.tag)
-        val pending = vm.state.first { it.manualTests.isNotEmpty() }
-        assertEquals(setOf(direct.tag), pending.manualTests.getValue(selector.tag).previous.keys)
+        val pending = vm.state.first { it.testing.isNotEmpty() }
+        assertEquals(setOf(selector.tag, direct.tag), pending.testing)
         assertEquals("testing...", pending.latency(direct))
         assertEquals(null, pending.latency(block))
         result.complete(Unit)
-        val done = vm.state.first { it.manualTests.isEmpty() }
+        val done = vm.state.first { it.testing.isEmpty() && it.snapshot!!.groups.first().items.first().delay == 24 }
         assertEquals("24", done.latency(done.snapshot!!.groups.first().items.first()))
-        assertTrue(done.timedOut.isEmpty())
+        assertEquals(null, done.latency(block))
     }
 
-    @Test fun manualResultMustBeFreshAndBelongToARequestedMember() {
-        val previous = PolicyMember("fixture", "socks", delay = 80, delayTime = 200)
-        val test = ManualPolicyTest(1234, 200, mapOf(previous.tag to previous))
-        assertFalse(test.isNew(previous))
-        assertFalse(test.isNew(previous.copy(delayTime = 199, delay = 81)))
-        assertFalse(test.isNew(previous.copy(delayTime = 0)))
-        assertFalse(test.isNew(previous.copy(delayTime = 201, delay = 0)))
-        assertFalse(test.isNew(previous.copy(delayTime = 201, tag = "other")))
-        assertTrue(test.isNew(previous.copy(delayTime = 201)))
-        assertTrue(test.isNew(previous.copy(delay = 81)))
-    }
-
-    @Test fun manualDelaysSurviveReopeningAndAreNotReusedForAnotherCore() = runBlocking {
-        var stored: String? = null
-        val timestamp = Instant.now().epochSecond
-        var live = snapshot(delay = 90, delayTime = timestamp - 1)
-        var requests = 0
-        val requested = CompletableDeferred<Unit>()
-        val acknowledge = CompletableDeferred<Unit>()
+    @Test fun unchangedNotificationCanReportAllFailedButSelectionAloneCannot() = runTest(timeout = 5.seconds) {
         val events = Channel<ModuleEvent>(Channel.UNLIMITED)
-        val scope = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext.job))
         val transport = object : TestApiTransport() {
-            override suspend fun respond(request: ApiTestRequest): ModuleHttpResponse = when {
-                request.path == "/policy-groups/delay" -> {
-                    requests++
-                    requested.complete(Unit)
-                    acknowledge.await()
-                    apiSuccess("{}", "policy.delay_requested")
-                }
-                request.query["source"] == "config" -> apiSuccess(snapshot(live = false))
-                else -> apiSuccess(live)
+            override suspend fun respond(request: ApiTestRequest) = when (request.path) {
+                "/policy-groups/delay" -> accepted(request.text("group_tag"))
+                else -> apiSuccess(snapshot(live = request.query["source"] != "config"))
             }
-
             override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit) {
                 for (event in events) consume(event)
             }
         }
-        fun open() = PolicyViewModel(
-            PolicyRepository(NetProxyApiClient(transport, scope)), scope, PolicyDelayStore({ stored }, { stored = it }),
-        ).also { it.setVisible(true) }
-        fun PolicyState.delaysByGroup() = snapshot?.groups?.map { group -> group.items.map { it.delay } }
-        suspend fun publish(snapshot: String) {
-            live = snapshot
-            events.send(ModuleEvent("groups", apiSuccess(live).content))
-        }
-        suspend fun PolicyViewModel.awaitLive() = withTimeout(5_000) { state.first { it.live } }
+        val vm = PolicyViewModel(PolicyRepository(NetProxyApiClient(transport, backgroundScope)), backgroundScope)
+        vm.setVisible(true)
+        vm.state.first { it.live }
+        vm.delay("Auto")
+        testScheduler.runCurrent()
+        val selected = ModuleEvent("groups", apiSuccess(snapshot(selected = "Example/日本")).content)
+        events.send(selected)
+        val changed = vm.state.first { it.snapshot!!.groups.first().selected == "Example/日本" }
+        assertTrue(changed.tested.isEmpty())
+        assertEquals("testing...", changed.latency(changed.snapshot!!.groups.last().items.single()))
+        events.send(selected)
+        val failed = vm.state.first { it.tested.isNotEmpty() }
+        assertEquals("failed", failed.latency(failed.snapshot!!.groups.last().items.single()))
+        assertEquals(null, failed.latency(failed.snapshot!!.groups.first().items.first()))
 
-        try {
-            val first = open()
-            assertEquals(listOf(listOf(0, 90), listOf(90)), first.awaitLive().delaysByGroup())
-            first.delay("Work / 组")
-            withTimeout(5_000) { requested.await() }
-            publish(snapshot(selected = "Example/日本", delay = 41, delayTime = timestamp + 5))
-            withTimeout(5_000) { first.state.first { it.data.runtime?.groups?.first()?.selected == "Example/日本" } }
-            acknowledge.complete(Unit)
-            withTimeout(5_000) { first.state.first { !it.operating } }
-            assertEquals(listOf(listOf(0, 41), listOf(41)), first.state.value.delaysByGroup())
 
-            // A later frame delivers the second result without overwriting the first one.
-            publish(snapshot(delay = 42, delayTime = timestamp + 6, directDelay = 20))
-            val measured = listOf(listOf(20, 41), listOf(41))
-            withTimeout(5_000) { first.state.first { it.delaysByGroup() == measured } }
-            first.setVisible(false)
-            first.setVisible(true)
-            assertEquals(measured, first.awaitLive().delaysByGroup())
-            first.setVisible(false)
-
-            // The replacement ViewModel only sees serialized preferences and a fresh API response.
-            val reopened = open()
-            assertEquals(measured, reopened.awaitLive().delaysByGroup())
-            live = snapshot(delay = 23, delayTime = timestamp + 7, identity = 1235)
-            reopened.refresh(showProgress = true)
-            val restarted = withTimeout(5_000) {
-                reopened.state.first { it.live && it.snapshot?.coreIdentity == 1235L }
-            }
-            assertEquals(listOf(listOf(0, 23), listOf(23)), restarted.delaysByGroup())
-            assertEquals(PolicyDelays(1235), PolicyDelayStore({ stored }, {}).load())
-            assertEquals(1, requests)
-        } finally {
-            scope.cancel()
-        }
+        // 新通知未到达时，已测失败的节点也只显示加载状态。
+        vm.delay("Work / 组")
+        testScheduler.runCurrent()
+        assertEquals("testing...", vm.state.value.run { latency(snapshot!!.groups.last().items.single()) })
+        events.send(ModuleEvent("groups", apiSuccess(snapshot(selected = "Example/日本", delay = 57)).content))
+        val latest = vm.state.first { it.snapshot!!.groups.last().items.single().delay == 57 }
+        assertEquals("failed", latest.latency(latest.snapshot!!.groups.first().items.first()))
+        assertEquals("57", latest.latency(latest.snapshot!!.groups.last().items.single()))
     }
 
-    @Test fun onlyManualRefreshShowsRefreshIndicatorAndKeepsExistingCards() = runBlocking {
-        val initial = CompletableDeferred<Unit>()
+    @Test fun oldDelayStaysHiddenUntilItsOwnResultAndOtherGroupsCanFinishEarlier() = runTest(timeout = 5.seconds) {
+        val events = Channel<ModuleEvent>(Channel.UNLIMITED)
+        fun groups(direct: Int, node: Int, live: Boolean = true) =
+            snapshot(live = live, directDelay = direct, delay = node)
+        val transport = object : TestApiTransport() {
+            override suspend fun respond(request: ApiTestRequest) = when (request.path) {
+                "/policy-groups/delay" -> accepted(request.text("group_tag"))
+                else -> apiSuccess(groups(80, 95, request.query["source"] != "config"))
+            }
+            override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit) {
+                for (event in events) consume(event)
+            }
+        }
+        val vm = PolicyViewModel(PolicyRepository(NetProxyApiClient(transport, backgroundScope)), backgroundScope)
+        fun PolicyState.labels() = snapshot!!.groups.first().items.map(::latency)
+        vm.setVisible(true)
+        assertEquals(listOf("80", "95"), vm.state.first { it.live }.labels())
+        vm.delay("Work / 组")
+        vm.delay("Auto")
+        testScheduler.runCurrent()
+        assertEquals(listOf("testing...", "testing..."), vm.state.value.labels())
+        events.send(ModuleEvent("groups", apiSuccess(groups(80, 95)).content))
+        testScheduler.runCurrent()
+        assertEquals(listOf("testing...", "testing..."), vm.state.value.labels())
+        events.send(ModuleEvent("groups", apiSuccess(groups(80, 34)).content))
+        val partial = vm.state.first { it.snapshot!!.groups.first().items.last().delay == 34 }
+        assertEquals(listOf("testing...", "34"), partial.labels())
+        events.send(ModuleEvent("groups", apiSuccess(groups(0, 34)).content))
+        val done = vm.state.first { it.testing.isEmpty() }
+        assertEquals(listOf("failed", "34"), done.labels())
+    }
+
+    @Test fun coreChangeCancelsInflightTestAndDropsItsResults() = runTest(timeout = 5.seconds) {
+        val started = CompletableDeferred<Unit>()
+        val restarted = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        val transport = object : TestApiTransport() {
+            override suspend fun respond(request: ApiTestRequest): ModuleHttpResponse {
+                if (request.path != "/policy-groups/delay") return apiSuccess(snapshot(live = request.query["source"] != "config"))
+                try {
+                    started.complete(Unit)
+                    awaitCancellation()
+                } finally {
+                    cancelled.complete(Unit)
+                }
+            }
+
+            override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit) {
+                restarted.await()
+                consume(ModuleEvent("groups", apiSuccess(snapshot(identity = 1235, delay = 25)).content))
+                awaitCancellation()
+            }
+        }
+        val vm = PolicyViewModel(PolicyRepository(NetProxyApiClient(transport, backgroundScope)), backgroundScope)
+        vm.setVisible(true)
+        vm.state.first { it.live }
+        vm.delay("Auto")
+        started.await()
+        restarted.complete(Unit)
+        cancelled.await()
+        val current = vm.state.first { it.snapshot?.coreIdentity == 1235L }
+        assertTrue(current.testing.isEmpty())
+        assertFalse(current.noticeIsError)
+        assertEquals(25, current.snapshot!!.groups.last().items.single().delay)
+    }
+
+    @Test fun rejectedTestKeepsLastCoreMeasurement() = runTest(timeout = 5.seconds) {
+        val transport = object : TestApiTransport() {
+            override suspend fun respond(request: ApiTestRequest) = when (request.path) {
+                "/policy-groups/delay" -> error("unavailable")
+                else -> apiSuccess(snapshot(live = request.query["source"] != "config", delay = 80, delayTime = 200))
+            }
+            override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit) = awaitCancellation()
+        }
+        val vm = PolicyViewModel(PolicyRepository(NetProxyApiClient(transport, backgroundScope)), backgroundScope)
+        vm.setVisible(true)
+        vm.state.first { it.live }
+        vm.delay("Auto")
+        val state = vm.state.first { it.testing.isEmpty() }
+        assertTrue(state.noticeIsError)
+        assertTrue(state.tested.isEmpty())
+        assertEquals("80", state.latency(state.snapshot!!.groups.last().items.single()))
+    }
+
+    @Test fun disconnectClearsTestEvenIfNoResultArrives() = runTest(timeout = 5.seconds) {
+        val disconnect = CompletableDeferred<Unit>()
+        val transport = object : TestApiTransport() {
+            override suspend fun respond(request: ApiTestRequest) = when (request.path) {
+                "/policy-groups/delay" -> accepted("Auto")
+                else -> apiSuccess(snapshot(live = request.query["source"] != "config", delay = 80))
+            }
+            override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit) {
+                disconnect.await()
+                error("offline")
+            }
+        }
+        val vm = PolicyViewModel(PolicyRepository(NetProxyApiClient(transport, backgroundScope)), backgroundScope)
+        vm.setVisible(true)
+        vm.state.first { it.live }
+        vm.delay("Auto")
+        assertTrue(vm.state.value.testing.isNotEmpty())
+        disconnect.complete(Unit)
+        val restored = vm.state.first { it.live && it.testing.isEmpty() }
+        assertTrue(restored.tested.isEmpty())
+        assertEquals("80", restored.latency(restored.snapshot!!.groups.last().items.single()))
+    }
+
+    @Test fun onlyInitialLoadShowsProgressAndResumeKeepsExistingCards() = runTest(timeout = 5.seconds) {
         val finish = CompletableDeferred<Unit>()
-        val scope = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext.job))
-        val requests = CopyOnWriteArrayList<ApiTestRequest>()
+        val requests = mutableListOf<ApiTestRequest>()
         var reads = 0
         val transport = TestApiTransport { request ->
             requests += request
-            if (request.query.isEmpty()) {
-                apiSuccess(snapshot(live = false))
-            } else if (++reads == 1) {
-                initial.await()
-                apiSuccess(snapshot(live = false))
-            } else {
+            if (request.query["source"] == "config" && ++reads > 1) {
                 finish.await()
                 apiSuccess(snapshot(selected = "Example/日本", live = false))
+            } else {
+                apiSuccess(snapshot(live = false))
             }
         }
-        val vm = PolicyViewModel(PolicyRepository(NetProxyApiClient(transport, scope)), scope)
-        try {
-            vm.setVisible(true)
-            assertTrue(vm.state.value.loading)
-            assertFalse(vm.state.value.refreshing)
-            initial.complete(Unit)
-            withTimeout(5_000) { vm.state.first { !it.loading && it.stopped } }
-            vm.refresh(showProgress = true)
-            assertTrue(vm.state.value.refreshing)
-            assertEquals("direct", vm.state.value.snapshot?.groups?.first()?.configuredDefault)
-            finish.complete(Unit)
-            val updated = withTimeout(5_000) { vm.state.first { !it.loading } }
-            assertFalse(updated.refreshing)
-            assertEquals("Example/日本", updated.snapshot?.groups?.first()?.configuredDefault)
-            // 在测试协程中检查两轮完整请求，避免后台协程的断言脱离测试结果。
-            assertEquals(4, requests.size)
-            assertTrue(requests.all { it.path == "/policy-groups" && !it.mutation })
-            assertEquals(2, requests.count { it.query.isEmpty() })
-            assertEquals(2, requests.count { it.query == mapOf("source" to "config") })
-        } finally {
-            scope.cancel()
-        }
+        val vm = PolicyViewModel(PolicyRepository(NetProxyApiClient(transport, backgroundScope)), backgroundScope)
+        vm.setVisible(true)
+        assertTrue(vm.state.value.loading)
+        vm.state.first { !it.loading && it.stopped }
+        vm.setVisible(false)
+        vm.setVisible(true)
+        val resumed = vm.state.first { it.stopped }
+        assertFalse(resumed.loading)
+        assertEquals("direct", resumed.snapshot?.groups?.first()?.configuredDefault)
+        finish.complete(Unit)
+        vm.state.first { it.snapshot?.groups?.first()?.configuredDefault == "Example/日本" }
+        assertEquals(4, requests.size)
+        assertTrue(requests.all { it.path == "/policy-groups" && !it.mutation })
+        assertEquals(2, requests.count { it.query.isEmpty() })
+        assertEquals(2, requests.count { it.query == mapOf("source" to "config") })
     }
 
     @Test fun runtimeMetadataCannotAddRemoveOrReorderConfiguredCards() {
@@ -546,9 +615,10 @@ class PolicyViewModelTest {
         }
     }
 
-    @Test fun offlineDefaultAndAsynchronousDelayUseDifferentContracts() = runBlocking {
+    @Test fun offlineDefaultAndAsyncDelayUseDifferentContracts() = runBlocking {
         val calls = CopyOnWriteArrayList<ApiTestRequest>()
         val coreStarted = CompletableDeferred<Unit>()
+        val requested = CompletableDeferred<Unit>()
         val saved = AtomicReference("direct")
         val scope = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext.job))
         val transport = policyTransport(beforeLive = { coreStarted.await() }) { request ->
@@ -565,7 +635,8 @@ class PolicyViewModelTest {
                 "/policy-groups/delay" -> {
                     assertEquals("Auto", request.text("group_tag"))
                     assertEquals("1234", request.text("core_started_at_millis"))
-                    apiSuccess("{}", "policy.delay_requested")
+                    requested.complete(Unit)
+                    accepted("Auto")
                 }
                 else -> error("Unexpected request ${request.path}")
             }
@@ -597,16 +668,20 @@ class PolicyViewModelTest {
             coreStarted.complete(Unit)
             withTimeout(5_000) { vm.state.first { it.live } }
             vm.delay("Auto")
-            withTimeout(5_000) { vm.state.first { !it.operating } }
-            assertEquals(2, calls.count { it.mutation })
-            assertEquals(setOf("Auto"), vm.state.value.manualTests.keys)
+            withTimeout(5_000) { requested.await() }
+            assertTrue(vm.state.value.testing.isNotEmpty())
+            assertEquals(1, calls.count { it.mutation })
+            assertEquals(1, calls.count { it.path == "/policy-groups/delay" })
             assertEquals(0, vm.state.value.snapshot?.groups?.last()?.items?.single()?.delay)
             vm.setVisible(false)
-            assertTrue(vm.state.value.manualTests.isEmpty())
+            assertTrue(vm.state.value.testing.isEmpty())
         } finally {
             scope.cancel()
         }
     }
+
+    private fun accepted(group: String) =
+        apiSuccess("""{"core_started_at_millis":1234,"group_tag":"$group"}""", "policy.delay_requested").copy(status = 202)
 
     private fun groupsEvent() = ModuleEvent("groups", apiSuccess(snapshot()).content)
 

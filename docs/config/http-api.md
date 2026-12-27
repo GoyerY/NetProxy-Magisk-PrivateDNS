@@ -5,8 +5,8 @@
 | 本机端口 | 用途 |
 | --- | --- |
 | `9090` | NetProxy 管理 API，供管理器、Web 和第三方客户端使用 |
-| `9091` | sing-box Service API，由主配置的 `services` 控制 |
-| `9092` | Clash API，由主配置的 `experimental.clash_api` 控制 |
+| `9091` | sing-box Service API，用于状态同步、控制和测速，由主配置的 `services` 控制 |
+| `9092` | Clash API，供第三方客户端使用，由主配置的 `experimental.clash_api` 控制 |
 | `7080` | mixed 代理入口，位于 `inbounds`，不是管理 API |
 
 三个 API 的初始密钥都是 `NETPROXY`，但分别配置。修改管理密钥不会同时修改内核密钥。已有安装请以实际配置为准。

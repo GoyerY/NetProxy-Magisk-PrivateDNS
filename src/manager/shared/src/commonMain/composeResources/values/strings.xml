@@ -38,7 +38,7 @@
     <string name="policy_group_selected_count">Selected: %1$d</string>
     <string name="policy_group_no_choices">No options available</string>
     <string name="policy_empty">No policy groups configured</string>
-    <string name="policy_runtime_unavailable">Current selection unavailable. Pull down to refresh.</string>
+    <string name="policy_runtime_unavailable">Current selection unavailable.</string>
     <string name="policy_providers_unavailable">Providers unavailable offline: %1$s</string>
     <string name="inbound_read_failed">Cannot read inbound configuration</string>
     <string name="network_read_failed">Cannot read network matching configuration</string>
@@ -93,8 +93,7 @@
     <string name="dashboard_mode_changed">Outbound mode changed</string>
     <string name="nodes">Nodes</string>
     <string name="latency_testing">Testing…</string>
-    <string name="latency_failed">Test failed</string>
-    <string name="latency_timeout">Timeout</string>
+    <string name="latency_failed">Failed</string>
     <string name="node_test_current_group">Test group latency</string>
     <string name="node_display_settings">Display settings</string>
     <string name="node_empty">No nodes available</string>

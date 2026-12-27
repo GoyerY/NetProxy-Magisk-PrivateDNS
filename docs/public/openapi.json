@@ -898,11 +898,12 @@
           "策略组"
         ],
         "operationId": "measureDelay",
-        "summary": "请求测速；已接受不代表返回了新的延迟",
+        "summary": "发起策略组测速",
+        "description": "先订阅 groups 事件，用最新快照更新延迟。请求受理不表示测速完成，事件不包含任务标识。",
         "parameters": [],
         "responses": {
           "202": {
-            "description": "请求测速；已接受不代表返回了新的延迟",
+            "description": "核心已受理，返回请求目标，不包含测速结果。",
             "content": {
               "application/json": {
                 "schema": {
@@ -926,9 +927,9 @@
                   "schema": 1,
                   "ok": true,
                   "code": "policy.delay_requested",
-                  "message": "请求测速；已接受不代表返回了新的延迟",
+                  "message": "核心已接受策略组测速请求",
                   "data": {
-                    "core_started_at_millis": 0,
+                    "core_started_at_millis": 1790000000000,
                     "group_tag": "Proxy"
                   }
                 }
@@ -943,7 +944,7 @@
             "application/json": {
               "schema": { "$ref": "#/components/schemas/PolicyTarget" },
               "example": {
-                "core_started_at_millis": 0,
+                "core_started_at_millis": 1790000000000,
                 "group_tag": "Proxy"
               }
             }
@@ -4054,7 +4055,8 @@
         "properties": {
           "core_started_at_millis": {
             "type": "integer",
-            "description": "核心实例 Unix 毫秒；0 表示未确认或停服"
+            "minimum": 1,
+            "description": "当前运行核心实例的启动时间（Unix 毫秒）"
           },
           "group_tag": { "type": "string" }
         },

@@ -23,7 +23,6 @@ import com.fanjv.netproxy.feature.inbound.presentation.InboundViewModel
 import com.fanjv.netproxy.feature.kernel.presentation.SingBoxConfigViewModel
 import com.fanjv.netproxy.feature.logs.data.ModuleLogRepository
 import com.fanjv.netproxy.feature.logs.presentation.LogsViewModel
-import com.fanjv.netproxy.feature.proxy.data.PolicyDelayStore
 import com.fanjv.netproxy.feature.proxy.data.PolicyRepository
 import com.fanjv.netproxy.feature.proxy.presentation.PolicyGroupEditorViewModel
 import com.fanjv.netproxy.feature.proxy.presentation.PolicyViewModel
@@ -38,7 +37,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 class NetProxyViewModelFactory(
     private val api: NetProxyApiClient,
     scope: CoroutineScope,
-    private val delays: PolicyDelayStore? = null,
     internal val logs: ModuleLogRepository = ModuleLogRepository(api),
     val service: ServiceRepository = ServiceRepository(api),
 ) {
@@ -54,7 +52,7 @@ class NetProxyViewModelFactory(
 
     internal fun dashboard() = CatalogDashboardViewModel(service)
     internal fun nodes() = CatalogNodesViewModel(nodes)
-    internal fun policy() = PolicyViewModel(policy, delayStore = delays)
+    internal fun policy() = PolicyViewModel(policy)
     internal fun policyEditor() = PolicyGroupEditorViewModel(policy)
     internal fun subscriptions() = SubscriptionsViewModel(subscriptions)
     internal fun details() = SubscriptionDetailsViewModel(subscriptions, nodes)

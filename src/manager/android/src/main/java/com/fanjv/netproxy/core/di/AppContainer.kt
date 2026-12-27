@@ -9,7 +9,6 @@ import com.fanjv.netproxy.core.api.ApiConnection
 import com.fanjv.netproxy.core.module.LocalHostEnvironment
 import com.fanjv.netproxy.core.module.ServiceRepository
 import com.fanjv.netproxy.feature.logs.data.LogRepository
-import com.fanjv.netproxy.feature.proxy.data.PolicyDelayStore
 import com.fanjv.netproxy.core.config.ManagerPreferences
 import com.fanjv.netproxy.feature.theme.presentation.storedTheme
 import kotlinx.coroutines.Dispatchers
@@ -34,14 +33,7 @@ internal class AppContainer(context: Context) {
         ManagerPreferences(store::getInt) { key, value -> store.edit { putInt(key, value) } }
     }
     val viewModelFactory by lazy {
-        val store = preferences("policy_delays")
-        NetProxyViewModelFactory(
-            api, scope = MainScope(), service = serviceRepository, logs = logRepository,
-            delays = PolicyDelayStore(
-                { store.getString("history", null) },
-                { store.edit { putString("history", it) } },
-            ),
-        )
+        NetProxyViewModelFactory(api, scope = MainScope(), service = serviceRepository, logs = logRepository)
     }
 
     suspend fun readConnection() = withContext(Dispatchers.IO) { connections.read() ?: ApiConnection.Default }

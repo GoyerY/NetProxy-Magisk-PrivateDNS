@@ -38,7 +38,7 @@
     <string name="policy_group_selected_count">已选择 %1$d 项</string>
     <string name="policy_group_no_choices">没有可选项</string>
     <string name="policy_empty">尚未配置策略组</string>
-    <string name="policy_runtime_unavailable">暂时无法确认当前选择，请下拉刷新</string>
+    <string name="policy_runtime_unavailable">暂时无法确认当前选择</string>
     <string name="policy_providers_unavailable">离线不可用的 Provider：%1$s</string>
     <string name="inbound_read_failed">无法读取入站配置</string>
     <string name="network_read_failed">无法读取网络匹配配置</string>
@@ -101,8 +101,7 @@
     <!-- Catalog: Nodes -->
     <string name="nodes">节点</string>
     <string name="latency_testing">测试中…</string>
-    <string name="latency_failed">测试失败</string>
-    <string name="latency_timeout">延迟超时</string>
+    <string name="latency_failed">失败</string>
     <string name="node_test_current_group">测试本组延迟</string>
     <string name="node_display_settings">显示设置</string>
     <string name="node_empty">还没有可用节点</string>

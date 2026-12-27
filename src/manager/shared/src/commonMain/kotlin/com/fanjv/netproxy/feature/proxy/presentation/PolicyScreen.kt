@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalLayoutDirection
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,12 +65,10 @@ import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import com.fanjv.netproxy.core.ui.component.AppTopAppBar as TopAppBar
-import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ExpandLess
@@ -96,13 +91,6 @@ fun PolicyScreen(
     val navigator = LocalNavigator.current
     val snackbar = rememberAppSnackbarHostState()
     val scroll = MiuixScrollBehavior()
-    val pullToRefresh = rememberPullToRefreshState()
-    val refreshTexts = listOf(
-        stringResource(Res.string.refresh_pulling),
-        stringResource(Res.string.refresh_release),
-        stringResource(Res.string.refresh_refresh),
-        stringResource(Res.string.refresh_complete),
-    )
     val backdrop = rememberBlurBackdrop()
     var layout by remember { mutableIntStateOf(preferences.getInt("layout_style", 0).coerceIn(0, 1)) }
     var density by remember { mutableIntStateOf(preferences.getInt("density", preferences.getInt("columns", 2) - 1).coerceIn(0, 2)) }
@@ -195,84 +183,70 @@ fun PolicyScreen(
         },
         contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal),
     ) { padding ->
-        val direction = LocalLayoutDirection.current
         Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
-            PullToRefresh(
-                isRefreshing = state.refreshing,
-                onRefresh = { viewModel.refresh(showProgress = true) },
-                pullToRefreshState = pullToRefresh,
-                topAppBarScrollBehavior = scroll,
-                refreshTexts = refreshTexts,
-                contentPadding = PaddingValues(
-                    top = padding.calculateTopPadding() + if (tabbed) 6.dp else 0.dp,
-                    start = padding.calculateStartPadding(direction),
-                    end = padding.calculateEndPadding(direction),
-                ),
+            if (groups.isEmpty() && isActive) {
+                ContentStatus(
+                    padding = PaddingValues(top = padding.calculateTopPadding(), bottom = bottomPadding),
+                    text = stringResource(if (state.stale) Res.string.nodes_read_failed else Res.string.policy_empty),
+                    loading = state.loading,
+                )
+            }
+            val spacing = if (density == 2) 8.dp else 10.dp
+            val gridState = key(layout, if (tabbed) current?.tag else null) { rememberLazyGridState() }
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(density + 1),
+                state = gridState,
+                modifier = Modifier.fillMaxSize().scrollEndHaptic().appBarOverscroll(scroll)
+                    .nestedScroll(scroll.nestedScrollConnection),
+                contentPadding = padding.pageListPadding(bottomPadding, top = if (tabbed) 6.dp else 12.dp, horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalArrangement = Arrangement.spacedBy(spacing),
+                overscrollEffect = null
             ) {
-                if (groups.isEmpty() && isActive) {
-                    ContentStatus(
-                        padding = PaddingValues(top = padding.calculateTopPadding(), bottom = bottomPadding),
-                        text = stringResource(if (state.stale) Res.string.nodes_read_failed else Res.string.policy_empty),
-                        loading = state.loading,
-                    )
+                if (groups.isNotEmpty() && (state.stale || state.data.runtimeUnavailable)) {
+                    item(key = "status", span = { GridItemSpan(maxLineSpan) }) {
+                        SmallTitle(stringResource(
+                            if (state.stale) Res.string.nodes_read_failed else Res.string.policy_runtime_unavailable
+                        ))
+                    }
                 }
-                val spacing = if (density == 2) 8.dp else 10.dp
-                val gridState = key(layout, if (tabbed) current?.tag else null) { rememberLazyGridState() }
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(density + 1),
-                    state = gridState,
-                    modifier = Modifier.fillMaxSize().scrollEndHaptic().appBarOverscroll(scroll)
-                        .nestedScroll(scroll.nestedScrollConnection),
-                    contentPadding = padding.pageListPadding(bottomPadding, top = if (tabbed) 6.dp else 12.dp, horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(spacing),
-                    verticalArrangement = Arrangement.spacedBy(spacing),
-                    overscrollEffect = null
-                ) {
-                    if (groups.isNotEmpty() && (state.stale || state.data.runtimeUnavailable)) {
-                        item(key = "status", span = { GridItemSpan(maxLineSpan) }) {
-                            SmallTitle(stringResource(
-                                if (state.stale) Res.string.nodes_read_failed else Res.string.policy_runtime_unavailable
-                            ))
+                shown.forEach { group ->
+                    val open = tabbed || group.tag in openTags
+                    if (!tabbed) {
+                        item(key = "group:${group.tag}", span = { GridItemSpan(maxLineSpan) }) {
+                            PolicyGroupHeader(group.tag, group.items.size, open) {
+                                selectedTag = group.tag
+                                expanded = if (open) openTags - group.tag else openTags + group.tag
+                            }
                         }
                     }
-                    shown.forEach { group ->
-                        val open = tabbed || group.tag in openTags
-                        if (!tabbed) {
-                            item(key = "group:${group.tag}", span = { GridItemSpan(maxLineSpan) }) {
-                                PolicyGroupHeader(group.tag, group.items.size, open) {
-                                    selectedTag = group.tag
-                                    expanded = if (open) openTags - group.tag else openTags + group.tag
-                                }
+                    if (open) {
+                        if (group.unavailableProviders.isNotEmpty()) {
+                            item(key = "providers:${group.tag}", span = { GridItemSpan(maxLineSpan) }) {
+                                SmallTitle(stringResource(Res.string.policy_providers_unavailable, group.unavailableProviders.joinToString()))
                             }
                         }
-                        if (open) {
-                            if (group.unavailableProviders.isNotEmpty()) {
-                                item(key = "providers:${group.tag}", span = { GridItemSpan(maxLineSpan) }) {
-                                    SmallTitle(stringResource(Res.string.policy_providers_unavailable, group.unavailableProviders.joinToString()))
-                                }
-                            }
-                            if (group.items.isEmpty()) {
-                                item(key = "empty:${group.tag}", span = { GridItemSpan(maxLineSpan) }) {
-                                    EmptyCatalog(
-                                        text = stringResource(Res.string.node_group_empty),
-                                        onRefresh = null,
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
-                                    )
-                                }
-                            }
-                            items(group.items, key = { member ->
-                                "member:${group.tag.length}:${group.tag}${member.tag}"
-                            }) { member ->
-                                PolicyNodeCard(
-                                    title = member.displayName,
-                                    protocol = member.type.uppercase(),
-                                    latency = state.latency(member),
-                                    selected = state.selectedMember(group) == member.tag,
-                                    enabled = state.canSelect(group, member),
-                                    itemSize = cardSize,
-                                    onClick = { viewModel.select(group.tag, member.tag) },
+                        if (group.items.isEmpty()) {
+                            item(key = "empty:${group.tag}", span = { GridItemSpan(maxLineSpan) }) {
+                                EmptyCatalog(
+                                    text = stringResource(Res.string.node_group_empty),
+                                    onRefresh = null,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                                 )
                             }
+                        }
+                        items(group.items, key = { member ->
+                            "member:${group.tag.length}:${group.tag}${member.tag}"
+                        }) { member ->
+                            PolicyNodeCard(
+                                title = member.displayName,
+                                protocol = member.type.uppercase(),
+                                latency = state.latency(member),
+                                selected = state.selectedMember(group) == member.tag,
+                                enabled = state.canSelect(group, member),
+                                itemSize = cardSize,
+                                onClick = { viewModel.select(group.tag, member.tag) },
+                            )
                         }
                     }
                 }

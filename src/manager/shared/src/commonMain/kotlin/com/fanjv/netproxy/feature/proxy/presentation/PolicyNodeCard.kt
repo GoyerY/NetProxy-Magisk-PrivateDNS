@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import org.jetbrains.compose.resources.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.fanjv.netproxy.core.ui.component.platformNoFontPadding
 import androidx.compose.ui.text.font.FontWeight
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import com.fanjv.netproxy.shared.resources.*
 import androidx.compose.ui.semantics.selected
 import com.fanjv.netproxy.core.ui.component.AppContentCard
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -133,8 +135,17 @@ fun PolicyNodeCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
-                if (latency != null) {
+                if (latency == "testing...") {
+                    val label = stringResource(Res.string.latency_testing)
+                    CircularProgressIndicator(
+                        modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = label },
+                        size = 12.dp,
+                        strokeWidth = 1.5.dp,
+                    )
+                } else if (latency != null) {
                     Text(
                         text = latencyLabel(latency),
                         modifier = Modifier.padding(start = 8.dp),
@@ -151,16 +162,13 @@ fun PolicyNodeCard(
 
 @Composable
 private fun latencyLabel(value: String): String = when (value) {
-    "testing..." -> stringResource(Res.string.latency_testing)
     "failed" -> stringResource(Res.string.latency_failed)
-    "timeout" -> stringResource(Res.string.latency_timeout)
     else -> "$value ms"
 }
 
 @Composable
 private fun latencyColor(value: String): Color = when (value) {
-    "testing..." -> colorScheme.primary
-    "failed", "timeout" -> if (MiuixTheme.isDynamicColor) colorScheme.error else Color(0xFFF72727)
+    "failed" -> if (MiuixTheme.isDynamicColor) colorScheme.error else Color(0xFFF72727)
     else -> when (value.toIntOrNull() ?: Int.MAX_VALUE) {
         in 0..799 -> Color(0xFF32A852)
         in 800..1499 -> Color(0xFFE39A20)

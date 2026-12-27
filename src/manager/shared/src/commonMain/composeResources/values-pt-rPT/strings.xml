@@ -38,7 +38,7 @@
     <string name="policy_group_selected_count">Selecionados: %1$d</string>
     <string name="policy_group_no_choices">Nenhuma opção disponível</string>
     <string name="policy_empty">Nenhum grupo de políticas configurado</string>
-    <string name="policy_runtime_unavailable">Seleção atual indisponível. Puxe para baixo para atualizar.</string>
+    <string name="policy_runtime_unavailable">Seleção atual indisponível.</string>
     <string name="policy_providers_unavailable">Fornecedores indisponíveis offline: %1$s</string>
     <string name="inbound_read_failed">Não é possível ler a configuração de entrada</string>
     <string name="network_read_failed">Não é possível ler a configuração de correspondência de rede</string>
@@ -93,8 +93,7 @@
     <string name="dashboard_mode_changed">Modo de saída alterado</string>
     <string name="nodes">Nós</string>
     <string name="latency_testing">A testar…</string>
-    <string name="latency_failed">Falha no teste</string>
-    <string name="latency_timeout">Tempo esgotado</string>
+    <string name="latency_failed">Falha</string>
     <string name="node_test_current_group">Testar latência do grupo</string>
     <string name="node_display_settings">Definições de apresentação</string>
     <string name="node_empty">Nenhum nó disponível</string>

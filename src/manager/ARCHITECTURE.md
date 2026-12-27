@@ -63,7 +63,7 @@ feature/<name>/
 
 ## 状态所有权
 
-- 代理页通过 `/policy-groups?source=config` 读取持久成员，通过运行态快照与 `groups` 事件确认当前核心信息。运行帧只提供状态，`config_revision` 变化时重读配置；停服帧已含对应修订的持久成员，可以直接复用。手动刷新、写后核对与运行转停服确认独立保留。仅在非实时快照明确返回 `can_select_offline=true` 时，允许查看和修改 Selector 默认选择；过渡态、校准中及缺少该字段时只读。测速必须有实时核心。策略组编辑使用同一份原生 `config.json`。
+- 代理页通过 `/policy-groups?source=config` 读取持久成员，通过运行态快照与 `groups` 事件确认当前核心信息。运行帧只提供状态，`config_revision` 变化时重读配置；停服帧已含对应修订的持久成员，可以直接复用。页面恢复、写入后和运行转停服时主动核对状态。仅在非实时快照明确返回 `can_select_offline=true` 时，允许查看和修改 Selector 默认选择；过渡态、校准中及缺少该字段时只读。手动测速仅对实时核心开放，`/policy-groups/delay` 只确认受理。延迟取自内核快照，按原生标签跨组共享，不另存缓存或推算完成时间。策略组编辑使用同一份原生 `config.json`。
 - 资源页管理本地节点、文件导入和 URL 订阅，不保存代理选择。仪表盘只提供代理页入口，不再推断单一活动节点。
 
 - `feature/inbound` 管理入站后端、独立 `root_policy` 三态和原生 eBPF/TUN 表单，复用 `ConfigRepository` 的 HTTP 内容提交与分区 revision。唯一事实源为 `config/singbox/inbound.json`，表单更新只替换所拥有的原生字段并保留其余字段；冲突必须重新加载。Root 选择即时提交自己的分区，复用后端标量保存流程并先提交已确认原生草稿；不在应用列表创建 Root 条目，也不扩展应用名单格式。完整 JSON 编辑位于入站页右上角菜单。
@@ -120,7 +120,7 @@ feature/<name>/
 - Android 和桌面端复用 `LocalHostEnvironment` 探测与重连。首次使用默认地址和密钥，用户输入的地址和密钥仅在 `GET /api/v1/info` 验证通过后保存。Android 使用应用私有、不可备份的目录，桌面端使用当前用户偏好设置；明文 HTTP 不验证服务端身份。
 - API 连接和服务配置分离。客户端连接弹窗不修改服务器；服务端底部面板按 `netproxy/api` 的 revision 提交配置，保留未编辑字段。保存成功后只验证新连接，不重发配置。远端关闭局域网访问时不会改连当前浏览器的回环地址。
 - `src/netproxyd/android-platform/` 只依赖 Android 框架，复用此工程的 `:android-platform:assembleDex` 构建任务。产物 `bin/android-platform.dex` 随模块打包，由 Go 按需启动，不属于管理器 APK，也不是常驻服务。
-- Android 快捷磁贴与界面共用服务仓库和 API 连接。仅唤起磁贴时不创建界面工厂、日志仓库、主题偏好与测速记录。
+- Android 快捷磁贴与界面共用服务仓库和 API 连接。仅唤起磁贴时不创建界面工厂、日志仓库和主题偏好。
 - 设置中的「网络活动」由共享层 `feature/activity` 实现。请求页仅可见时订阅 `connections`，在本地按状态、搜索词和排序方式展示，不自行持久化。统计页在右上角菜单中单选开启或关闭统计，通过 `ConfigRepository` 保存 `netproxy/traffic_statistics` 分区；通过 `/traffic/usage` 按服务端本地日期查询，只有当前周期且开启记录时才定时刷新。四端都不直接访问内核控制接口。
 - 应用代理和搜索共用应用清单及可见项图标加载。Android 按用户和包名匹配，桌面按进程名匹配并补回已保存但未运行的项。桌面图标由宿主按需提取；Android 一次 DEX 查询全部用户并准备固定 128px 的 PNG；图标键包含用户、应用版本与资源配置。Android 应用查询串行，完成全部用户后统一清理缓存。滚动只请求可见项缺少的 PNG，显示尺寸变化只缩放，管理器有界并发解码并复用内存图片；刷新清单不清空已显示图标。
 - 日志与诊断包的敏感信息脱敏由模块统一完成，Android 端不重复实现另一套规则。

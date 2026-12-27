@@ -22,12 +22,13 @@ test('模块设置只有 netproxy.json 默认文件，字段使用 JSON 原生�
   })
 })
 
-test('默认配置只提供 Proxy 和 Auto 策略组，DNS 仅解析 IPv4', () => {
+test('默认配置只提供 Proxy 和 Auto 策略组，开启统一延迟，DNS 仅解析 IPv4', () => {
   const expected = structuredClone(upstream)
   expected.$schema = `https://raw.githubusercontent.com/${singBox.repo}/${singBox.currentVersion}/docs/schema.json`
   expected.route.default_http_client = 's-download'
   expected.dns.strategy = 'ipv4_only'
   expected.log = { level: 'warn', timestamp: true }
+  expected.experimental.urltest_unified_delay = true
   delete expected.experimental.clash_api.default_mode
   assert.equal(config.route.find_process, true)
   expected.experimental.cache_file.path = '../../data/singbox/cache.db'

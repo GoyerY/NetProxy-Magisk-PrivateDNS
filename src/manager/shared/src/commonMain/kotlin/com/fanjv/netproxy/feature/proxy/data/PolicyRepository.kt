@@ -50,10 +50,7 @@ data class PolicyMember(
     val supportsDelay: Boolean get() = type != "block"
 }
 
-fun PolicySnapshot.withRuntime(
-    runtime: PolicySnapshot?,
-    displayDelay: (String, PolicyMember) -> Int = { _, member -> member.delay.coerceAtLeast(0) },
-): PolicySnapshot {
+fun PolicySnapshot.withRuntime(runtime: PolicySnapshot?): PolicySnapshot {
     if (runtime == null || !runtime.live || runtime.coreIdentity <= 0) return this
     val liveGroups = runtime.groups.associateBy { it.tag }
     return copy(
@@ -70,7 +67,7 @@ fun PolicySnapshot.withRuntime(
                 val active = live.items.getOrNull(index)?.takeIf { it.tag == member.tag } ?: members[member.tag]
                 if (active != null && active.tag == live.selected) selected = active.tag
                 member.copy(
-                    delay = if (active != null && active.supportsDelay) displayDelay(configured.tag, active) else 0,
+                    delay = if (active != null && active.supportsDelay) active.delay.coerceAtLeast(0) else 0,
                     runtimeAvailable = active != null,
                 )
             }
@@ -176,6 +173,6 @@ class PolicyRepository(
         client.post("/policy-groups/delay", buildJsonObject {
             put("core_started_at_millis", identity)
             put("group_tag", group)
-        })
+        }, mutation = false)
     }
 }

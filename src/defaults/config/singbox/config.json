@@ -2,6 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/reF1nd/sing-box/v1.15.0-beta.6-reF1nd/docs/schema.json",
   "log": { "level": "warn", "timestamp": true },
   "experimental": {
+    "urltest_unified_delay": true,
     "cache_file": { "enabled": true, "path": "../../data/singbox/cache.db" },
     "clash_api": { "external_controller": "127.0.0.1:9092", "secret": "NETPROXY" }
   },

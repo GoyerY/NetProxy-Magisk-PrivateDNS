@@ -67,7 +67,9 @@ await request(path, 'PUT', draft)
 
 ## 选择与更新
 
-先读策略组。只对 selectable 的组提交组内成员，运行时必须使用当前核心实例时间，停止时只在 can_select_offline 为真时传 0。测速 202 只代表接受请求，结果可能来自缓存。
+先读策略组。只对 selectable 的组提交组内成员，运行时必须使用当前核心实例时间，停止时只在 can_select_offline 为真时传 0。
+
+测速前先订阅 [`groups` 事件](/api/events)。向 `POST /policy-groups/delay` 传入 `group_tag` 和运行中核心的 `core_started_at_millis`。HTTP 202（`policy.delay_requested`）只确认受理，`data` 回显请求目标，不含延迟。核心已变化时返回 409。
 
 订阅更新有可能已写入本地但尚未同步运行时。批量更新需检查失败项；取消操作返回 requested，不代表已终止。不要盲目重新提交。
 

@@ -34,7 +34,7 @@
 
 后台在启动或重载前生成一份 `runtime/config.json`。它是**只读结果**，不要当作主配置导回。直接导回会重复定义受管入站或资源。
 
-替换整份配置前请备份。不要重复定义受管 TUN、eBPF，或占用 `netproxy-in` 标签。保留唯一的 `type: "api"` 服务、有效的监听地址、端口和非空密钥；保留 Clash API 供模式控制使用。[管理 API 与内核 API](/config/http-api)互相独立。
+替换整份配置前请备份。不要重复定义受管 TUN、eBPF，或占用 `netproxy-in` 标签。保留唯一的 `type: "api"` 服务、有效的监听地址、端口和非空密钥。[管理 API 与内核 API](/config/http-api)互相独立。
 
 ## 出站模式
 
