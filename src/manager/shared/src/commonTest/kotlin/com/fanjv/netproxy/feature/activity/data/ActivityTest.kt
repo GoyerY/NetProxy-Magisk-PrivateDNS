@@ -2,6 +2,7 @@ package com.fanjv.netproxy.feature.activity.data
 
 import androidx.compose.ui.unit.Density
 import com.fanjv.netproxy.core.ui.component.CenterListNotice
+import com.fanjv.netproxy.feature.activity.presentation.RequestDetail
 import com.fanjv.netproxy.feature.activity.presentation.RequestSort
 import com.fanjv.netproxy.feature.activity.presentation.RequestStatus
 import com.fanjv.netproxy.feature.activity.presentation.rows
@@ -12,6 +13,30 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ActivityTest {
+    @Test
+    fun requestDetailKeepsLastConfirmedStateAcrossReconnects() {
+        val item = Connection("id", "tcp", "tun", "", "", "example.org", "tls", "", "", "direct", "direct",
+            emptyList(), started = 10, closed = 0, upload = 0, download = 128, uploadRate = 0, downloadRate = 0)
+        val latest = item.copy(download = 512)
+        val active = Connections(true, 1, listOf(latest))
+        val detail = RequestDetail(item).refresh(active)
+        assertEquals(latest, detail.item)
+        assertTrue(detail.refresh(null).canClose)
+        assertEquals(detail, detail.refresh(null))
+
+        val missing = detail.refresh(Connections(true, 1, listOf(item.copy(id = "other"))))
+        assertFalse(missing.canClose)
+        assertEquals(latest, missing.refresh(null).item)
+        val offline = detail.refresh(Connections(false, 0, emptyList()))
+        assertEquals(missing, offline.refresh(null))
+        assertEquals(detail, offline.refresh(active))
+
+        val closed = latest.copy(closed = 20, download = 1024)
+        val ended = detail.refresh(Connections(true, 0, listOf(closed)))
+        assertFalse(ended.canClose)
+        assertEquals(closed, ended.refresh(null).refresh(Connections(true, 0, emptyList())).item)
+    }
+
     @Test
     fun connectionsDecodeAndMatch() {
         val snapshot = Json { ignoreUnknownKeys = true }.decodeFromString<Connections>(

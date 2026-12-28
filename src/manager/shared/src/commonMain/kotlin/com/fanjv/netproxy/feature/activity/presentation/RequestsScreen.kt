@@ -57,12 +57,12 @@ internal fun RequestsScreen(model: RequestsViewModel, back: () -> Unit) {
     var status by remember { mutableStateOf(RequestStatus.Active) }
     var sort by remember { mutableStateOf(RequestSort.Time) }
     var query by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf<Connection?>(null) }
+    val selected by model.detail.collectAsStateWithLifecycle()
     var confirm by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     LaunchedEffect(status, query, sort) { listState.scrollToItem(0) }
     LaunchedEffect(snapshot?.online) {
-        if (snapshot?.online != true) { selected = null; confirm = false }
+        if (snapshot?.online != true) confirm = false
     }
     val filtered by produceState<List<Connection>?>(null, snapshot, status, query, sort) {
         val term = query.trim()
@@ -100,14 +100,13 @@ internal fun RequestsScreen(model: RequestsViewModel, back: () -> Unit) {
                 }
                 // 固定首位，避免新请求被挤到顶栏下；下滑后仍按连接 ID 保持阅读位置。
                 itemsIndexed(rows, key = { index, item -> if (index == 0) 0 else item.id }) { _, connection ->
-                    RequestCard(connection) { selected = connection }
+                    RequestCard(connection) { model.select(connection) }
                 }
             }
         }
-        selected?.let { original ->
-            val live = snapshot?.items?.find { it.id == original.id }
-            RequestDetails(live ?: original, live?.closed == 0L, { selected = null }) {
-                run { model.disconnect(original.id); selected = null }
+        selected?.let { detail ->
+            RequestDetails(detail.item, detail.canClose, { model.select(null) }) {
+                run { model.disconnect(detail.item.id) }
             }
         }
         if (confirm) ConfirmActivity(stringResource(Res.string.activity_close_all),
