@@ -26,7 +26,10 @@ class ServiceRepository(
             if (core == null) {
                 throw ModuleApiException("api.invalid_response", "模块返回的数据格式无效")
             }
-            status.copy(memoryPercent = core.memoryPercent,
+            status.copy(
+                uptimeSeconds = core.uptimeSeconds ?: status.uptimeSeconds,
+                trafficSample = if (core.sampledAtMillis > 0) TrafficSample(core.sampledAtMillis, core.downlink, core.uplink) else null,
+                memoryPercent = core.memoryPercent,
                 connectionsIn = core.connectionsIn,
                 connectionsOut = core.connectionsOut,
                 uploadTotal = core.uplinkTotal,
@@ -58,6 +61,10 @@ private data class ServiceTrafficSnapshot(
 
 @Serializable
 private data class ServiceTrafficStatus(
+    @SerialName("uptime_seconds") val uptimeSeconds: Long? = null,
+    @SerialName("sampled_at_millis") val sampledAtMillis: Long = 0,
+    val uplink: Long,
+    val downlink: Long,
     @SerialName("cpu_percent") val cpuPercent: Float? = null,
     @SerialName("memory_percent") val memoryPercent: Float? = null,
     @SerialName("connections_in") val connectionsIn: Int,

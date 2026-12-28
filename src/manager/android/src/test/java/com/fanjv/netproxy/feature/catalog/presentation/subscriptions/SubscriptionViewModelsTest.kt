@@ -9,6 +9,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -20,10 +21,11 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.concurrent.CopyOnWriteArrayList
 
 class SubscriptionViewModelsTest {
     @get:Rule val folder = TemporaryFolder()
-    private val calls = mutableListOf<ApiTestRequest>()
+    private val calls = CopyOnWriteArrayList<ApiTestRequest>()
 
     private fun catalog(action: suspend (ApiTestRequest) -> ModuleHttpResponse): NetProxyApiClient =
         NetProxyApiClient(transport = TestApiTransport { args ->
@@ -32,6 +34,32 @@ class SubscriptionViewModelsTest {
         })
 
     private fun output(data: String) = apiSuccess(data)
+
+    @Test fun expiryEventUpdatesOpenDetailsWithoutReadingNodesAgain() = runBlocking {
+        val group = """{"id":"s","name":"Sample","type":"subscription","usage":{"expire":100}}"""
+        val client = NetProxyApiClient(object : TestApiTransport() {
+            override suspend fun respond(request: ApiTestRequest): ModuleHttpResponse {
+                calls += request
+                return output("""{"group":$group,"nodes":[{"tag":"node"}]}""")
+            }
+            override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit) {
+                assertEquals(setOf("subscriptions"), topics)
+                val expired = """[{"id":"s","name":"Sample","type":"subscription","usage":{"expire":100},"expired":true}]"""
+                consume(ModuleEvent("subscriptions", output(expired).content))
+                awaitCancellation()
+            }
+        })
+        val vm = SubscriptionDetailsViewModel(SubscriptionRepository(client), NodeRepository(client), this)
+        vm.load("s")
+        withTimeout(5_000) {
+            vm.state.first { it.details?.group?.expired == false }
+            vm.watchExpiry("s", 100).join()
+        }
+        val details = checkNotNull(vm.state.value.details)
+        assertTrue(details.group.expired)
+        assertEquals("node", details.nodes.single().tag)
+        assertEquals(listOf("/catalog/groups/s"), calls.map { it.path })
+    }
 
     @Test fun localActionsUseStableGroupId() = runBlocking {
         val client = catalog { output("""{"id":"work"}""") }

@@ -12,16 +12,18 @@ class SubscriptionUpdateStatusTest {
         val empty = CatalogGroupSummary(id = "fixture", name = "Fixture", type = "subscription")
         val updated = empty.copy(lastSuccessAt = "2026-01-01T00:00:00Z")
         val failed = updated.copy(lastError = "download failed")
-        val expired = updated.copy(usage = SubscriptionUsage(expire = 10))
+        val expiring = updated.copy(usage = SubscriptionUsage(expire = 10))
+        val expired = expiring.copy(expired = true)
 
-        assertNull(subscriptionBadge(updated, now = 10))
-        assertNull(subscriptionBadge(empty.copy(type = "local"), now = 10))
-        assertEquals(SubscriptionUpdateStatus.NeverUpdated, subscriptionBadge(empty, now = 10))
-        assertEquals(SubscriptionUpdateStatus.Expired, subscriptionBadge(expired, now = 10))
-        assertEquals(SubscriptionUpdateStatus.Failed, subscriptionBadge(failed, now = 10))
+        assertNull(subscriptionBadge(updated))
+        assertNull(subscriptionBadge(expiring))
+        assertNull(subscriptionBadge(empty.copy(type = "local")))
+        assertEquals(SubscriptionUpdateStatus.NeverUpdated, subscriptionBadge(empty))
+        assertEquals(SubscriptionUpdateStatus.Expired, subscriptionBadge(expired))
+        assertEquals(SubscriptionUpdateStatus.Failed, subscriptionBadge(failed.copy(expired = true)))
         assertEquals(
             SubscriptionUpdateStatus.Updating,
-            subscriptionBadge(failed.copy(progress = SubscriptionProgress(stage = "download")), now = 10),
+            subscriptionBadge(failed.copy(progress = SubscriptionProgress(stage = "download"))),
         )
     }
 }

@@ -142,12 +142,6 @@ func readStatus(ctx context.Context, options Options, findProcess func(string, i
 		}
 	}
 
-	if status.State == "ready" && status.ReadyAt > 0 {
-		if elapsed := time.Now().Unix() - status.ReadyAt; elapsed >= 0 {
-			status.UptimeSeconds = elapsed
-		}
-	}
-
 	if pid := worker.HostPID(worker.Options{PIDFile: options.WorkerPIDFile}); pid > 0 {
 		status.WorkerState = "running"
 		status.WorkerPID = &pid
@@ -155,11 +149,19 @@ func readStatus(ctx context.Context, options Options, findProcess func(string, i
 
 	if status.State == "ready" {
 		mergeRuntimeStatus(ctx, options, &status, state)
+		status.UptimeSeconds = UptimeSeconds(status.ReadyAt, time.Now())
 	} else if status.State == "stopped" {
 		// 服务未运行时没有核心实时模式，展示持久化配置作为下一次启动模式。
 		status.OutboundMode = status.ConfiguredOutboundMode
 	}
 	return status, ctx.Err()
+}
+
+func UptimeSeconds(readyAt int64, now time.Time) int64 {
+	if readyAt <= 0 {
+		return 0
+	}
+	return max(0, now.Unix()-readyAt)
 }
 
 // ReadNodes 读取 Catalog 节点组，不依赖 sing-box 是否运行。

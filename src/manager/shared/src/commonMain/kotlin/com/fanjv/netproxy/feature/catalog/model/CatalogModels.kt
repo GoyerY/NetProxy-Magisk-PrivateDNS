@@ -14,6 +14,7 @@ data class CatalogGroupSummary(
     @SerialName("update_interval_seconds") val updateInterval: Long = 86400,
     @SerialName("update_via_proxy") val updateViaProxy: String = "auto",
     val usage: SubscriptionUsage? = null,
+    val expired: Boolean = false,
     @SerialName("profile_title") val profileTitle: String = "",
     @SerialName("last_success_at") val lastSuccessAt: String = "",
     @SerialName("last_error") val lastError: String = "",

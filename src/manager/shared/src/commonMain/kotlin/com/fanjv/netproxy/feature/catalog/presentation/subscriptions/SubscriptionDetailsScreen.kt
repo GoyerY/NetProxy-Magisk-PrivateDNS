@@ -90,6 +90,14 @@ fun SubscriptionDetailsScreen(
         viewModel.load(id)
         onPauseOrDispose { }
     }
+    val group = state.details?.group
+    val expiry = group?.usage?.expire ?: 0L
+    if (group?.type == "subscription" && !group.expired && expiry > 0) {
+        LifecycleResumeEffect(group.id, expiry) {
+            val job = viewModel.watchExpiry(group.id, expiry)
+            onPauseOrDispose { job.cancel() }
+        }
+    }
     LaunchedEffect(state.exportedNodeLinkId) {
         val link = state.exportedNodeLink
         if (link.isBlank()) return@LaunchedEffect

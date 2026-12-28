@@ -15,6 +15,7 @@ import (
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/fetch"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/provider"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
@@ -46,7 +47,8 @@ type GroupSummary struct {
 	AutoUpdate        bool           `json:"auto_update"`
 	UpdateInterval    int64          `json:"update_interval_seconds"`
 	UpdateViaProxy    string         `json:"update_via_proxy"`
-	Usage             jsontext.Value `json:"usage"`
+	Usage             *fetch.Usage   `json:"usage"`
+	Expired           bool           `json:"expired"`
 	ProfileTitle      string         `json:"profile_title"`
 	ProfileWebPageURL string         `json:"profile_web_page_url"`
 	LastAttemptAt     string         `json:"last_attempt_at"`
@@ -95,6 +97,7 @@ func Scan(ctx context.Context, options ScanOptions) ([]GroupSnapshot, error) {
 		return nil, err
 	}
 	result := make([]GroupSnapshot, 0, len(groups))
+	now := time.Now().Unix()
 	for _, group := range groups {
 		if options.Type != "" && options.Type != "all" && group.Metadata.Type != options.Type {
 			continue
@@ -111,7 +114,7 @@ func Scan(ctx context.Context, options ScanOptions) ([]GroupSnapshot, error) {
 			}
 			count = len(nodes)
 		}
-		summary := summaryForMetadata(group.Metadata, options.ProgressDir, count)
+		summary := summaryForMetadata(group.Metadata, options.ProgressDir, count, now)
 		result = append(result, GroupSnapshot{Group: summary, Nodes: nodes})
 	}
 	return result, nil

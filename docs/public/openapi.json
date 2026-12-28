@@ -1034,6 +1034,7 @@
                       "update_interval_seconds": 86400,
                       "update_via_proxy": "auto",
                       "usage": null,
+                      "expired": false,
                       "profile_title": "",
                       "profile_web_page_url": "",
                       "last_attempt_at": "",
@@ -1172,6 +1173,7 @@
                       "update_interval_seconds": 86400,
                       "update_via_proxy": "auto",
                       "usage": null,
+                      "expired": false,
                       "profile_title": "",
                       "profile_web_page_url": "",
                       "last_attempt_at": "",
@@ -4143,6 +4145,10 @@
               { "type": "null" }
             ]
           },
+          "expired": {
+            "type": "boolean",
+            "description": "服务端判断订阅是否已到期。本地分组或没有有效到期时间时为 false。"
+          },
           "profile_title": { "type": "string" },
           "profile_web_page_url": { "type": "string" },
           "last_attempt_at": { "type": "string" },
@@ -4168,6 +4174,7 @@
           "update_interval_seconds",
           "update_via_proxy",
           "usage",
+          "expired",
           "profile_title",
           "profile_web_page_url",
           "last_attempt_at",
@@ -4262,18 +4269,22 @@
       "TrafficStats": {
         "type": "object",
         "properties": {
+          "sampled_at_millis": { "type": "integer", "description": "服务端速率采样的 Unix 毫秒时间。0 表示尚无完整采样，不应追加图表点。" },
+          "uptime_seconds": { "type": "integer", "minimum": 0, "description": "服务自就绪起的运行秒数" },
           "memory_percent": { "$ref": "#/components/schemas/CoreMemoryPercent" },
           "cpu_percent": { "$ref": "#/components/schemas/CoreCPUPercent" },
           "goroutines": { "type": "integer" },
           "connections_in": { "type": "integer" },
           "connections_out": { "type": "integer" },
           "traffic_available": { "type": "boolean" },
-          "uplink": { "type": "integer" },
-          "downlink": { "type": "integer" },
+          "uplink": { "type": "integer", "minimum": 0, "description": "上传速率（B/s）" },
+          "downlink": { "type": "integer", "minimum": 0, "description": "下载速率（B/s）" },
           "uplink_total": { "type": "integer" },
           "downlink_total": { "type": "integer" }
         },
         "required": [
+          "sampled_at_millis",
+          "uptime_seconds",
           "memory_percent",
           "cpu_percent",
           "goroutines",
@@ -4445,6 +4456,7 @@
             ]
           },
           "expire": {
+            "description": "订阅到期时间（Unix 秒），以分组摘要的 expired 为准。",
             "type": [
               "integer",
               "null"

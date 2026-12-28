@@ -4,6 +4,7 @@ import com.fanjv.netproxy.core.api.ModuleApiException
 import com.fanjv.netproxy.core.api.ModuleApiResponse
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.JsonObject
@@ -56,12 +57,17 @@ data class HostAvailability(
     }
 }
 
+data class TrafficSample(
+    val timestampMillis: Long,
+    val downloadBytesPerSecond: Long,
+    val uploadBytesPerSecond: Long,
+)
+
 @Serializable
 data class ServiceStatusSnapshot(
     val state: String,
     val pid: Int? = null,
     @SerialName("core_started_at_millis") val coreStartedAtMillis: Long = 0,
-    @SerialName("ready_at") val readyAt: Long = 0,
     @SerialName("uptime_seconds") val uptimeSeconds: Long = 0,
     val error: String = "",
     @SerialName("outbound_mode") val outboundMode: String = "unknown",
@@ -75,4 +81,5 @@ data class ServiceStatusSnapshot(
     @SerialName("connections_out") val connectionsOut: Int = 0,
     @SerialName("upload_total") val uploadTotal: Long = 0,
     @SerialName("download_total") val downloadTotal: Long = 0,
+    @Transient val trafficSample: TrafficSample? = null,
 )

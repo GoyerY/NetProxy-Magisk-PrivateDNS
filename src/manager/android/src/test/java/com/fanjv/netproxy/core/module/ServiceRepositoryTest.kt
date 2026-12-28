@@ -24,8 +24,8 @@ class ServiceRepositoryTest {
             override suspend fun respond(request: ApiTestRequest) = apiSuccess("{}")
             override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit) {
                 consume(ModuleEvent("status", apiSuccess("""{"state":"ready","core_started_at_millis":2000}""").content))
-                consume(ModuleEvent("traffic", apiSuccess("""{"available":true,"started_at_millis":1000,"status":{"cpu_percent":87.5,"memory_percent":99.5,"connections_in":0,"connections_out":0,"uplink_total":999,"downlink_total":0}}""").content))
-                consume(ModuleEvent("traffic", apiSuccess("""{"available":true,"started_at_millis":2000,"status":{"cpu_percent":12.5,"memory_percent":2.5,"connections_in":0,"connections_out":0,"uplink_total":33,"downlink_total":0}}""").content))
+                consume(ModuleEvent("traffic", apiSuccess("""{"available":true,"started_at_millis":1000,"status":{"cpu_percent":87.5,"memory_percent":99.5,"connections_in":0,"connections_out":0,"uplink_total":999,"downlink_total":0,"uptime_seconds":90,"sampled_at_millis":90000,"uplink":666,"downlink":333}}""").content))
+                consume(ModuleEvent("traffic", apiSuccess("""{"available":true,"started_at_millis":2000,"status":{"cpu_percent":12.5,"memory_percent":2.5,"connections_in":0,"connections_out":0,"uplink_total":33,"downlink_total":80,"uptime_seconds":9,"sampled_at_millis":11000,"uplink":12,"downlink":25}}""").content))
                 awaitCancellation()
             }
         })
@@ -33,10 +33,13 @@ class ServiceRepositoryTest {
             val snapshot = ServiceRepository(client).observe().onEach {
                 val state = it.getOrThrow()
                 assertTrue(state.uploadTotal != 999L && state.memoryPercent != 99.5f && state.cpuPercent != 87.5f)
+                assertTrue(state.uptimeSeconds != 90L && state.trafficSample?.uploadBytesPerSecond != 666L)
             }
                 .first { it.getOrThrow().uploadTotal == 33L }
             assertEquals(2.5f, snapshot.getOrThrow().memoryPercent)
             assertEquals(12.5f, snapshot.getOrThrow().cpuPercent)
+            assertEquals(9L, snapshot.getOrThrow().uptimeSeconds)
+            assertEquals(TrafficSample(11000, 25, 12), snapshot.getOrThrow().trafficSample)
         }
         Unit
     }

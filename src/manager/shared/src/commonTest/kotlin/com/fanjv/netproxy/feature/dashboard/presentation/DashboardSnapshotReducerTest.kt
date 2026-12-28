@@ -20,7 +20,6 @@ class DashboardSnapshotReducerTest {
                 cpuPercent = 40f,
                 memoryPercent = 25f
             ),
-            3_000,
         )
 
         assertEquals(3_000, state.downloadTotal)
@@ -31,23 +30,19 @@ class DashboardSnapshotReducerTest {
     }
 
     @Test
-    fun `uses service ready time as the only startup time`() {
+    fun `uses server uptime including after a restart`() {
         val reducer = DashboardSnapshotReducer
 
         val first = reducer.reduce(
             CatalogDashboardUiState(),
-            service(pid = 10, readyAt = 95),
-            101_000,
+            service(pid = 10, uptimeSeconds = 6),
         )
         val restarted = reducer.reduce(
             first,
-            service(pid = 11, readyAt = 105),
-            106_000,
+            service(pid = 11, uptimeSeconds = 1),
         )
 
-        assertEquals(95, first.readyAt)
         assertEquals(6, first.uptimeSeconds)
-        assertEquals(105, restarted.readyAt)
         assertEquals(1, restarted.uptimeSeconds)
     }
 
@@ -58,7 +53,6 @@ class DashboardSnapshotReducerTest {
         val state = reducer.reduce(
             CatalogDashboardUiState(),
             service(outboundMode = "Direct", configuredOutboundMode = "Rule"),
-            1_000,
         )
 
         assertEquals("Direct", state.outboundMode)
@@ -70,7 +64,7 @@ class DashboardSnapshotReducerTest {
             availableOutboundModes = listOf("Office", "Direct")
         )
         val state = DashboardSnapshotReducer.reduce(
-            CatalogDashboardUiState(), snapshot, 1_000
+            CatalogDashboardUiState(), snapshot
         )
         assertEquals("Office", state.outboundMode)
         assertEquals(listOf("Office", "Direct"), state.availableOutboundModes)
@@ -78,7 +72,7 @@ class DashboardSnapshotReducerTest {
 
     private fun service(
         pid: Int = 10,
-        readyAt: Long = 1,
+        uptimeSeconds: Long = 0,
         download: Long = 0,
         upload: Long = 0,
         cpuPercent: Float? = null,
@@ -88,7 +82,7 @@ class DashboardSnapshotReducerTest {
     ) = ServiceStatusSnapshot(
         state = "ready",
         pid = pid,
-        readyAt = readyAt,
+        uptimeSeconds = uptimeSeconds,
         downloadTotal = download,
         uploadTotal = upload,
         cpuPercent = cpuPercent,

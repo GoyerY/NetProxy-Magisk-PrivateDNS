@@ -59,11 +59,12 @@ type eventSubscriber struct {
 }
 
 type coreEvent struct {
-	generation uint64
-	status     *serviceapi.Status
-	groups     *[]serviceapi.Group
-	mode       *string
-	err        error
+	generation      uint64
+	status          *serviceapi.Status
+	sampledAtMillis int64
+	groups          *[]serviceapi.Group
+	mode            *string
+	err             error
 }
 
 type eventHub struct {
@@ -412,7 +413,7 @@ func (h *eventHub) runEvents(watcher *fsnotify.Watcher) error {
 			if feed.sync() {
 				feed.refresh(h.interests() & (topicStatus | topicGroups))
 			}
-			feed.refresh(h.missingTopics())
+			feed.refresh(h.missingTopics() | feed.dueSubscriptions(time.Now().Unix()))
 			h.replay()
 		case event, ok := <-watcher.Events:
 			if !ok {
@@ -453,9 +454,11 @@ func (h *eventHub) runEvents(watcher *fsnotify.Watcher) error {
 			feed.refresh(topics & h.interests())
 		case <-tick.C:
 			publishConnections()
+			topics := feed.dueSubscriptions(time.Now().Unix())
 			if feed.sync() {
-				feed.refresh(h.interests() & (topicStatus | topicGroups))
+				topics |= h.interests() & (topicStatus | topicGroups)
 			}
+			feed.refresh(topics)
 		case <-feed.groupFlush:
 			feed.flushGroups()
 		case event := <-feed.messages:
