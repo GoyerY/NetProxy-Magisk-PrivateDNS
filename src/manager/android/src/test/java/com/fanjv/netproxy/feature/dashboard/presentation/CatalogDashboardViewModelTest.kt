@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -136,6 +137,83 @@ class CatalogDashboardViewModelTest {
         override fun observe() = events
         override suspend fun action(action: String) = error(action)
         override suspend fun setMode(mode: String) = error(mode)
+    }
+
+    private val baseline = ServiceStatusSnapshot(
+        "ready", pid = 42, coreStartedAtMillis = 100, processCpuTicks = 10, systemCpuTicks = 100,
+        cpuCount = 2, downloadTotal = 500, memoryPercent = 1f,
+    )
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private suspend fun TestScope.startDashboard(source: DashboardSource): CatalogDashboardViewModel {
+        val vm = CatalogDashboardViewModel(source, backgroundScope)
+        vm.setAvailability(HostAvailability(ApiConnectionState.READY))
+        vm.setVisible(true)
+        runCurrent()
+        source.events.emit(Result.success(baseline))
+        runCurrent()
+        return vm
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun initialCpuReadOnlyUpdatesCpuAndKeepsTheRegularSamplingWindow() = runTest {
+        val source = DashboardSource()
+        val vm = startDashboard(source)
+        val initial = vm.state.value
+        assertTrue(initial.isReady)
+        assertNull(initial.cpuUsage)
+        source.reply.complete(baseline.copy(processCpuTicks = 13, systemCpuTicks = 130,
+            downloadTotal = 700, memoryPercent = 2f, outboundMode = "Direct"))
+        testScheduler.advanceTimeBy(300)
+        assertEquals(0, source.reads)
+        runCurrent()
+        assertEquals(initial.copy(cpuUsage = 20f), vm.state.value)
+
+        source.events.emit(Result.success(baseline.copy(processCpuTicks = 15, systemCpuTicks = 200)))
+        testScheduler.advanceTimeBy(2_000)
+        assertEquals(10f, vm.state.value.cpuUsage)
+        assertEquals(2, vm.state.value.trafficSamples.size)
+        assertEquals(1, source.reads)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun normalSampleOrHidingDashboardCancelsPendingCpuRead() = runTest {
+        val source = DashboardSource()
+        val vm = startDashboard(source)
+        testScheduler.advanceTimeBy(100)
+        source.events.emit(Result.success(baseline.copy(systemCpuTicks = 200)))
+        testScheduler.advanceTimeBy(500)
+        assertEquals(0f, vm.state.value.cpuUsage)
+        source.events.emit(Result.success(baseline.copy(coreStartedAtMillis = 101)))
+        runCurrent()
+        assertNull(vm.state.value.cpuUsage)
+        vm.setVisible(false)
+        testScheduler.advanceTimeBy(500)
+        assertEquals(0, source.reads)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun failedCpuReadDoesNotRetryOrInvalidateTheService() = runTest {
+        val source = DashboardSource()
+        val vm = startDashboard(source)
+        source.reply.completeExceptionally(IllegalStateException("unavailable"))
+        testScheduler.advanceTimeBy(500)
+        source.events.emit(Result.success(baseline))
+        testScheduler.advanceTimeBy(500)
+        assertEquals(1, source.reads)
+        assertTrue(vm.state.value.canToggleService)
+        assertNull(vm.state.value.cpuUsage)
+        assertEquals("", vm.state.value.serviceError)
+    }
+
+    @Test fun initialCpuReadIgnoresAnotherCore() = runTest {
+        val source = DashboardSource()
+        val vm = startDashboard(source)
+        val initial = vm.state.value
+        source.reply.complete(baseline.copy(coreStartedAtMillis = 101, systemCpuTicks = 130))
+        testScheduler.advanceTimeBy(500)
+        assertEquals(1, source.reads)
+        assertEquals(initial, vm.state.value)
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
