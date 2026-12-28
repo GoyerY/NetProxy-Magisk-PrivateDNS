@@ -8,7 +8,7 @@
 - **Windows**：接口 `NetProxy`，开启 `strict_route`，不支持 `auto_redirect`。
 - **Linux**：接口 `netproxy`，开启 `strict_route`。
 
-三端默认地址为 `172.19.0.1/30`，`dns_mode` 为 `hijack`。默认只接管 IPv4。增加 IPv6 地址前先确认系统和上游支持；移除地址不等于关闭系统 IPv6。
+三端默认同时接管 IPv4 和 IPv6，地址为 `172.19.0.1/30` 和 `fdfe:dcba:9876::1/126`，`dns_mode` 为 `hijack`。接管 IPv6 不会改变「仅 IPv4」的默认 [DNS 解析策略](/config/singbox)。
 
 Android 和 Linux 默认仅通过自动路由接管流量，**自动重定向**（`auto_redirect`）默认关闭。可在 **设置 → 入站设置 → TUN 入站** 中手动开启。启用后，配置防火墙规则可能增加启动耗时，也可能改变绑定接口的应用和共享网络的接管行为。覆盖升级保留原设置。
 

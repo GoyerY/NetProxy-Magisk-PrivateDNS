@@ -18,7 +18,7 @@
       "enabled": true,
       "data_plane": "socket_assign",
       "dns_mode": "respect_policy",
-      "ipv6": false,
+      "ipv6": true,
       "bypass_private_address": true,
       "bypass_rule_set": ["geoip/cn"]
     },
@@ -27,7 +27,7 @@
       "data_plane": "socket_assign",
       "dns_mode": "hijack",
       "interface": ["wlan2"],
-      "ipv6": false,
+      "ipv6": true,
       "bypass_private_address": true,
       "bypass_rule_set": ["geoip/cn"]
     }
@@ -67,7 +67,9 @@
 - `respect_policy`：先应用该路径的筛选与绕过策略，再接管 DNS；这是本机默认值。
 - `off`：不由该路径接管 DNS。
 
-`ipv6: false` 仅绕过该路径的 IPv6，不关闭系统 IPv6。两条路径默认都不接管 IPv6。`bypass_rule_set` 默认引用 `geoip/cn`，只使用可提取的 IP CIDR；命中流量不会进入普通路由，`Proxy` 模式也不能覆盖提前绕过。
+本机和共享网络的 IPv6 接管默认开启。共享网络仍需手动启用才生效。即使 [DNS 解析策略](/config/singbox) 为「仅 IPv4」，系统也可能通过 IPv6 查询 IPv4 地址。关闭对应路径的 IPv6 接管后，这些查询可能绕过代理。`ipv6: false` 不会关闭系统 IPv6。
+
+`bypass_rule_set` 默认引用 `geoip/cn`，只使用可提取的 IP CIDR；命中流量不会进入普通路由，`Proxy` 模式也不能覆盖提前绕过。
 
 `bypass_port` 使用数字数组，例如 `[22, 443]`；`bypass_port_range` 使用字符串数组，例如 `["1000:2000"]`，不是逗号文本。
 
