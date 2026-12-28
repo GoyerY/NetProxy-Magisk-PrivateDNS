@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,7 +46,7 @@ import org.jetbrains.compose.resources.StringResource
 import com.fanjv.netproxy.core.ui.component.PlatformBackHandler
 import com.fanjv.netproxy.core.ui.component.AppDialogButton
 import com.fanjv.netproxy.core.ui.component.DialogActionRole
-import com.fanjv.netproxy.core.ui.component.AdaptiveTopAppBar
+import com.fanjv.netproxy.core.ui.component.AppTopAppBar
 import com.fanjv.netproxy.core.ui.component.BackIconButton
 import com.fanjv.netproxy.core.ui.component.BlurredBar
 import com.fanjv.netproxy.core.ui.component.CardItem
@@ -100,6 +101,7 @@ fun PolicyGroupEditorScreen(
     val error = state?.error?.resolve().orEmpty()
     val change = viewModel::changeGroupDraft
     val scroll = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
     val backdrop = rememberBlurBackdrop()
     val focus = LocalFocusManager.current
     var picker by rememberSaveable { mutableStateOf<PolicyPicker?>(null) }
@@ -109,9 +111,10 @@ fun PolicyGroupEditorScreen(
     Scaffold(
         topBar = {
             BlurredBar(backdrop) {
-                AdaptiveTopAppBar(
+                AppTopAppBar(
                     title = stringResource(if (editing) Res.string.policy_edit_group else Res.string.policy_add_group),
                     scrollBehavior = scroll,
+                    isContentScrolled = { listState.canScrollBackward },
                     navigationIcon = { BackIconButton { if (!saving) onBack() } },
                     actions = {
                         IconButton(
@@ -133,6 +136,7 @@ fun PolicyGroupEditorScreen(
     ) { padding ->
         Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize().imePadding().scrollEndHaptic().overScrollVertical()
                     .nestedScroll(scroll.nestedScrollConnection).padding(horizontal = 12.dp),
                 contentPadding = padding.pageListPadding(),

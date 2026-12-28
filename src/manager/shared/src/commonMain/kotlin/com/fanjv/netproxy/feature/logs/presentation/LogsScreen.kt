@@ -252,9 +252,7 @@ fun LogsScreen(
                         },
                         actions = { moreButton() },
                         scrollBehavior = scrollBehavior,
-                        contentOffset = {
-                            if (listState.canScrollBackward) -1f else scrollBehavior.state.heightOffset
-                        },
+                        isContentScrolled = { listState.canScrollBackward },
                         bottomContent = {
                             Column(
                                 modifier = Modifier

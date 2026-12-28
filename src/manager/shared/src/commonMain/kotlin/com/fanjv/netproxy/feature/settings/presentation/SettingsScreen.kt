@@ -166,7 +166,8 @@ internal fun SettingsList(
                     navigationIcon = { if (back != null) BackIconButton(onClick = back) },
                     actions = { actions() },
                     bottomContent = tabs,
-                    scrollBehavior = scrollBehavior
+                    scrollBehavior = scrollBehavior,
+                    isContentScrolled = { listState.canScrollBackward },
                 )
             }
         },

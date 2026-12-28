@@ -106,6 +106,7 @@ fun PolicyScreen(
     val current = groups.getOrNull(selectedIndex)
     val openTags = expanded ?: listOfNotNull(current?.tag)
     val tabbed = layout == 0
+    val gridState = key(layout, if (tabbed) current?.tag else null) { rememberLazyGridState() }
     val visibleGroups = if (tabbed) listOfNotNull(current) else groups
     val shown = visibleGroups.map { group ->
         if (sort == 0 || (!tabbed && group.tag !in openTags)) group
@@ -165,6 +166,7 @@ fun PolicyScreen(
                 TopAppBar(
                     title = stringResource(Res.string.proxies),
                     scrollBehavior = scroll,
+                    isContentScrolled = { gridState.canScrollBackward },
                     actions = { moreButton() },
                     bottomContent = {
                         if (tabbed && groups.isNotEmpty()) {
@@ -194,7 +196,6 @@ fun PolicyScreen(
                 return@Box
             }
             val spacing = if (density == 2) 8.dp else 10.dp
-            val gridState = key(layout, if (tabbed) current?.tag else null) { rememberLazyGridState() }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(density + 1),
                 state = gridState,

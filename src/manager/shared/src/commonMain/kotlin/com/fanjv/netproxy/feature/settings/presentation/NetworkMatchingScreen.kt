@@ -103,7 +103,7 @@ fun NetworkMatchingScreen(
                 AppTopAppBar(
                     title = stringResource(Res.string.network_matching),
                     scrollBehavior = scroll,
-                    contentOffset = { if (listState.canScrollBackward) -1f else scroll.state.heightOffset },
+                    isContentScrolled = { listState.canScrollBackward },
                     navigationIcon = { BackIconButton(onClick = leave) },
                     actions = { moreButton() },
                 )

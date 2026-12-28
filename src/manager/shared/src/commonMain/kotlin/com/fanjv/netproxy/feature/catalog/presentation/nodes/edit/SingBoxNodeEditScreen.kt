@@ -19,7 +19,7 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel as nodeEditViewModel
 import com.fanjv.netproxy.shared.resources.*
-import com.fanjv.netproxy.core.ui.component.AdaptiveTopAppBar
+import com.fanjv.netproxy.core.ui.component.AppTopAppBar
 import com.fanjv.netproxy.core.ui.component.AppSnackbarHost
 import com.fanjv.netproxy.core.ui.component.BackIconButton
 import com.fanjv.netproxy.core.ui.component.BlurredBar
@@ -76,9 +76,10 @@ fun SingBoxNodeEditScreen(
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             BlurredBar(backdrop) {
-                AdaptiveTopAppBar(
+                AppTopAppBar(
                     title = stringResource(Res.string.edit_node),
                     scrollBehavior = scrollBehavior,
+                    isContentScrolled = { list.canScrollBackward },
                     navigationIcon = { BackIconButton(onClick = onBack) },
                     actions = {
                         ActionButtons(enabled = nodeDraft != null && state.operation.isEmpty(), onSave = {

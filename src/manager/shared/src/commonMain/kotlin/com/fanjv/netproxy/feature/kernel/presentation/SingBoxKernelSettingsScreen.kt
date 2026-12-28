@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,7 +22,7 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fanjv.netproxy.shared.resources.*
-import com.fanjv.netproxy.core.ui.component.AdaptiveTopAppBar
+import com.fanjv.netproxy.core.ui.component.AppTopAppBar
 import com.fanjv.netproxy.core.ui.component.AppSnackbarHost
 import com.fanjv.netproxy.core.ui.component.BackIconButton
 import com.fanjv.netproxy.core.ui.component.BlurredBar
@@ -57,6 +58,7 @@ fun SingBoxKernelSettingsScreen(
     val coroutineScope = rememberCoroutineScope()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
     val backdrop = rememberBlurBackdrop()
 
     LaunchedEffect(Unit) { viewModel.refreshDocuments() }
@@ -95,10 +97,11 @@ fun SingBoxKernelSettingsScreen(
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             BlurredBar(backdrop) {
-                AdaptiveTopAppBar(
+                    AppTopAppBar(
                     title = stringResource(Res.string.kernel_settings),
                     navigationIcon = { BackIconButton(onClick = onBack) },
-                    scrollBehavior = scrollBehavior,
+                        scrollBehavior = scrollBehavior,
+                        isContentScrolled = { listState.canScrollBackward },
                     actions = { moreButton() },
                 )
             }
@@ -116,6 +119,7 @@ fun SingBoxKernelSettingsScreen(
                     onRetry = if (state.documentsError) viewModel::refreshDocuments else null)
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxHeight()
                         .scrollEndHaptic()

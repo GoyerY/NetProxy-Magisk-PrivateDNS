@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,6 +85,7 @@ fun SubscriptionDetailsScreen(
     val snackbarHostState = rememberAppSnackbarHostState()
     val backdrop = rememberBlurBackdrop()
     val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
     var actionNode by remember { mutableStateOf<CatalogNode?>(null) }
 
     LifecycleResumeEffect(id) {
@@ -126,6 +128,7 @@ fun SubscriptionDetailsScreen(
                 TopAppBar(
                     title = stringResource(Res.string.resource_details),
                     scrollBehavior = scrollBehavior,
+                    isContentScrolled = { listState.canScrollBackward },
                     navigationIcon = { BackIconButton(onClick = onBack) },
                     actions = {
                         if (state.details?.group?.type == "subscription") {
@@ -157,6 +160,7 @@ fun SubscriptionDetailsScreen(
                 loading = state.loading, onRetry = { viewModel.load(id) })
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)

@@ -19,7 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
-import com.fanjv.netproxy.core.ui.component.AdaptiveTopAppBar
+import com.fanjv.netproxy.core.ui.component.AppTopAppBar
 import com.fanjv.netproxy.core.ui.component.AppContentCard
 import com.fanjv.netproxy.core.ui.component.BackIconButton
 import com.fanjv.netproxy.core.ui.component.BlurredBar
@@ -51,10 +51,11 @@ internal fun RoutingPage(
     Scaffold(
         topBar = {
             BlurredBar(backdrop) {
-                AdaptiveTopAppBar(
+                AppTopAppBar(
                     title = title,
                     navigationIcon = { BackIconButton(onClick = onBack) },
                     scrollBehavior = scroll,
+                    isContentScrolled = { listState.canScrollBackward },
                     actions = actions,
                 )
             }

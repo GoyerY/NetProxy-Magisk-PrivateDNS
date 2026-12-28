@@ -102,7 +102,7 @@ fun SubscriptionEditorScreen(
                         else Res.string.subscription_editor_edit_title
                     ),
                     scrollBehavior = scrollBehavior,
-                    contentOffset = { if (list.canScrollBackward) -1f else scrollBehavior.state.heightOffset },
+                    isContentScrolled = { list.canScrollBackward },
                     navigationIcon = { BackIconButton(onClick = onBack) },
                     actions = {
                         AppBarButton(

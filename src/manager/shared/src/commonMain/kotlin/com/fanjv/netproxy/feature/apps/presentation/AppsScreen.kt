@@ -307,9 +307,7 @@ fun AppsScreen(
                             title = stringResource(Res.string.proxy_apps),
                             modifier = Modifier.glassSearchBarTransition(searching) { pageAlpha },
                             scrollBehavior = scroll,
-                            contentOffset = {
-                                if (listState.canScrollBackward) -1f else scroll.state.heightOffset
-                            },
+                            isContentScrolled = { listState.canScrollBackward },
                             navigationIcon = { onBack?.let { BackIconButton(onClick = leave) } },
                             actions = {
                                 IconButton(onClick = { searching = true }, enabled = apps.hasLoadedApps) {

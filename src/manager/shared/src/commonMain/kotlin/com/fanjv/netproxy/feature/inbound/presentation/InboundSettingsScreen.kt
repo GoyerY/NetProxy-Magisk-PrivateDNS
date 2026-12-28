@@ -6,6 +6,7 @@ import com.fanjv.netproxy.core.ui.component.platformSystemLabel
 import org.jetbrains.compose.resources.StringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -71,6 +72,7 @@ fun InboundSettingsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val navigator = LocalNavigator.current
     val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
     val backdrop = rememberBlurBackdrop()
     var editing by remember { mutableStateOf<FieldEdit?>(null) }
     var showField by remember { mutableStateOf(false) }
@@ -112,9 +114,10 @@ fun InboundSettingsScreen(
     Scaffold(
         topBar = {
             BlurredBar(backdrop) {
-                AdaptiveTopAppBar(
+                AppTopAppBar(
                     title = stringResource(Res.string.inbound_settings),
                     scrollBehavior = scrollBehavior,
+                    isContentScrolled = { listState.canScrollBackward },
                     navigationIcon = { BackIconButton(onClick = leave) },
                     actions = {
                         if (applyingField == "restart") {
@@ -131,6 +134,7 @@ fun InboundSettingsScreen(
                 ContentStatus(padding, stringResource(Res.string.inbound_read_failed), loading = state.isInitialLoading,
                     onRetry = viewModel::refresh)
             } else LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxHeight().scrollEndHaptic().overScrollVertical()
                     .nestedScroll(scrollBehavior.nestedScrollConnection).padding(horizontal = 12.dp),
                 contentPadding = padding.pageListPadding(),

@@ -327,7 +327,6 @@ fun SingBoxJsonEditScreen(
 
     val backdrop = rememberBlurBackdrop()
     val editorScroll = remember(documentId) { mutableFloatStateOf(0f) }
-    val editorContentOffset = remember(editorScroll) { { -editorScroll.floatValue } }
     val palette = MiuixTheme.colorScheme
     val syntax = if (isInDarkTheme()) SyntaxColors.Dark else SyntaxColors.Light
     val editorColors = EditorColors(
@@ -371,7 +370,7 @@ fun SingBoxJsonEditScreen(
                     compact = true,
                     title = displayFilename,
                     modifier = Modifier.pointerInput(Unit) { detectTapGestures { } },
-                    contentOffset = editorContentOffset,
+                    isContentScrolled = { editorScroll.floatValue > 0f },
                     subtitle = if (hasLoaded && !isEditable) stringResource(Res.string.json_editor_read_only) else "",
                     navigationIcon = { BackIconButton { requestExit() } },
                     actions = {

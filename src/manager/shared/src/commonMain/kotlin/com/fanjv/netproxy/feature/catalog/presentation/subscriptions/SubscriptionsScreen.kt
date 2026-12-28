@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -102,6 +103,7 @@ fun SubscriptionsScreen(
     val navigator = LocalNavigator.current
     val snackbarHostState = rememberAppSnackbarHostState()
     val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
     val backdrop = rememberBlurBackdrop()
     var showAddActions by remember { mutableStateOf(false) }
     var createGroup by remember { mutableStateOf(false) }
@@ -164,6 +166,7 @@ fun SubscriptionsScreen(
                     TopAppBar(
                         title = stringResource(Res.string.resources),
                         scrollBehavior = scrollBehavior,
+                        isContentScrolled = { listState.canScrollBackward },
                         actions = {
                             if (state.groups.any { it.type == "subscription" }) {
                                 AppBarButton(
@@ -199,6 +202,7 @@ fun SubscriptionsScreen(
                     )
 
                     else -> LazyColumn(
+                    state = listState,
                         modifier = Modifier
                             .fillMaxSize()
                             .scrollEndHaptic()

@@ -31,7 +31,7 @@ fun HostPage(
         val backdrop = rememberBlurBackdrop()
         Scaffold(topBar = {
             BlurredBar(backdrop) {
-                AdaptiveTopAppBar(title = stringResource(title),
+                AppTopAppBar(title = stringResource(title),
                     navigationIcon = { BackIconButton(onClick = onBack) })
             }
         }) { padding ->

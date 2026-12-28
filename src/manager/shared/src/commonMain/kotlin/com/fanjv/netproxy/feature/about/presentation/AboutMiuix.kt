@@ -97,13 +97,6 @@ private fun AboutScreenContent(
     actions: AboutScreenActions,
 ) {
     val lazyListState = rememberLazyListState()
-    val maxBlurOffset = with(LocalDensity.current) { 64.dp.toPx() }
-    val barContentOffset: () -> Float = remember(lazyListState, maxBlurOffset) {
-        {
-            if (lazyListState.firstVisibleItemIndex > 0) -maxBlurOffset
-            else -lazyListState.firstVisibleItemScrollOffset.toFloat()
-        }
-    }
     val scrollProgress = remember(lazyListState) {
         {
             if (lazyListState.firstVisibleItemIndex > 0) {
@@ -130,7 +123,7 @@ private fun AboutScreenContent(
                     compact = true,
                     modifier = managerPaneInsets(),
                     title = state.title,
-                    contentOffset = barContentOffset,
+                    isContentScrolled = { lazyListState.canScrollBackward },
                     titleAlpha = { ((scrollProgress() - 0.35f) / 0.65f).coerceIn(0f, 1f) },
                     navigationIcon = {
                         BackIconButton(onClick = actions.onBack)

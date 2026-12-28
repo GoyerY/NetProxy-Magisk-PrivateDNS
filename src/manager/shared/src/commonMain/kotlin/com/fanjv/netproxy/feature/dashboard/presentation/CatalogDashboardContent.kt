@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -71,6 +72,7 @@ fun CatalogDashboardContent(
 ) {
     val snackbarHostState = rememberAppSnackbarHostState()
     val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
     val backdrop = rememberBlurBackdrop()
     var detail by remember { mutableStateOf<String?>(null) }
 
@@ -99,7 +101,8 @@ fun CatalogDashboardContent(
             BlurredBar(backdrop) {
                 TopAppBar(
                     title = stringResource(Res.string.dashboard),
-                    scrollBehavior = scrollBehavior
+                    scrollBehavior = scrollBehavior,
+                    isContentScrolled = { listState.canScrollBackward },
                 )
             }
         },
@@ -107,6 +110,7 @@ fun CatalogDashboardContent(
     ) { innerPadding ->
         Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .scrollEndHaptic()
