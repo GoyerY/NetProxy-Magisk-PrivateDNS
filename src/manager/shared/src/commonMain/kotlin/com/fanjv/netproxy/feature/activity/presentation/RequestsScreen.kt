@@ -19,7 +19,7 @@ import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -98,7 +98,8 @@ internal fun RequestsScreen(model: RequestsViewModel, back: () -> Unit) {
                         else -> stringResource(Res.string.activity_empty)
                     }, onRetry = if (result?.isFailure == true) model::reload else null)
                 }
-                items(rows, key = { it.id }) { connection ->
+                // 固定首位，避免新请求被挤到顶栏下；下滑后仍按连接 ID 保持阅读位置。
+                itemsIndexed(rows, key = { index, item -> if (index == 0) 0 else item.id }) { _, connection ->
                     RequestCard(connection) { selected = connection }
                 }
             }
