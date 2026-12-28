@@ -69,8 +69,8 @@ func TestReadStatusWithoutService(t *testing.T) {
 	if status.PID != nil || status.WorkerState != "stopped" {
 		t.Fatalf("unexpected process state: %#v", status)
 	}
-	if status.CPUCount < 1 {
-		t.Fatalf("invalid CPU count: %d", status.CPUCount)
+	if status.CPUPercent != nil {
+		t.Fatal("停止服务时不应返回 CPU 占用率")
 	}
 	encoded, err := json.Marshal(status, json.Deterministic(true))
 	if err != nil {

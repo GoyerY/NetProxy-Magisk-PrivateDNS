@@ -3,22 +3,7 @@ package com.fanjv.netproxy.feature.dashboard.presentation
 import com.fanjv.netproxy.core.module.ServiceStatusSnapshot
 
 /** 将服务快照归并为仪表盘状态。 */
-class DashboardSnapshotReducer {
-    private var lastCpuSample: ServiceStatusSnapshot? = null
-
-    private fun baseline(service: ServiceStatusSnapshot) = lastCpuSample?.takeIf {
-        service.state == "ready" && it.coreStartedAtMillis == service.coreStartedAtMillis && it.pid == service.pid
-    }
-
-    // 补采只读取基线，不缩短下一帧的正常采样窗口。
-    internal fun cpuUsage(service: ServiceStatusSnapshot): Float? {
-        val previous = baseline(service) ?: return null
-        val system = service.systemCpuTicks - previous.systemCpuTicks
-        val process = service.processCpuTicks - previous.processCpuTicks
-        if (system <= 0 || process < 0) return null
-        return (process.toDouble() / system * service.cpuCount.coerceAtLeast(1) * 100).toFloat()
-    }
-
+object DashboardSnapshotReducer {
     fun reduce(
         current: CatalogDashboardUiState,
         service: ServiceStatusSnapshot,
@@ -32,10 +17,6 @@ class DashboardSnapshotReducer {
             service.uptimeSeconds
         }
         val ready = service.state == "ready"
-        val previous = baseline(service)
-        val unchanged = previous != null && service.systemCpuTicks <= previous.systemCpuTicks
-        val cpuUsage = if (unchanged) current.cpuUsage else cpuUsage(service)
-        if (!unchanged) lastCpuSample = service.takeIf { ready && it.systemCpuTicks > 0 }
 
         return current.copy(
             loading = false,
@@ -48,7 +29,7 @@ class DashboardSnapshotReducer {
             availableOutboundModes = service.availableOutboundModes.toList(),
             downloadTotal = service.downloadTotal,
             uploadTotal = service.uploadTotal,
-            cpuUsage = cpuUsage,
+            cpuUsage = service.cpuPercent.takeIf { ready },
             memoryUsage = service.memoryPercent.takeIf { ready },
         )
     }

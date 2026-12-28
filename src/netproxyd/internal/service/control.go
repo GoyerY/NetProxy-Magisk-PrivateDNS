@@ -37,6 +37,7 @@ type Options struct {
 	WorkerPIDFile  string
 	SingBoxPath    string
 	ServiceAPI     *serviceapi.Runtime
+	CPU            *CPUSampler
 	RequestTimeout time.Duration
 }
 
@@ -55,9 +56,7 @@ type Status struct {
 	ConfiguredOutboundMode string   `json:"configured_outbound_mode"`
 	AvailableOutboundModes []string `json:"available_outbound_modes"`
 	MemoryPercent          *float64 `json:"memory_percent"`
-	ProcessCPUTicks        uint64   `json:"process_cpu_ticks"`
-	SystemCPUTicks         uint64   `json:"system_cpu_ticks"`
-	CPUCount               int      `json:"cpu_count"`
+	CPUPercent             *float64 `json:"cpu_percent"`
 	ConnectionsIn          int32    `json:"connections_in"`
 	ConnectionsOut         int32    `json:"connections_out"`
 	UploadTotal            int64    `json:"upload_total"`
@@ -117,7 +116,6 @@ func readStatus(ctx context.Context, options Options, findProcess func(string, i
 		OutboundMode:           unknownOutboundMode,
 		ConfiguredOutboundMode: modes.Mode,
 		AvailableOutboundModes: modes.Available,
-		CPUCount:               1,
 		WorkerState:            "stopped",
 	}
 	if options.InboundConfig != "" {
@@ -143,7 +141,6 @@ func readStatus(ctx context.Context, options Options, findProcess func(string, i
 			status.State = "starting"
 		}
 	}
-	status.ProcessCPUTicks, status.SystemCPUTicks, status.CPUCount = CPUUsage(pid)
 
 	if status.State == "ready" && status.ReadyAt > 0 {
 		if elapsed := time.Now().Unix() - status.ReadyAt; elapsed >= 0 {
@@ -163,16 +160,6 @@ func readStatus(ctx context.Context, options Options, findProcess func(string, i
 		status.OutboundMode = status.ConfiguredOutboundMode
 	}
 	return status, ctx.Err()
-}
-
-// CPUUsage 采集进程与系统 CPU 计数，供普通快照和共享事件流使用。
-func CPUUsage(pid int) (uint64, uint64, int) {
-	system, count := systemCPUTicks()
-	var process uint64
-	if pid > 0 {
-		process = processCPUTicks(pid)
-	}
-	return process, system, count
 }
 
 // ReadNodes 读取 Catalog 节点组，不依赖 sing-box 是否运行。
@@ -306,6 +293,7 @@ func mergeRuntimeStatus(ctx context.Context, options Options, status *Status, st
 	)
 	confirmedIdentity := status.PID != nil && state.PID == int64(*status.PID) && state.CoreStartedAtMillis > 0 && (state.ActiveBackend == "ebpf" || state.ActiveBackend == "tun")
 	if confirmedIdentity {
+		options.CPU.Prime(state)
 		waitGroup.Go(func() { started, identityErr = client.StartedAt(requestContext) })
 	}
 	waitGroup.Go(func() {
@@ -319,6 +307,7 @@ func mergeRuntimeStatus(ctx context.Context, options Options, status *Status, st
 	waitGroup.Wait()
 	if confirmedIdentity && identityErr == nil && started.UnixMilli == state.CoreStartedAtMillis {
 		status.CoreStartedAtMillis = started.UnixMilli
+		status.CPUPercent = options.CPU.Percent(ctx, state)
 		backend := state.ActiveBackend
 		status.ActiveBackend = &backend
 	}

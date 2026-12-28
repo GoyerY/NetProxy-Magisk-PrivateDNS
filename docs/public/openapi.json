@@ -201,9 +201,7 @@
                       "Rule"
                     ],
                     "memory_percent": null,
-                    "process_cpu_ticks": 0,
-                    "system_cpu_ticks": 0,
-                    "cpu_count": 0,
+                    "cpu_percent": null,
                     "connections_in": 0,
                     "connections_out": 0,
                     "upload_total": 0,
@@ -272,9 +270,7 @@
                         "Rule"
                       ],
                       "memory_percent": null,
-                      "process_cpu_ticks": 0,
-                      "system_cpu_ticks": 0,
-                      "cpu_count": 0,
+                      "cpu_percent": null,
                       "connections_in": 0,
                       "connections_out": 0,
                       "upload_total": 0,
@@ -344,9 +340,7 @@
                         "Rule"
                       ],
                       "memory_percent": null,
-                      "process_cpu_ticks": 0,
-                      "system_cpu_ticks": 0,
-                      "cpu_count": 0,
+                      "cpu_percent": null,
                       "connections_in": 0,
                       "connections_out": 0,
                       "upload_total": 0,
@@ -416,9 +410,7 @@
                         "Rule"
                       ],
                       "memory_percent": null,
-                      "process_cpu_ticks": 0,
-                      "system_cpu_ticks": 0,
-                      "cpu_count": 0,
+                      "cpu_percent": null,
                       "connections_in": 0,
                       "connections_out": 0,
                       "upload_total": 0,
@@ -488,9 +480,7 @@
                         "Rule"
                       ],
                       "memory_percent": null,
-                      "process_cpu_ticks": 0,
-                      "system_cpu_ticks": 0,
-                      "cpu_count": 0,
+                      "cpu_percent": null,
                       "connections_in": 0,
                       "connections_out": 0,
                       "upload_total": 0,
@@ -560,9 +550,7 @@
                         "Rule"
                       ],
                       "memory_percent": null,
-                      "process_cpu_ticks": 0,
-                      "system_cpu_ticks": 0,
-                      "cpu_count": 0,
+                      "cpu_percent": null,
                       "connections_in": 0,
                       "connections_out": 0,
                       "upload_total": 0,
@@ -3664,9 +3652,7 @@
                   "Rule"
                 ],
                 "memory_percent": null,
-                "process_cpu_ticks": 0,
-                "system_cpu_ticks": 0,
-                "cpu_count": 0,
+                "cpu_percent": null,
                 "connections_in": 0,
                 "connections_out": 0,
                 "upload_total": 0,
@@ -4227,15 +4213,7 @@
             "items": { "type": "string" }
           },
           "memory_percent": { "$ref": "#/components/schemas/CoreMemoryPercent" },
-          "process_cpu_ticks": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "system_cpu_ticks": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "cpu_count": { "type": "integer" },
+          "cpu_percent": { "$ref": "#/components/schemas/CoreCPUPercent" },
           "connections_in": { "type": "integer" },
           "connections_out": { "type": "integer" },
           "upload_total": { "type": "integer" },
@@ -4262,9 +4240,7 @@
           "configured_outbound_mode",
           "available_outbound_modes",
           "memory_percent",
-          "process_cpu_ticks",
-          "system_cpu_ticks",
-          "cpu_count",
+          "cpu_percent",
           "connections_in",
           "connections_out",
           "upload_total",
@@ -4272,6 +4248,11 @@
           "worker_state",
           "worker_pid"
         ]
+      },
+      "CoreCPUPercent": {
+        "type": ["number", "null"],
+        "minimum": 0,
+        "description": "sing-box 进程的 CPU 占用率，单个逻辑核心满载为 100%，可超过 100%。缺少有效采样时为 null。"
       },
       "CoreMemoryPercent": {
         "type": ["number", "null"],
@@ -4282,6 +4263,7 @@
         "type": "object",
         "properties": {
           "memory_percent": { "$ref": "#/components/schemas/CoreMemoryPercent" },
+          "cpu_percent": { "$ref": "#/components/schemas/CoreCPUPercent" },
           "goroutines": { "type": "integer" },
           "connections_in": { "type": "integer" },
           "connections_out": { "type": "integer" },
@@ -4293,6 +4275,7 @@
         },
         "required": [
           "memory_percent",
+          "cpu_percent",
           "goroutines",
           "connections_in",
           "connections_out",
@@ -5055,16 +5038,7 @@
             "type": "integer",
             "description": "核心启动 Unix 毫秒"
           },
-          "status": { "$ref": "#/components/schemas/TrafficStats" },
-          "process_cpu_ticks": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "system_cpu_ticks": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "cpu_count": { "type": "integer" }
+          "status": { "$ref": "#/components/schemas/TrafficStats" }
         },
         "required": [
           "available"
@@ -5081,10 +5055,7 @@
             },
             "required": [
               "status",
-              "started_at_millis",
-              "process_cpu_ticks",
-              "system_cpu_ticks",
-              "cpu_count"
+              "started_at_millis"
             ]
           }
         ]

@@ -38,6 +38,9 @@ async function watch(address, secret, signal, receive) {
 
 手动和自动测速共用 `groups`。按最新快照中的 `url_test_delay`（毫秒）展示延迟，缺失或为 0 表示没有有效值。一次测速可能收到多条相同的快照，也可能同时收到选择变化。事件不含测速任务标识或整组完成标志。
 
-`GET /api/v1/service` 和 SSE `traffic` 的 `status` 直接返回 `memory_percent`，表示 sing-box 已用内存占设备总内存的百分比，缺少采样时为 `null`。这与 `/info` 中的 netproxyd 自身运行时内存诊断指标无关。
+`GET /api/v1/service`、SSE `status` 和 `traffic.status` 都直接返回 sing-box 的资源占用率，缺少有效采样时为 `null`：
+
+- `cpu_percent`：单个逻辑核心满载为 100%，多核并行可超过 100%。由服务端计算，客户端无需再对累计计数取差值。
+- `memory_percent`：sing-box 已用内存占设备总内存的百分比，与 `/info` 中 netproxyd 自身的内存诊断指标无关。
 
 <!-- api:events -->

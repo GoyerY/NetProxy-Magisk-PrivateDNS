@@ -9,22 +9,22 @@ import (
 	"strings"
 )
 
-func processCPUTicks(pid int) uint64 {
+func processCPUTicks(pid int) (uint64, bool) {
 	content, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
 	if err != nil {
-		return 0
+		return 0, false
 	}
 	_, processFields, found := strings.CutLast(string(content), ")")
 	if !found {
-		return 0
+		return 0, false
 	}
 	fields := strings.Fields(processFields)
 	if len(fields) <= 12 {
-		return 0
+		return 0, false
 	}
-	user, _ := strconv.ParseUint(fields[11], 10, 64)
-	system, _ := strconv.ParseUint(fields[12], 10, 64)
-	return user + system
+	user, userErr := strconv.ParseUint(fields[11], 10, 64)
+	system, systemErr := strconv.ParseUint(fields[12], 10, 64)
+	return user + system, userErr == nil && systemErr == nil
 }
 
 func systemCPUTicks() (uint64, int) {
@@ -35,6 +35,9 @@ func systemCPUTicks() (uint64, int) {
 	var total uint64
 	cpuCount := 0
 	for line := range strings.SplitSeq(string(content), "\n") {
+		if !strings.HasPrefix(line, "cpu") {
+			break
+		}
 		fields := strings.Fields(line)
 		if len(fields) == 0 || fields[0] == "cpu" {
 			if len(fields) > 1 {

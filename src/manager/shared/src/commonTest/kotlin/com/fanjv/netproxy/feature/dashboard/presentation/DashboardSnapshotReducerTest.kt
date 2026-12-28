@@ -8,18 +8,16 @@ import kotlin.test.Test
 
 class DashboardSnapshotReducerTest {
     @Test
-    fun `computes resource usage from a service snapshot`() {
-        val reducer = DashboardSnapshotReducer()
+    fun `uses resource percentages from the first snapshot`() {
+        val reducer = DashboardSnapshotReducer
         val initial = CatalogDashboardUiState(connection = HostAvailability(ApiConnectionState.READY, "10.0.0.2"))
-        reducer.reduce(initial, service(download = 1_000, upload = 500), 1_000)
 
         val state = reducer.reduce(
             initial,
             service(
                 download = 3_000,
                 upload = 1_500,
-                processTicks = 30,
-                systemTicks = 200,
+                cpuPercent = 40f,
                 memoryPercent = 25f
             ),
             3_000,
@@ -34,7 +32,7 @@ class DashboardSnapshotReducerTest {
 
     @Test
     fun `uses service ready time as the only startup time`() {
-        val reducer = DashboardSnapshotReducer()
+        val reducer = DashboardSnapshotReducer
 
         val first = reducer.reduce(
             CatalogDashboardUiState(),
@@ -55,7 +53,7 @@ class DashboardSnapshotReducerTest {
 
     @Test
     fun `shows the effective runtime outbound mode`() {
-        val reducer = DashboardSnapshotReducer()
+        val reducer = DashboardSnapshotReducer
 
         val state = reducer.reduce(
             CatalogDashboardUiState(),
@@ -71,7 +69,7 @@ class DashboardSnapshotReducerTest {
         val snapshot = service(outboundMode = "Office").copy(
             availableOutboundModes = listOf("Office", "Direct")
         )
-        val state = DashboardSnapshotReducer().reduce(
+        val state = DashboardSnapshotReducer.reduce(
             CatalogDashboardUiState(), snapshot, 1_000
         )
         assertEquals("Office", state.outboundMode)
@@ -83,8 +81,7 @@ class DashboardSnapshotReducerTest {
         readyAt: Long = 1,
         download: Long = 0,
         upload: Long = 0,
-        processTicks: Long = 10,
-        systemTicks: Long = 100,
+        cpuPercent: Float? = null,
         memoryPercent: Float? = null,
         outboundMode: String = "Rule",
         configuredOutboundMode: String = outboundMode
@@ -94,9 +91,7 @@ class DashboardSnapshotReducerTest {
         readyAt = readyAt,
         downloadTotal = download,
         uploadTotal = upload,
-        processCpuTicks = processTicks,
-        systemCpuTicks = systemTicks,
-        cpuCount = 2,
+        cpuPercent = cpuPercent,
         memoryPercent = memoryPercent,
         outboundMode = outboundMode,
         configuredOutboundMode = configuredOutboundMode

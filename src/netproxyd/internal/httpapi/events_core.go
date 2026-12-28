@@ -280,6 +280,7 @@ func (f *coreFeed) refresh(topics int) {
 				f.status.ActiveBackend = nil
 				f.status.CoreStartedAtMillis = 0
 				f.status.MemoryPercent = nil
+				f.status.CPUPercent = nil
 				f.status.ConnectionsIn, f.status.ConnectionsOut = 0, 0
 				f.status.UploadTotal, f.status.DownloadTotal = 0, 0
 				if f.status.State != "stopped" {
@@ -363,16 +364,16 @@ func (f *coreFeed) consume(event coreEvent) bool {
 		f.status.MemoryPercent = service.CoreMemoryPercent(value.Memory)
 		f.status.ConnectionsIn, f.status.ConnectionsOut = value.ConnectionsIn, value.ConnectionsOut
 		f.status.UploadTotal, f.status.DownloadTotal = value.UplinkTotal, value.DownlinkTotal
-		process, system, count := service.CPUUsage(int(f.saved.PID))
-		f.status.ProcessCPUTicks, f.status.SystemCPUTicks, f.status.CPUCount = process, system, count
+		f.status.CPUPercent = f.h.server.options.CPU.Percent(f.h.ctx, f.saved)
 		traffic := struct {
 			serviceapi.Status
 			MemoryPercent *float64 `json:"memory_percent"`
-		}{value, f.status.MemoryPercent}
-		f.h.emit(topicStatus, "traffic", contract.Success("api.runtime_status", "核心实时状态", map[string]any{
+			CPUPercent    *float64 `json:"cpu_percent"`
+		}{value, f.status.MemoryPercent, f.status.CPUPercent}
+		// 空闲时相同的流量帧也代表一次采样，不能跳过图表的时间点。
+		f.h.publishAt(topicStatus, "traffic", contract.Success("api.runtime_status", "核心实时状态", map[string]any{
 			"available": true, "started_at_millis": f.identity, "status": traffic,
-			"process_cpu_ticks": process, "system_cpu_ticks": system, "cpu_count": count,
-		}))
+		}), f.h.epoch.Load(), true)
 	}
 	if event.groups != nil {
 		f.groups, f.groupsReady = *event.groups, true

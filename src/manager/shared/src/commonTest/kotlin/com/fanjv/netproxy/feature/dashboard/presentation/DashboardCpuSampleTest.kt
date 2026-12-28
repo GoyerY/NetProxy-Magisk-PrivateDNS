@@ -7,30 +7,15 @@ import kotlin.test.assertNull
 
 class DashboardCpuSampleTest {
     @Test
-    fun usesDeltasOnlyWithinTheSameCore() {
-        val reducer = DashboardSnapshotReducer()
-        val sample = ServiceStatusSnapshot(
-            "ready", coreStartedAtMillis = 1, processCpuTicks = 10, systemCpuTicks = 100,
-            memoryPercent = 10f, cpuCount = 2,
-        )
-        val first = reducer.reduce(CatalogDashboardUiState(), sample, 100)
-        assertNull(first.cpuUsage)
-        val next = sample.copy(processCpuTicks = 20, systemCpuTicks = 200)
-        val measured = reducer.reduce(first, next, 200)
-        assertEquals(20f, measured.cpuUsage)
-        assertEquals(10f, measured.memoryUsage)
-        assertEquals(20f, reducer.reduce(measured, sample, 200).cpuUsage)
-        assertNull(reducer.reduce(measured, next.copy(coreStartedAtMillis = 2), 300).cpuUsage)
-    }
-
-    @Test
-    fun onlyUsesMemoryPercentFromTheRunningService() {
-        val reducer = DashboardSnapshotReducer()
-        val state = CatalogDashboardUiState()
-        val running = ServiceStatusSnapshot("ready", memoryPercent = 5.5f)
-        val measured = reducer.reduce(state, running, 0)
+    fun onlyUsesPercentagesFromTheRunningService() {
+        val running = ServiceStatusSnapshot("ready", cpuPercent = 0f, memoryPercent = 5.5f)
+        val measured = DashboardSnapshotReducer.reduce(CatalogDashboardUiState(), running, 0)
+        assertEquals(0f, measured.cpuUsage)
         assertEquals(5.5f, measured.memoryUsage)
-        assertNull(reducer.reduce(measured, running.copy(memoryPercent = null), 0).memoryUsage)
-        assertNull(reducer.reduce(measured, running.copy(state = "stopped"), 0).memoryUsage)
+        for (snapshot in listOf(running.copy(cpuPercent = null, memoryPercent = null), running.copy(state = "stopped"))) {
+            val state = DashboardSnapshotReducer.reduce(measured, snapshot, 0)
+            assertNull(state.cpuUsage)
+            assertNull(state.memoryUsage)
+        }
     }
 }

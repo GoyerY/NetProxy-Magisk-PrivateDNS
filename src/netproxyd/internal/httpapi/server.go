@@ -423,6 +423,9 @@ func (s *Server) info(ctx context.Context, r *http.Request) (contract.Result, er
 	if _, err := resourceQuery(r); err != nil {
 		return contract.Result{}, err
 	}
+	if state, err := host.ReadServiceState(s.options.StateFile); err == nil {
+		s.options.CPU.Prime(state)
+	}
 	memory := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}, {Name: "/memory/classes/heap/unused:bytes"},
 		{Name: "/memory/classes/heap/released:bytes"}, {Name: "/memory/classes/heap/stacks:bytes"}}
 	metrics.Read(memory)

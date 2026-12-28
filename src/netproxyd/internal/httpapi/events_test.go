@@ -368,6 +368,22 @@ func TestConfiguredChangePublishesEvenWhenCoreMembersAreUnchanged(t *testing.T) 
 	}
 }
 
+func TestIdleTrafficKeepsSamplingCadence(t *testing.T) {
+	f, client := fixtureCoreFeed(t, topicStatus)
+	f.h.server.options.CPU = nil
+	for range 2 {
+		f.consume(coreEvent{generation: f.generation, status: &serviceapi.Status{}})
+		select {
+		case event := <-client.messages:
+			if event.name != "traffic" || !strings.Contains(string(event.content), `"cpu_percent":null`) {
+				t.Fatalf("unexpected traffic frame: %s", event.content)
+			}
+		default:
+			t.Fatal("空闲流量帧被去重")
+		}
+	}
+}
+
 func TestCoreGroupsNotifyEvenWhenNoDelayChanged(t *testing.T) {
 	f, client := fixtureCoreFeed(t, topicGroups)
 	groups := []serviceapi.Group{{Tag: "Proxy", Items: []serviceapi.GroupItem{{Tag: "direct", Type: "direct"}}}}

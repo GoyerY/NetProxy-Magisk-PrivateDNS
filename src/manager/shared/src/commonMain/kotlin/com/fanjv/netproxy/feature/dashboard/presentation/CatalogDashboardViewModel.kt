@@ -82,12 +82,10 @@ class CatalogDashboardViewModel(
     val state: StateFlow<CatalogDashboardUiState> = _state.asStateFlow()
     private var eventsJob: Job? = null
     private var snapshotJob: Job? = null
-    private var sampledCore = 0L
     private var uptimeJob: Job? = null
     private var visible = false
     private var stateRevision = 0L
     private val controlMutex = Mutex()
-    private val snapshotReducer = DashboardSnapshotReducer()
     private val trafficReducer = TrafficTimelineReducer()
 
     fun setAvailability(availability: HostAvailability?) {
@@ -229,7 +227,7 @@ class CatalogDashboardViewModel(
                 TrafficTimelineState()
             }
             _state.update { current ->
-                snapshotReducer.reduce(
+                DashboardSnapshotReducer.reduce(
                     current = current,
                     service = service,
                     nowMillis = nowMillis,
@@ -239,7 +237,6 @@ class CatalogDashboardViewModel(
                     trafficSamples = timeline.samples
                 )
             }
-            sampleInitialCpu(service)
         }.onFailure { error ->
             if (error is CancellationException) throw error
             currentCoroutineContext().ensureActive()
@@ -257,29 +254,6 @@ class CatalogDashboardViewModel(
                     serviceError = error.userMessage()
                 )
             }
-        }
-    }
-
-    private fun sampleInitialCpu(service: ServiceStatusSnapshot) {
-        val core = service.coreStartedAtMillis
-        if (!visible || service.state != "ready" || core <= 0 || service.systemCpuTicks <= 0 ||
-            core == sampledCore || _state.value.cpuUsage != null) return
-
-        // 复用快照任务，正常推送、切后台或控制操作都会取消补采。
-        snapshotJob = viewModelScope.launch {
-            delay(300)
-            if (!_state.value.serviceStatusKnown) return@launch
-            sampledCore = core
-            val sample = try {
-                repository.status()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                return@launch
-            }
-            ensureActive()
-            val usage = snapshotReducer.cpuUsage(sample) ?: return@launch
-            _state.update { it.copy(cpuUsage = usage) }
         }
     }
 
