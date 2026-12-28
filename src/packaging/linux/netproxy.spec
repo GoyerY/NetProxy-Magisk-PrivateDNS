@@ -11,6 +11,7 @@ Requires: libstdc++, libX11, libXext, libXi, libXrender, libXtst, fontconfig, fr
 AutoReqProv: no
 %global __os_install_post %{nil}
 %global _build_id_links none
+%global _binary_payload w9.xzdio
 
 %description
 NetProxy proxy service, sing-box and local Web panel.

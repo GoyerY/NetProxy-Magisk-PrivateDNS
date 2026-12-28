@@ -1,5 +1,7 @@
 package com.fanjv.netproxy.core.ui.component
 
+import com.fanjv.netproxy.shared.resources.*
+import com.fanjv.netproxy.core.module.ApiConnectionState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
@@ -13,7 +15,7 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 @Composable
 fun HostPage(
     title: StringResource,
-    unavailable: StringResource,
+    onReconnect: () -> Unit,
     onBack: () -> Unit,
     maxWidth: Dp = 760.dp,
     content: @Composable () -> Unit,
@@ -29,11 +31,14 @@ fun HostPage(
         val backdrop = rememberBlurBackdrop()
         Scaffold(topBar = {
             BlurredBar(backdrop) {
-                AdaptiveTopAppBar(title = stringResource(title),
+                AppTopAppBar(title = stringResource(title),
                     navigationIcon = { BackIconButton(onClick = onBack) })
             }
         }) { padding ->
-            ContentStatus(padding, stringResource(unavailable), loading = availability == null,
+            ContentStatus(padding, stringResource(if (availability?.state == ApiConnectionState.UNAUTHORIZED)
+                    Res.string.module_key_rejected else Res.string.no_module_title),
+                loading = availability == null, retryLabel = stringResource(Res.string.no_module_summary),
+                onRetry = onReconnect,
                 modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
         }
     }

@@ -8,22 +8,22 @@ import (
 
 var getSystemTimes = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetSystemTimes")
 
-func processCPUTicks(pid int) uint64 {
+func processCPUTicks(pid int) (uint64, bool) {
 	ownedCore.Lock()
 	defer ownedCore.Unlock()
 	if ownedCore.process == nil || ownedCore.process.Pid != pid {
-		return 0
+		return 0, false
 	}
 	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
-		return 0
+		return 0, false
 	}
 	defer windows.CloseHandle(handle)
 	var start, exit, kernel, user windows.Filetime
 	if err := windows.GetProcessTimes(handle, &start, &exit, &kernel, &user); err != nil {
-		return 0
+		return 0, false
 	}
-	return filetimeTicks(kernel) + filetimeTicks(user)
+	return filetimeTicks(kernel) + filetimeTicks(user), true
 }
 
 func systemCPUTicks() (uint64, int) {

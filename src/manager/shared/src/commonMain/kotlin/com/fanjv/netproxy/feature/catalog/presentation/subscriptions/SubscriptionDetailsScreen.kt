@@ -1,5 +1,6 @@
 package com.fanjv.netproxy.feature.catalog.presentation.subscriptions
 
+import com.fanjv.netproxy.core.ui.component.ContentStatus
 import com.fanjv.netproxy.core.ui.formatInterval
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.Share
@@ -7,7 +8,6 @@ import androidx.compose.ui.platform.LocalClipboard
 import com.fanjv.netproxy.core.editor.input.plainTextClipEntry
 import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,7 +60,6 @@ import com.fanjv.netproxy.navigation.LocalNavigator
 import com.fanjv.netproxy.navigation.Route
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
@@ -85,11 +85,20 @@ fun SubscriptionDetailsScreen(
     val snackbarHostState = rememberAppSnackbarHostState()
     val backdrop = rememberBlurBackdrop()
     val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
     var actionNode by remember { mutableStateOf<CatalogNode?>(null) }
 
     LifecycleResumeEffect(id) {
         viewModel.load(id)
         onPauseOrDispose { }
+    }
+    val group = state.details?.group
+    val expiry = group?.usage?.expire ?: 0L
+    if (group?.type == "subscription" && !group.expired && expiry > 0) {
+        LifecycleResumeEffect(group.id, expiry) {
+            val job = viewModel.watchExpiry(group.id, expiry)
+            onPauseOrDispose { job.cancel() }
+        }
     }
     LaunchedEffect(state.exportedNodeLinkId) {
         val link = state.exportedNodeLink
@@ -119,6 +128,7 @@ fun SubscriptionDetailsScreen(
                 TopAppBar(
                     title = stringResource(Res.string.resource_details),
                     scrollBehavior = scrollBehavior,
+                    isContentScrolled = { listState.canScrollBackward },
                     navigationIcon = { BackIconButton(onClick = onBack) },
                     actions = {
                         if (state.details?.group?.type == "subscription") {
@@ -145,16 +155,12 @@ fun SubscriptionDetailsScreen(
         contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal)
     ) { innerPadding ->
         val details = state.details
-        if (state.loading && details == null) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding), contentAlignment = Alignment.Center
-            ) {
-                InfiniteProgressIndicator()
-            }
-        } else if (details != null) {
+        if (details == null) {
+            ContentStatus(innerPadding, stringResource(Res.string.subscriptions_read_failed),
+                loading = state.loading, onRetry = { viewModel.load(id) })
+        } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)

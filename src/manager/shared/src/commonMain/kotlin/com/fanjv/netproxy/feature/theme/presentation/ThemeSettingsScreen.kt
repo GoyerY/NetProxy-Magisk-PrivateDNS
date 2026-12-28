@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -31,7 +32,7 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.fanjv.netproxy.core.ui.component.AdaptiveTopAppBar
+import com.fanjv.netproxy.core.ui.component.AppTopAppBar
 import com.fanjv.netproxy.core.ui.component.BackIconButton
 import com.fanjv.netproxy.core.ui.component.BlurredBar
 import com.fanjv.netproxy.core.ui.component.CardItem
@@ -66,15 +67,17 @@ fun ThemeSettingsScreen(
     val navigator = LocalNavigator.current
     val theme by viewModel.state.collectAsStateWithLifecycle()
     val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
     val backdrop = rememberBlurBackdrop()
 
     Scaffold(
         topBar = {
             BlurredBar(backdrop) {
-                AdaptiveTopAppBar(
+                AppTopAppBar(
                     title = stringResource(Res.string.settings_theme),
                     navigationIcon = { BackIconButton(onClick = { navigator.pop() }) },
-                    scrollBehavior = scrollBehavior
+                    scrollBehavior = scrollBehavior,
+                    isContentScrolled = { listState.canScrollBackward },
                 )
             }
         },
@@ -83,6 +86,7 @@ fun ThemeSettingsScreen(
     ) { innerPadding ->
         Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxHeight()
                     .scrollEndHaptic()

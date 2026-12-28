@@ -39,16 +39,12 @@ internal enum class SubscriptionUpdateStatus(val label: org.jetbrains.compose.re
 
 private val activeProgressStages = setOf("download", "convert", "validate", "apply")
 
-internal fun subscriptionBadge(
-    subscription: CatalogGroupSummary,
-    now: Long = kotlin.time.Clock.System.now().epochSeconds,
-): SubscriptionUpdateStatus? {
+internal fun subscriptionBadge(subscription: CatalogGroupSummary): SubscriptionUpdateStatus? {
     if (subscription.type != "subscription") return null
-    val expire = subscription.usage?.expire ?: 0L
     return when {
         subscription.progress?.stage?.let(activeProgressStages::contains) == true -> SubscriptionUpdateStatus.Updating
         subscription.lastError.isNotBlank() -> SubscriptionUpdateStatus.Failed
-        expire > 0 && expire <= now -> SubscriptionUpdateStatus.Expired
+        subscription.expired -> SubscriptionUpdateStatus.Expired
         subscription.lastSuccessAt.isBlank() -> SubscriptionUpdateStatus.NeverUpdated
         else -> null
     }

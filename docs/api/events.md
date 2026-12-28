@@ -36,8 +36,19 @@ async function watch(address, secret, signal, receive) {
 
 每个事件的 data 行本身是完整响应对象。先检查 schema、ok 和 code。status 为服务状态；traffic.available 为 false 时清空速率，只有 started_at_millis 与 status.core_started_at_millis 相同且非零才能合并。groups 为完整策略组快照，运行时变化可在 40 毫秒窗口内合并。subscriptions 包含全部 Catalog 分组摘要，不含编辑凭据。
 
+仪表盘直接读取服务端指标，无需使用客户端时钟计算：
+
+- `uptime_seconds`：服务就绪后的运行秒数。首次读取用 `/service` 或 `status`，之后随 `traffic.status` 每秒更新。
+- `traffic.status.uplink` 和 `downlink`：内核每秒采样的上传、下载速率（B/s）。`uplink_total` 和 `downlink_total` 是累计字节数。
+- `traffic.status.sampled_at_millis`：服务端采样时间（Unix 毫秒）。首帧建立基线或流量不可用时为 0，不画点。相同实例的同一采样只画一次，新采样即使速率为 0 也要保留。
+
+订阅列表和详情使用分组的 `expired` 判断是否过期。服务端按 `usage.expire`（Unix 秒）判断，订阅到期时通过 `subscriptions` 推送新摘要，无需轮询。
+
 手动和自动测速共用 `groups`。按最新快照中的 `url_test_delay`（毫秒）展示延迟，缺失或为 0 表示没有有效值。一次测速可能收到多条相同的快照，也可能同时收到选择变化。事件不含测速任务标识或整组完成标志。
 
-`GET /api/v1/service` 和 SSE `traffic` 的 `status` 直接返回 `memory_percent`，表示 sing-box 已用内存占设备总内存的百分比，缺少采样时为 `null`。这与 `/info` 中的 netproxyd 自身运行时内存诊断指标无关。
+`GET /api/v1/service`、SSE `status` 和 `traffic.status` 都直接返回 sing-box 的资源占用率，缺少有效采样时为 `null`：
+
+- `cpu_percent`：单个逻辑核心满载为 100%，多核并行可超过 100%。由服务端计算，客户端无需再对累计计数取差值。
+- `memory_percent`：sing-box 已用内存占设备总内存的百分比，与 `/info` 中 netproxyd 自身的内存诊断指标无关。
 
 <!-- api:events -->

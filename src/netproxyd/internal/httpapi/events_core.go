@@ -83,6 +83,7 @@ type coreFeed struct {
 	configRevision string
 	status         service.Status
 	statusReady    bool
+	nextExpiry     int64
 	groupTimer     *time.Timer
 	groupFlush     <-chan time.Time
 }
@@ -242,8 +243,11 @@ func (f *coreFeed) start(client *serviceapi.Client, topics int) {
 		var tasks sync.WaitGroup
 		if topics&topicStatus != 0 {
 			tasks.Go(func() {
+				var hasBaseline bool
 				finish(client.SubscribeStatus(ctx, time.Second, func(value serviceapi.Status) error {
-					return send(coreEvent{status: &value})
+					event := trafficEvent(value, hasBaseline)
+					hasBaseline = value.TrafficAvailable
+					return send(event)
 				}))
 			})
 			tasks.Go(func() {
@@ -263,7 +267,27 @@ func (f *coreFeed) start(client *serviceapi.Client, topics int) {
 	}()
 }
 
+// 内核首帧只有累计值，后续每秒的字节增量即为 B/s。
+func trafficEvent(value serviceapi.Status, hasBaseline bool) coreEvent {
+	if !hasBaseline || !value.TrafficAvailable {
+		value.Uplink, value.Downlink = 0, 0
+		return coreEvent{status: &value}
+	}
+	value.Uplink, value.Downlink = max(0, value.Uplink), max(0, value.Downlink)
+	return coreEvent{status: &value, sampledAtMillis: time.Now().UnixMilli()}
+}
+
+func (f *coreFeed) dueSubscriptions(now int64) int {
+	if f.nextExpiry > 0 && now >= f.nextExpiry {
+		return f.h.interests() & topicSubscriptions
+	}
+	return 0
+}
+
 func (f *coreFeed) refresh(topics int) {
+	if topics == 0 {
+		return
+	}
 	epoch := f.h.epoch.Load()
 	ctx, cancel := context.WithTimeout(f.h.ctx, 3*time.Second)
 	defer cancel()
@@ -280,6 +304,7 @@ func (f *coreFeed) refresh(topics int) {
 				f.status.ActiveBackend = nil
 				f.status.CoreStartedAtMillis = 0
 				f.status.MemoryPercent = nil
+				f.status.CPUPercent = nil
 				f.status.ConnectionsIn, f.status.ConnectionsOut = 0, 0
 				f.status.UploadTotal, f.status.DownloadTotal = 0, 0
 				if f.status.State != "stopped" {
@@ -305,11 +330,18 @@ func (f *coreFeed) refresh(topics int) {
 		}
 	}
 	if topics&topicSubscriptions != 0 {
+		f.nextExpiry = 0
 		groups, err := f.h.server.catalogSummaries(ctx)
 		if err != nil {
 			response := contract.Failure(ctx, err)
 			f.h.emit(topicSubscriptions, "subscriptions", response)
 		} else {
+			for i := range groups {
+				group := &groups[i]
+				if at := group.ExpiresAt(); !group.Expired && at > 0 && (f.nextExpiry == 0 || at < f.nextExpiry) {
+					f.nextExpiry = at
+				}
+			}
 			f.h.emit(topicSubscriptions, "subscriptions", contract.Success("catalog.groups", "订阅状态", groups))
 		}
 	}
@@ -355,6 +387,7 @@ func (f *coreFeed) consume(event coreEvent) bool {
 		}
 		if f.statusReady {
 			f.status.OutboundMode = mode
+			f.status.UptimeSeconds = service.UptimeSeconds(f.saved.ReadyAt, time.Now())
 			f.h.emit(topicStatus, "status", contract.Success("service.status", "服务状态", f.status))
 		}
 	}
@@ -363,16 +396,19 @@ func (f *coreFeed) consume(event coreEvent) bool {
 		f.status.MemoryPercent = service.CoreMemoryPercent(value.Memory)
 		f.status.ConnectionsIn, f.status.ConnectionsOut = value.ConnectionsIn, value.ConnectionsOut
 		f.status.UploadTotal, f.status.DownloadTotal = value.UplinkTotal, value.DownlinkTotal
-		process, system, count := service.CPUUsage(int(f.saved.PID))
-		f.status.ProcessCPUTicks, f.status.SystemCPUTicks, f.status.CPUCount = process, system, count
+		f.status.CPUPercent = f.h.server.options.CPU.Percent(f.h.ctx, f.saved)
+		f.status.UptimeSeconds = service.UptimeSeconds(f.saved.ReadyAt, time.Now())
 		traffic := struct {
 			serviceapi.Status
-			MemoryPercent *float64 `json:"memory_percent"`
-		}{value, f.status.MemoryPercent}
-		f.h.emit(topicStatus, "traffic", contract.Success("api.runtime_status", "核心实时状态", map[string]any{
+			SampledAtMillis int64    `json:"sampled_at_millis"`
+			UptimeSeconds   int64    `json:"uptime_seconds"`
+			MemoryPercent   *float64 `json:"memory_percent"`
+			CPUPercent      *float64 `json:"cpu_percent"`
+		}{value, event.sampledAtMillis, f.status.UptimeSeconds, f.status.MemoryPercent, f.status.CPUPercent}
+		// 空闲时相同的流量帧也代表一次采样，不能跳过图表的时间点。
+		f.h.publishAt(topicStatus, "traffic", contract.Success("api.runtime_status", "核心实时状态", map[string]any{
 			"available": true, "started_at_millis": f.identity, "status": traffic,
-			"process_cpu_ticks": process, "system_cpu_ticks": system, "cpu_count": count,
-		}))
+		}), f.h.epoch.Load(), true)
 	}
 	if event.groups != nil {
 		f.groups, f.groupsReady = *event.groups, true

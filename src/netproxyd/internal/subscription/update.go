@@ -2,8 +2,6 @@ package subscription
 
 import (
 	"context"
-	"encoding/json/jsontext"
-	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -548,12 +546,8 @@ func applyResponseMetadata(metadata catalog.Metadata, response fetch.Metadata) c
 	if response.FileName != "" {
 		metadata.FileName = response.FileName
 	}
-	if response.Usage != nil {
-		if usage, err := json.Marshal(response.Usage, json.Deterministic(true)); err == nil {
-			metadata.Usage = usage
-		}
-	} else if !response.NotModified {
-		metadata.Usage = jsontext.Value("null")
+	if response.Usage != nil || !response.NotModified {
+		metadata.Usage = response.Usage
 	}
 	metadata.LastDiagnostics = response.Diagnostics
 	if response.UpdateIntervalSeconds != nil && metadata.IntervalSource != "user" && *response.UpdateIntervalSeconds >= int64(minimumInterval/time.Second) {

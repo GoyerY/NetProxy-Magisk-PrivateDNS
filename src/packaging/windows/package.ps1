@@ -1,6 +1,7 @@
 param(
     [string]$OutputDirectory,
-    [string]$PanelDirectory
+    [string]$PanelDirectory,
+    [ValidateSet('all', 'prepare', 'package')][string]$Phase = 'all'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,11 +18,6 @@ $root = (Resolve-Path "$PSScriptRoot/../../..").Path
 $manager = Join-Path $root 'src/manager'
 $desktop = Join-Path $manager 'desktop'
 $daemon = Join-Path $root 'src/netproxyd'
-$env:GOOS = 'windows'
-$env:GOARCH = 'amd64'
-$env:GOAMD64 = 'v1'
-$env:CGO_ENABLED = '0'
-$telemetry = Invoke-Build node @("$root/.github/scripts/telemetry-flags.mjs")
 $version = (Get-Content "$root/VERSION" -Raw).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$') { throw "Invalid package version: $version" }
 # MSI 只比较三段数字，末段使用与模块相同的提交数，区分同一版本的不同构建。
@@ -41,67 +37,85 @@ $base = Join-Path $OutputDirectory "NetProxy_v${version}_${build}_windows_x64"
 foreach ($file in "$base.msi", "${base}_lite.msi") {
     if (Test-Path -LiteralPath $file) { throw "An installer already exists: $file" }
 }
-$tasks = @(':shared:desktopTest', ':desktop:createDistributable', '--build-cache', '--console=plain')
-if (!$PanelDirectory) {
-    $PanelDirectory = "$manager/web/build/dist/wasmJs/productionExecutable"
-    $tasks += ':web:wasmJsBrowserDistribution'
-}
-
-Push-Location $manager
-try { Invoke-Build '.\gradlew.bat' $tasks }
-finally { Pop-Location }
 $bundledWix = if ($env:WIX) { Join-Path $env:WIX 'bin' } else { Join-Path $manager 'build/wix311' }
-if (Test-Path -LiteralPath "$bundledWix/candle.exe") {
-    $env:PATH = "$bundledWix;$env:PATH"
-}
-# 使用 WiX 3 自带的 DTF，安装前检查在当前用户会话内执行。
-$sdk = @("$bundledWix/sdk", "$bundledWix/../SDK") | Where-Object { Test-Path "$_/MakeSfxCA.exe" } | Select-Object -First 1
-if (!$sdk) { throw 'Missing WiX 3 SDK (MakeSfxCA).' }
-$sdk = (Resolve-Path -LiteralPath $sdk).Path
-$dtf = "$sdk\Microsoft.Deployment.WindowsInstaller.dll"
-Invoke-Build "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" @('/nologo', '/target:library', '/codepage:65001',
-    "/reference:$dtf", "/out:$run\ManagerCheck.dll", "$PSScriptRoot\ManagerCheck.cs")
-Invoke-Build "$sdk/MakeSfxCA.exe" @("$run\ManagerCheck.CA.dll", "$sdk\x64\sfxca.dll", "$run\ManagerCheck.dll",
-    $dtf, "$PSScriptRoot\CustomAction.config")
-Copy-Item -LiteralPath "$desktop/build/compose/binaries/main/app/NetProxy" -Destination $stage -Recurse
-
 $image = Join-Path $stage 'NetProxy'
-# JDK 25 的 Windows AWT 菜单缺少 UTF-8 中文映射，复用运行时自带的简体中文字体序列。
-$fontConfig = Get-Content -LiteralPath "$image/runtime/lib/fontconfig.properties.src" -Raw -Encoding UTF8
-if ($fontConfig -notmatch '(?m)^sequence\.allfonts\.UTF-8\.zh=') {
-    if ($fontConfig -notmatch '(?m)^sequence\.dialog\.GBK=([^\r\n]+)') { throw 'Missing JDK Chinese font mapping.' }
-    $fontConfig += "`nsequence.allfonts.UTF-8.zh=$($Matches[1])`n"
-}
-New-Item -ItemType Directory -Force -Path "$image/runtime/conf/fonts" | Out-Null
-[IO.File]::WriteAllText("$image/runtime/conf/fonts/fontconfig.properties", $fontConfig)
 # 新包校验时旧服务仍在运行；不同构建不覆盖同一个已加载的可执行文件。
 $hostDir = Join-Path $image "app/resources/host/$build"
 $defaults = Join-Path $hostDir 'defaults'
 $bin = Join-Path $hostDir 'bin'
-New-Item -Path $bin -ItemType Directory -Force | Out-Null
+$archive = Join-Path $OutputDirectory 'windows-image.tar'
+if ($Phase -eq 'package') {
+    Invoke-Build tar.exe @('-xf', $archive, '-C', $run)
+} else {
+    $env:GOOS = 'windows'
+    $env:GOARCH = 'amd64'
+    $env:GOAMD64 = 'v1'
+    $env:CGO_ENABLED = '0'
+    $telemetry = Invoke-Build node @("$root/.github/scripts/telemetry-flags.mjs")
+    $tasks = @(':shared:desktopTest', ':desktop:createReleaseDistributable', '--build-cache', '--console=plain')
+    if ($Phase -eq 'all' -and !$PanelDirectory) {
+        $PanelDirectory = "$manager/web/build/dist/wasmJs/productionExecutable"
+        $tasks += ':web:wasmJsBrowserDistribution'
+    }
+
+    Push-Location $manager
+    try { Invoke-Build '.\gradlew.bat' $tasks }
+    finally { Pop-Location }
+
+    # 使用 WiX 3 自带的 DTF，安装前检查在当前用户会话内执行。
+    $sdk = @("$bundledWix/sdk", "$bundledWix/../SDK") | Where-Object { Test-Path "$_/MakeSfxCA.exe" } | Select-Object -First 1
+    if (!$sdk) { throw 'Missing WiX 3 SDK (MakeSfxCA).' }
+    $sdk = (Resolve-Path -LiteralPath $sdk).Path
+    $dtf = "$sdk\Microsoft.Deployment.WindowsInstaller.dll"
+    Invoke-Build "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" @('/nologo', '/target:library', '/codepage:65001',
+        "/reference:$dtf", "/out:$run\ManagerCheck.dll", "$PSScriptRoot\ManagerCheck.cs")
+    Invoke-Build "$sdk/MakeSfxCA.exe" @("$run\ManagerCheck.CA.dll", "$sdk\x64\sfxca.dll", "$run\ManagerCheck.dll",
+        $dtf, "$PSScriptRoot\CustomAction.config")
+    Copy-Item -LiteralPath "$desktop/build/compose/binaries/main-release/app/NetProxy" -Destination $stage -Recurse
+    Copy-Item -LiteralPath "$desktop/build/icons/NetProxy.ico", "$desktop/build/icons/Setup.bmp" -Destination $run
+
+    # JDK 25 的 Windows AWT 菜单缺少 UTF-8 中文映射，复用运行时自带的简体中文字体序列。
+    $fontConfig = Get-Content -LiteralPath "$image/runtime/lib/fontconfig.properties.src" -Raw -Encoding UTF8
+    if ($fontConfig -notmatch '(?m)^sequence\.allfonts\.UTF-8\.zh=') {
+        if ($fontConfig -notmatch '(?m)^sequence\.dialog\.GBK=([^\r\n]+)') { throw 'Missing JDK Chinese font mapping.' }
+        $fontConfig += "`nsequence.allfonts.UTF-8.zh=$($Matches[1])`n"
+    }
+    New-Item -ItemType Directory -Force -Path "$image/runtime/conf/fonts" | Out-Null
+    [IO.File]::WriteAllText("$image/runtime/conf/fonts/fontconfig.properties", $fontConfig)
+    New-Item -Path $bin -ItemType Directory -Force | Out-Null
+    Copy-Item -LiteralPath "$root/src/defaults" -Destination $defaults -Recurse
+    Remove-Item -LiteralPath "$defaults/inbound/android.json", "$defaults/inbound/linux.json"
+
+    Invoke-Build go @('-C', $daemon, 'build', '-mod=readonly', '-trimpath', '-ldflags', "-s -w -X main.version=v$version -X main.build=$build $telemetry", '-o', "$bin/netproxyd.exe", './cmd/netproxyd')
+    $core = Invoke-Build node @("$root/.github/scripts/build-core.mjs", 'windows', "$bin/sing-box.exe")
+    Copy-Item -LiteralPath "$root/LICENSE","$root/NOTICE","$manager/android/src/main/assets/licenses/Scripta-LICENSE.txt" -Destination $image
+    $env:NETPROXY_TEST_WINDOWS_BUNDLE = $hostDir
+    try { Invoke-Build go @('-C', $daemon, 'test', '-count=1', '-run', '^TestWindowsBundle$', './cmd/netproxyd') }
+    finally { Remove-Item Env:NETPROXY_TEST_WINDOWS_BUNDLE }
+    Copy-Item -LiteralPath "$core/LICENSE" -Destination "$hostDir/SING-BOX-LICENSE.txt"
+    Copy-Item -LiteralPath "$desktop/README.md" -Destination $image
+    if ($Phase -eq 'prepare') {
+        Invoke-Build tar.exe @('-cf', $archive, '-C', $run, 'image', 'ManagerCheck.CA.dll', 'NetProxy.ico', 'Setup.bmp')
+        return
+    }
+}
+
+if (Test-Path -LiteralPath "$bundledWix/candle.exe") {
+    $env:PATH = "$bundledWix;$env:PATH"
+}
+if (!$PanelDirectory) { throw 'Missing Web panel directory.' }
 foreach ($asset in 'index.html', 'licenses/LICENSE', 'composeResources', '*.wasm', 'netproxy.*.js') {
     if (!(Test-Path "$PanelDirectory/$asset")) { throw "Missing Web panel asset: $asset" }
 }
 Copy-Item -LiteralPath $PanelDirectory -Destination "$hostDir/webroot" -Recurse
-Copy-Item -LiteralPath "$root/src/defaults" -Destination $defaults -Recurse
-Remove-Item -LiteralPath "$defaults/inbound/android.json", "$defaults/inbound/linux.json"
-
-Invoke-Build go @('-C', $daemon, 'build', '-mod=readonly', '-trimpath', '-ldflags', "-s -w -X main.version=v$version -X main.build=$build $telemetry", '-o', "$bin/netproxyd.exe", './cmd/netproxyd')
-$core = Invoke-Build node @("$root/.github/scripts/build-core.mjs", 'windows', "$bin/sing-box.exe")
-Copy-Item -LiteralPath "$root/LICENSE","$root/NOTICE","$manager/android/src/main/assets/licenses/Scripta-LICENSE.txt" -Destination $image
-$env:NETPROXY_TEST_WINDOWS_BUNDLE = $hostDir
-try { Invoke-Build go @('-C', $daemon, 'test', '-count=1', '-run', '^TestWindowsBundle$', './cmd/netproxyd') }
-finally { Remove-Item Env:NETPROXY_TEST_WINDOWS_BUNDLE }
-Copy-Item -LiteralPath "$core/LICENSE" -Destination "$hostDir/SING-BOX-LICENSE.txt"
-Copy-Item -LiteralPath "$desktop/README.md" -Destination $image
 
 # 管理器和运行时由 Compose 生成，宿主由 MSI 单独管理，随安装、升级和卸载启停。
 $hostExe = Join-Path $run 'netproxyd.exe'
 Move-Item -LiteralPath "$bin/netproxyd.exe" -Destination $hostExe
 
 # 按构建及变体隔离宿主路径，同一构建切换版本也不会覆盖仍在运行的文件。
-function Build-Installer($image, $hostVersion, $work, $artifact, [bool]$lite) {
-    Invoke-Build heat.exe @('dir', $image, '-nologo', '-ag', '-scom', '-sreg', '-srd', '-sfrag', '-dr', 'INSTALLDIR', '-cg', 'Image', '-var', 'var.Image', '-out', "$work/Image.wxs")
+function Start-Installer($image, $hostVersion, $work, [bool]$lite) {
+    Invoke-Build heat.exe @('dir', $image, '-nologo', '-ag', '-scom', '-sreg', '-srd', '-sfrag', '-dr', 'INSTALLDIR', '-cg', 'Image', '-var', 'var.Image', '-out', "$work/Image.wxs") | Out-Host
     [xml]$imageXml = Get-Content "$work/Image.wxs" -Raw
     $coreFile = $imageXml.SelectSingleNode(('//*[local-name()="File" and @Source="$(var.Image)\app\resources\host\{0}\bin\sing-box.exe"]' -f $hostVersion))
     $hostDirectory = $coreFile.ParentNode.ParentNode.Id
@@ -129,10 +143,20 @@ function Build-Installer($image, $hostVersion, $work, $artifact, [bool]$lite) {
     }
     $imageXml.Save("$work/Image.wxs")
     Invoke-Build candle.exe @('-nologo', '-arch', 'x64', '-ext', 'WixUtilExtension', "-dImage=$image", "-dHost=$hostExe", "-dHostDirectory=$hostDirectory",
-        "-dManagerCheck=$run\ManagerCheck.CA.dll", "-dIcon=$desktop/build/icons/NetProxy.ico", "-dBanner=$desktop/build/icons/Setup.bmp", "-dOpenTarget=$target", "-dOpenLabel=$label", "-dProductTitle=$title", "-dVersion=$msiVersion", "-dDisplayVersion=$version",
-        '-out', "$work\", "$PSScriptRoot/Product.wxs", "$PSScriptRoot/InstallerUI.wxs", "$work/Image.wxs")
-    Invoke-Build light.exe @('-nologo', '-ext', 'WixUtilExtension', '-ext', 'WixUIExtension', '-cultures:zh-cn',
-        '-out', "$work/NetProxy-$msiVersion.msi", "$work/Product.wixobj", "$work/InstallerUI.wixobj", "$work/Image.wixobj")
+        "-dManagerCheck=$run\ManagerCheck.CA.dll", "-dIcon=$run/NetProxy.ico", "-dBanner=$run/Setup.bmp", "-dOpenTarget=$target", "-dOpenLabel=$label", "-dProductTitle=$title", "-dVersion=$msiVersion", "-dDisplayVersion=$version",
+        '-out', "$work\", "$PSScriptRoot/Product.wxs", "$PSScriptRoot/InstallerUI.wxs", "$work/Image.wxs") | Out-Host
+    # 两个版本的 WiX 输出目录独立，链接和压缩可以重叠执行。
+    Start-Job -ScriptBlock {
+        $ErrorActionPreference = 'Stop'
+        $work = $using:work
+        $msiVersion = $using:msiVersion
+        light.exe -nologo -dcl:high -ext WixUtilExtension -ext WixUIExtension -cultures:zh-cn `
+            -out "$work/NetProxy-$msiVersion.msi" "$work/Product.wixobj" "$work/InstallerUI.wixobj" "$work/Image.wixobj" 2>&1
+        if ($LASTEXITCODE) { throw "light.exe failed ($LASTEXITCODE): $work" }
+    }
+}
+
+function Test-Installer($work, $artifact, [bool]$lite) {
     $msi = "$work/NetProxy-$msiVersion.msi"
     $installer = New-Object -ComObject WindowsInstaller.Installer
     $database = $installer.OpenDatabase($msi, 0)
@@ -236,5 +260,13 @@ $liteHost = "$liteImage/app/resources/host"
 New-Item -ItemType Directory -Path $liteHost -Force | Out-Null
 Copy-Item -LiteralPath $hostDir -Destination "$liteHost/$build-lite" -Recurse
 Copy-Item -LiteralPath "$root/LICENSE", "$root/NOTICE" -Destination $liteImage
-Build-Installer $image $build $run "$base.msi" $false
-Build-Installer $liteImage "$build-lite" "$run/lite" "${base}_lite.msi" $true
+$jobs = @()
+try {
+    $jobs += Start-Installer $image $build $run $false
+    $jobs += Start-Installer $liteImage "$build-lite" "$run/lite" $true
+    $jobs | Receive-Job -Wait -ErrorAction Stop
+} finally {
+    if ($jobs) { Remove-Job -Job $jobs -Force }
+}
+Test-Installer $run "$base.msi" $false
+Test-Installer "$run/lite" "${base}_lite.msi" $true

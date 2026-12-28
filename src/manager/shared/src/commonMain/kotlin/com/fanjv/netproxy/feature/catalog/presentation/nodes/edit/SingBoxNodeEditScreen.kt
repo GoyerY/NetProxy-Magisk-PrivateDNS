@@ -1,5 +1,9 @@
 package com.fanjv.netproxy.feature.catalog.presentation.nodes.edit
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.fanjv.netproxy.core.ui.component.ContentStatus
+import com.fanjv.netproxy.core.ui.component.SnackbarNoticeEffect
+import com.fanjv.netproxy.core.ui.resolve
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,7 +19,7 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel as nodeEditViewModel
 import com.fanjv.netproxy.shared.resources.*
-import com.fanjv.netproxy.core.ui.component.AdaptiveTopAppBar
+import com.fanjv.netproxy.core.ui.component.AppTopAppBar
 import com.fanjv.netproxy.core.ui.component.AppSnackbarHost
 import com.fanjv.netproxy.core.ui.component.BackIconButton
 import com.fanjv.netproxy.core.ui.component.BlurredBar
@@ -27,7 +31,6 @@ import com.fanjv.netproxy.feature.catalog.presentation.nodes.edit.components.Act
 import com.fanjv.netproxy.feature.catalog.presentation.nodes.edit.components.ServerConfigSection
 import com.fanjv.netproxy.feature.catalog.presentation.nodes.edit.components.TlsConfigSection
 import com.fanjv.netproxy.feature.catalog.presentation.nodes.edit.components.TransportSection
-import com.fanjv.netproxy.feature.catalog.presentation.nodes.edit.components.ValidationPanel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -47,28 +50,17 @@ fun SingBoxNodeEditScreen(
     val backdrop = rememberBlurBackdrop()
     val scrollBehavior = MiuixScrollBehavior()
     val snackbarHostState = rememberAppSnackbarHostState()
-    var notice by remember { mutableStateOf("") }
-    var noticeId by remember { mutableStateOf(0L) }
-
-    ValidationPanel(
-        eventId = noticeId,
-        message = notice,
-        isError = true,
-        hostState = snackbarHostState,
-        onConsumed = { notice = "" }
-    )
-
-    // 在 composable 层取字符串资源以供回调使用
-    val nodeTagEmpty = stringResource(Res.string.node_tag_empty)
-    val serverAddressEmpty = stringResource(Res.string.server_address_empty)
-    val serverPortEmpty = stringResource(Res.string.server_port_empty)
-    val saveFailedCheckPermission = stringResource(Res.string.save_failed_check_permission)
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    SnackbarNoticeEffect(state.noticeId, state.error.resolve(), true, snackbarHostState, viewModel::clearNotice)
+    var failed by remember(nodeRef) { mutableStateOf(false) }
+    var validate by remember(nodeRef) { mutableStateOf(false) }
+    val list = rememberLazyListState()
     val editor = nodeEditViewModel(key = "node-edit/$nodeRef") { NodeEditViewModel() }
     val nodeDraft by editor.draft.collectAsStateWithLifecycle()
     val draft = nodeDraft?.fields ?: NodeEditFields()
 
-    LaunchedEffect(nodeRef) {
-        if (editor.draft.value != null) return@LaunchedEffect
+    LaunchedEffect(nodeRef, failed) {
+        if (failed || editor.draft.value != null) return@LaunchedEffect
         try {
             val content = viewModel.loadNodeConfigContent(nodeRef)
             currentCoroutineContext().ensureActive()
@@ -76,8 +68,7 @@ fun SingBoxNodeEditScreen(
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            notice = saveFailedCheckPermission
-            noticeId++
+            failed = true
         }
     }
 
@@ -85,36 +76,21 @@ fun SingBoxNodeEditScreen(
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             BlurredBar(backdrop) {
-                AdaptiveTopAppBar(
+                AppTopAppBar(
                     title = stringResource(Res.string.edit_node),
                     scrollBehavior = scrollBehavior,
+                    isContentScrolled = { list.canScrollBackward },
                     navigationIcon = { BackIconButton(onClick = onBack) },
                     actions = {
-                        ActionButtons(onSave = {
-                            if (draft.tag.isBlank()) {
-                                notice = nodeTagEmpty
-                                noticeId++
+                        ActionButtons(enabled = nodeDraft != null && state.operation.isEmpty(), onSave = {
+                            if (draft.tag.isBlank() || draft.server.isBlank() || !draft.hasServerPort) {
+                                validate = true
+                                list.requestScrollToItem(0)
                                 return@ActionButtons
                             }
-                            if (draft.server.isBlank()) {
-                                notice = serverAddressEmpty
-                                noticeId++
-                                return@ActionButtons
-                            }
-                            if (!draft.hasServerPort) {
-                                notice = serverPortEmpty
-                                noticeId++
-                                return@ActionButtons
-                            }
-
                             val snapshot = editor.draft.value ?: return@ActionButtons
                             viewModel.saveNodeConfigContent(nodeRef, snapshot.toJson().toString()) { success ->
-                                if (success && editor.draft.value == snapshot) {
-                                    onBack()
-                                } else if (!success) {
-                                    notice = saveFailedCheckPermission
-                                    noticeId++
-                                }
+                                if (success && editor.draft.value == snapshot) onBack()
                             }
                         })
                     }
@@ -122,8 +98,14 @@ fun SingBoxNodeEditScreen(
             }
         }
     ) { innerPadding ->
+        if (nodeDraft == null) {
+            ContentStatus(innerPadding, stringResource(Res.string.nodes_edit_read_failed),
+                loading = !failed, onRetry = { failed = false })
+            return@Scaffold
+        }
         Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
             LazyColumn(
+                state = list,
                 modifier = Modifier
                     .fillMaxSize()
                     .scrollEndHaptic()
@@ -132,7 +114,7 @@ fun SingBoxNodeEditScreen(
                 contentPadding = innerPadding.pageListPadding(),
                 overscrollEffect = null
             ) {
-                item { ServerConfigSection(draft, editor::update) }
+                item { ServerConfigSection(draft, editor::update, validate) }
                 item { TransportSection(draft, editor::update) }
                 item { TlsConfigSection(draft, editor::update) }
             }

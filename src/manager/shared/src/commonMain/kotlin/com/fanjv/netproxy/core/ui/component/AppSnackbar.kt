@@ -1,5 +1,8 @@
 package com.fanjv.netproxy.core.ui.component
 
+import top.yukonga.miuix.kmp.basic.SnackbarResult
+import com.fanjv.netproxy.shared.resources.*
+import org.jetbrains.compose.resources.getString
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +28,21 @@ fun AppSnackbarHost(
     )
 }
 
+internal suspend fun SnackbarHostState.notifyUser(
+    message: String,
+    isError: Boolean = false,
+    retry: (() -> Unit)? = null,
+) {
+    if (message.isBlank() || newestSnackbarData()?.visuals?.message == message) return
+    val result = showSnackbar(
+        message = message,
+        actionLabel = if (retry != null) getString(Res.string.common_retry) else null,
+        withDismissAction = isError && retry == null,
+        duration = if (isError || retry != null) SnackbarDuration.Long else SnackbarDuration.Short,
+    )
+    if (result == SnackbarResult.ActionPerformed) retry?.invoke()
+}
+
 @Composable
 fun SnackbarNoticeEffect(
     eventId: Long,
@@ -36,10 +54,6 @@ fun SnackbarNoticeEffect(
     LaunchedEffect(eventId) {
         if (message.isBlank()) return@LaunchedEffect
         onConsumed()
-        hostState.showSnackbar(
-            message = message,
-            withDismissAction = isError,
-            duration = if (isError) SnackbarDuration.Long else SnackbarDuration.Short
-        )
+        hostState.notifyUser(message, isError)
     }
 }

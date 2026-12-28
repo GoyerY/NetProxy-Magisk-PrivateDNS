@@ -14,7 +14,8 @@ export function classifyChanges(paths) {
   // 测试与周更工具只触发验证，不单独发布开发包。
   const scripts = paths.filter(path => path.startsWith('.github/scripts/'))
   const build = touches('.github/actions/', '.github/resources.json', '.github/workflows/ci.yml',
-    '.github/workflows/build-windows.yml', '.github/workflows/build-linux.yml', '.github/workflows/build-module.yml', '.github/workflows/release.yml', '.github/workflows/publish-kernelsu.yml') ||
+    '.github/workflows/build-windows.yml', '.github/workflows/build-linux.yml',
+    '.github/workflows/package-desktop.yml', '.github/workflows/build-module.yml', '.github/workflows/release.yml', '.github/workflows/publish-kernelsu.yml') ||
     scripts.some(path => !path.endsWith('.test.mjs') && !/^\.github\/scripts\/(update-|render-update-report|check-ebpf-schema|telemetry-dashboard)/.test(path))
   const daemon = touches('src/netproxyd/')
   // 只排除已知的专属源码集；新目录默认由所有客户端验证。

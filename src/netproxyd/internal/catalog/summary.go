@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
@@ -33,7 +34,7 @@ func ReadGroupSummary(ctx context.Context, root, groupID, progressDir string) (G
 	if err != nil {
 		return GroupSummary{}, fmt.Errorf("读取分组 %s 元数据失败: %w", groupID, err)
 	}
-	summary := summaryForMetadata(metadata, progressDir, metadata.NodeCount)
+	summary := summaryForMetadata(metadata, progressDir, metadata.NodeCount, time.Now().Unix())
 
 	providerPath := filepath.Join(root, groupID, "provider.json")
 	if info, err := os.Stat(providerPath); err != nil || !info.Mode().IsRegular() {
@@ -46,7 +47,14 @@ func ReadGroupSummary(ctx context.Context, root, groupID, progressDir string) (G
 	return summary, nil
 }
 
-func summaryForMetadata(metadata Metadata, progressDir string, nodeCount int) GroupSummary {
+func (g *GroupSummary) ExpiresAt() int64 {
+	if g.Type != "subscription" || g.Usage == nil || g.Usage.Expire == nil {
+		return 0
+	}
+	return *g.Usage.Expire
+}
+
+func summaryForMetadata(metadata Metadata, progressDir string, nodeCount int, now int64) GroupSummary {
 	progress := jsontext.Value("null")
 	if progressDir != "" {
 		if content, err := os.ReadFile(filepath.Join(progressDir, metadata.ID+".progress.json")); err == nil {
@@ -61,7 +69,7 @@ func summaryForMetadata(metadata Metadata, progressDir string, nodeCount int) Gr
 			}
 		}
 	}
-	return GroupSummary{
+	summary := GroupSummary{
 		ID: metadata.ID, Name: metadata.Name, RuntimeTag: metadata.Name, Type: metadata.Type,
 		NodeCount: nodeCount, Revision: metadata.Revision,
 		AutoUpdate: metadata.AutoUpdate, UpdateInterval: metadata.UpdateInterval,
@@ -71,4 +79,7 @@ func summaryForMetadata(metadata Metadata, progressDir string, nodeCount int) Gr
 		NextUpdateAt: metadata.NextUpdateAt, LastError: metadata.LastError,
 		UpdatedAt: metadata.UpdatedAt, Progress: progress,
 	}
+	expire := summary.ExpiresAt()
+	summary.Expired = expire > 0 && expire <= now
+	return summary
 }

@@ -1,5 +1,7 @@
 package com.fanjv.netproxy.feature.settings.presentation
 
+import org.jetbrains.compose.resources.getString
+import com.fanjv.netproxy.core.ui.noticeMessage
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
@@ -12,9 +14,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.fanjv.netproxy.core.editor.input.plainTextClipEntry
 import com.fanjv.netproxy.core.ui.component.*
-import com.fanjv.netproxy.core.ui.userMessage
 import com.fanjv.netproxy.feature.routing.model.Tailnet
 import com.fanjv.netproxy.shared.resources.*
 import kotlinx.coroutines.CancellationException
@@ -62,6 +62,7 @@ internal fun TailscaleScreen(model: TailscaleViewModel, back: () -> Unit) {
     fun run(action: suspend () -> Unit) {
         if (busy) return
         busy = true
+        failed = false
         scope.launch {
             try {
                 action()
@@ -69,9 +70,8 @@ internal fun TailscaleScreen(model: TailscaleViewModel, back: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val message = e.userMessage()
-                failed = true
-                launch { snackbar.showSnackbar(message, withDismissAction = true) }
+                if (current == null) failed = true
+                else launch { snackbar.notifyUser(e.noticeMessage(), isError = true) }
             } finally {
                 pendingEnabled = null
                 pendingRoutes = null
@@ -82,15 +82,15 @@ internal fun TailscaleScreen(model: TailscaleViewModel, back: () -> Unit) {
     LaunchedEffect(model) { run(model::load) }
     val title = stringResource(Res.string.tailnet_title)
     SettingsList(title, back, { AppSnackbarHost(snackbar) },
-        verticalArrangement = if (showDetails && status == null) CenterListNotice else Arrangement.Top) {
-        if (current == null && !failed) return@SettingsList
-        groupedCardSection("tailnet", { stringResource(Res.string.settings_section_general) }, buildList {
+        verticalArrangement = if (current == null || (showDetails && status == null)) CenterListNotice else Arrangement.Top) {
             if (current == null) {
-                add(CardItem("retry") {
-                    ArrowPreference(stringResource(Res.string.activity_refresh), onClick = { run(model::load) })
-                })
-                return@buildList
+                item("status") {
+                    StatusMessage(if (failed) stringResource(Res.string.tailnet_unavailable) else null,
+                        onRetry = { run(model::load) })
+                }
+                return@SettingsList
             }
+            groupedCardSection("tailnet", { stringResource(Res.string.settings_section_general) }, buildList {
             add(CardItem("enabled") {
                 SwitchPreference(
                     title = stringResource(Res.string.tailnet_enable),
@@ -121,7 +121,7 @@ internal fun TailscaleScreen(model: TailscaleViewModel, back: () -> Unit) {
                 })
             }
         }, titleTopPadding = firstSectionTitleTopPadding)
-        if (!showDetails || current == null) return@SettingsList
+        if (!showDetails) return@SettingsList
         if (status == null) {
             item("tailnet:loading") {
                 Row(
@@ -161,7 +161,7 @@ internal fun TailscaleScreen(model: TailscaleViewModel, back: () -> Unit) {
                         ArrowPreference(title = stringResource(Res.string.tailnet_login),
                             summary = stringResource(Res.string.tailnet_auth), enabled = !busy, onClick = {
                                 try { uri.openUri(status.authUrl) } catch (_: Exception) {
-                                    scope.launch { snackbar.showSnackbar(error, withDismissAction = true) }
+                                    scope.launch { snackbar.notifyUser(error, isError = true) }
                                 }
                             })
                     } else {
@@ -217,10 +217,8 @@ internal fun TailscaleScreen(model: TailscaleViewModel, back: () -> Unit) {
                         summary = if (address == peer.dns) "MagicDNS" else if (':' in address) "IPv6" else "IPv4", onClick = {
                         device = null
                         scope.launch {
-                            try {
-                                clipboard.setClipEntry(plainTextClipEntry(address))
-                                snackbar.showSnackbar(copied)
-                            } catch (e: Exception) { snackbar.showSnackbar(e.userMessage()) }
+                            if (!clipboard.copyText(address)) snackbar.notifyUser(getString(Res.string.error_copy_failed), isError = true)
+                            else if (!systemConfirmsCopy) snackbar.notifyUser(copied)
                         }
                     })
                 }
@@ -266,7 +264,8 @@ private fun TailnetInput(field: TailnetField, current: Tailnet, dismiss: () -> U
                 colors = dialogTextFieldColors(!valid && value.isNotEmpty()), singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = field.keyboard),
                 visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None)
-            Text(stringResource(field.hint),
+            if (!valid && value.isNotEmpty()) FieldError(stringResource(field.hint))
+            else Text(stringResource(field.hint),
                 style = textStyles.footnote1, color = colorScheme.onSurfaceVariantSummary)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AppDialogButton(stringResource(Res.string.common_cancel), dismiss, Modifier.weight(1f))

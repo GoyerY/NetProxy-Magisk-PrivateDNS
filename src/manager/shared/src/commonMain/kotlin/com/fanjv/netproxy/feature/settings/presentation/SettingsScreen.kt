@@ -1,5 +1,6 @@
 package com.fanjv.netproxy.feature.settings.presentation
 
+import com.fanjv.netproxy.core.ui.UiText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,7 +29,6 @@ import com.fanjv.netproxy.navigation.Route
 import com.fanjv.netproxy.shared.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
-import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -101,8 +101,8 @@ private fun DnsStrategyPreference(viewModel: SettingsViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val title = stringResource(Res.string.dns_strategy)
     val icon = @Composable { SettingsIcon(MiuixIcons.Symbol.GlobalVpn) }
-    if (state.error.isNotEmpty()) {
-        BasicComponent(title = title, startAction = icon, summary = stringResource(Res.string.dns_strategy_retry),
+    if (state.error != UiText.Empty) {
+        ArrowPreference(title = title, startAction = icon, summary = stringResource(Res.string.dns_strategy_retry),
             onClick = viewModel::loadDns)
         return
     }
@@ -166,7 +166,8 @@ internal fun SettingsList(
                     navigationIcon = { if (back != null) BackIconButton(onClick = back) },
                     actions = { actions() },
                     bottomContent = tabs,
-                    scrollBehavior = scrollBehavior
+                    scrollBehavior = scrollBehavior,
+                    isContentScrolled = { listState.canScrollBackward },
                 )
             }
         },

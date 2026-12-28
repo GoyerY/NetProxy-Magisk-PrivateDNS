@@ -23,17 +23,18 @@ class ServiceRepository(
             !traffic.available || traffic.startedAtMillis != status.coreStartedAtMillis) status
         else {
             val core = traffic.status
-            if (core == null || traffic.processCpuTicks == null || traffic.systemCpuTicks == null || traffic.cpuCount == null) {
+            if (core == null) {
                 throw ModuleApiException("api.invalid_response", "模块返回的数据格式无效")
             }
-            status.copy(memoryPercent = core.memoryPercent,
+            status.copy(
+                uptimeSeconds = core.uptimeSeconds ?: status.uptimeSeconds,
+                trafficSample = if (core.sampledAtMillis > 0) TrafficSample(core.sampledAtMillis, core.downlink, core.uplink) else null,
+                memoryPercent = core.memoryPercent,
                 connectionsIn = core.connectionsIn,
                 connectionsOut = core.connectionsOut,
                 uploadTotal = core.uplinkTotal,
                 downloadTotal = core.downlinkTotal,
-                processCpuTicks = traffic.processCpuTicks,
-                systemCpuTicks = traffic.systemCpuTicks,
-                cpuCount = traffic.cpuCount)
+                cpuPercent = core.cpuPercent)
         }
     } }.distinctUntilChanged { previous, next ->
         // 同一状态帧复用解码对象。仅流量失效时，不让旧状态覆盖启停后的回读结果。
@@ -56,13 +57,15 @@ private data class ServiceTrafficSnapshot(
     val available: Boolean = false,
     @SerialName("started_at_millis") val startedAtMillis: Long = 0,
     val status: ServiceTrafficStatus? = null,
-    @SerialName("process_cpu_ticks") val processCpuTicks: Long? = null,
-    @SerialName("system_cpu_ticks") val systemCpuTicks: Long? = null,
-    @SerialName("cpu_count") val cpuCount: Int? = null,
 )
 
 @Serializable
 private data class ServiceTrafficStatus(
+    @SerialName("uptime_seconds") val uptimeSeconds: Long? = null,
+    @SerialName("sampled_at_millis") val sampledAtMillis: Long = 0,
+    val uplink: Long,
+    val downlink: Long,
+    @SerialName("cpu_percent") val cpuPercent: Float? = null,
     @SerialName("memory_percent") val memoryPercent: Float? = null,
     @SerialName("connections_in") val connectionsIn: Int,
     @SerialName("connections_out") val connectionsOut: Int,

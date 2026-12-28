@@ -2,49 +2,53 @@ package com.fanjv.netproxy.feature.dashboard.presentation
 
 import androidx.compose.ui.geometry.Offset
 import com.fanjv.netproxy.core.module.ServiceStatusSnapshot
+import com.fanjv.netproxy.core.module.TrafficSample
 import kotlin.test.assertEquals
 import kotlin.test.Test
 
 class TrafficTimelineReducerTest {
-    @Test
-    fun `first sample creates a visible baseline`() {
-        val reducer = TrafficTimelineReducer()
-        val state = reducer.reduce(service(1000, 500), 1000)
+    private val service = ServiceStatusSnapshot("ready", coreStartedAtMillis = 1000)
+    private val reducer = DashboardSnapshotReducer
 
-        assertEquals(1, state.samples.size)
-        assertEquals(0, state.downloadBytesPerSecond)
-        assertEquals(0, state.uploadBytesPerSecond)
+    @Test
+    fun `status alone does not sample and the first rate needs no local baseline`() {
+        val initial = reducer.reduce(CatalogDashboardUiState(), service)
+        assertEquals(0, initial.trafficSamples.size)
+        val state = reducer.reduce(initial, service.copy(trafficSample = TrafficSample(2000, 200, 70)))
+        assertEquals(200, state.downloadBytesPerSecond)
+        assertEquals(70, state.uploadBytesPerSecond)
     }
 
     @Test
-    fun `second sample calculates rates from elapsed time`() {
-        val reducer = TrafficTimelineReducer()
-        reducer.reduce(service(1000, 500), 1000)
-        val state = reducer.reduce(service(3000, 1500), 2000)
-
-        assertEquals(2000, state.downloadBytesPerSecond)
-        assertEquals(1000, state.uploadBytesPerSecond)
+    fun `mode changes and replay do not add points but idle seconds do`() {
+        val frame = service.copy(trafficSample = TrafficSample(2000, 200, 70))
+        val first = reducer.reduce(CatalogDashboardUiState(), frame)
+        val mode = reducer.reduce(first, service.copy(outboundMode = "Direct"))
+        val replay = reducer.reduce(mode, frame.copy(outboundMode = "Direct"))
+        assertEquals(first.trafficSamples, replay.trafficSamples)
+        val idle = reducer.reduce(replay, service.copy(trafficSample = TrafficSample(3000, 0, 0)))
+        assertEquals(2, idle.trafficSamples.size)
+        assertEquals(0, idle.downloadBytesPerSecond)
     }
 
     @Test
-    fun `counter reset starts a new baseline`() {
-        val reducer = TrafficTimelineReducer()
-        reducer.reduce(service(1000, 500), 1000)
-        reducer.reduce(service(3000, 1500), 2000)
-        val state = reducer.reduce(service(10, 20), 3000)
-
-        assertEquals(0, state.downloadBytesPerSecond)
-        assertEquals(0, state.uploadBytesPerSecond)
+    fun `stop restart and long gaps discard the previous timeline`() {
+        val first = reducer.reduce(CatalogDashboardUiState(), service.copy(trafficSample = TrafficSample(2000, 200, 70)))
+        for (next in listOf(service.copy(state = "stopped"), service.copy(coreStartedAtMillis = 3000))) {
+            assertEquals(emptyList(), reducer.reduce(first, next).trafficSamples)
+        }
+        val later = TrafficSample(42_000, 50, 10)
+        assertEquals(listOf(later), reducer.reduce(first, service.copy(trafficSample = later)).trafficSamples)
     }
 
     @Test
     fun `timeline is bounded`() {
-        val reducer = TrafficTimelineReducer(capacity = 3)
-        repeat(5) { index ->
-            reducer.reduce(service(index * 100L, 0), (index + 1) * 1000L)
+        var state = CatalogDashboardUiState()
+        repeat(65) { index ->
+            state = reducer.reduce(state, service.copy(trafficSample = TrafficSample((index + 1) * 1000L, 0, 0)))
         }
-
-        assertEquals(3, reducer.reduce(service(600, 0), 6000).samples.size)
+        assertEquals(60, state.trafficSamples.size)
+        assertEquals(6000, state.trafficSamples.first().timestampMillis)
     }
 
     @Test
@@ -88,10 +92,4 @@ class TrafficTimelineReducerTest {
         assertEquals(to.upload, to.upload.indices.map { to.upload.chartPoint(from.upload, it, 1f) })
     }
 
-    private fun service(download: Long, upload: Long) =
-        ServiceStatusSnapshot(
-            state = "ready",
-            downloadTotal = download,
-            uploadTotal = upload
-        )
 }

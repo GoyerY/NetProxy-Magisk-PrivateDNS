@@ -1,5 +1,6 @@
 package com.fanjv.netproxy.feature.dashboard.presentation
 
+import com.fanjv.netproxy.core.module.TrafficSample
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.lerp
 

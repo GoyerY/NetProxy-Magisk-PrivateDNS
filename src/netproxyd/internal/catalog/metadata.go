@@ -13,6 +13,7 @@ import (
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/fetch"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/provider"
 )
 
@@ -40,7 +41,7 @@ type Metadata struct {
 	Exclude            string                `json:"exclude"`
 	AllowInsecure      bool                  `json:"allow_insecure"`
 	Timeout            int64                 `json:"timeout"`
-	Usage              jsontext.Value        `json:"usage"`
+	Usage              *fetch.Usage          `json:"usage"`
 	NodeCount          int                   `json:"node_count"`
 	Revision           int64                 `json:"revision"`
 	ETag               string                `json:"etag"`
@@ -152,7 +153,6 @@ func NewMetadata(id, name, metadataType, rawURL string, now time.Time) Metadata 
 		IntervalSource:   "default",
 		UpdateViaProxy:   "auto",
 		Timeout:          60,
-		Usage:            jsontext.Value("null"),
 		LastDiagnostics:  []provider.Diagnostic{},
 		RuntimeSyncState: "not_running",
 		CreatedAt:        nowText,
@@ -228,9 +228,6 @@ func NormalizeMetadata(metadata Metadata) Metadata {
 	}
 	if metadata.CustomHeaders == nil {
 		metadata.CustomHeaders = map[string]string{}
-	}
-	if len(metadata.Usage) == 0 {
-		metadata.Usage = jsontext.Value("null")
 	}
 	if metadata.LastDiagnostics == nil {
 		metadata.LastDiagnostics = []provider.Diagnostic{}

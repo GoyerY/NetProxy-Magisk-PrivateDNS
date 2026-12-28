@@ -12,6 +12,7 @@ import (
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/fetch"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/provider"
 )
 
@@ -22,6 +23,25 @@ func projectionJSON(t *testing.T, value any) string {
 		t.Fatal(err)
 	}
 	return string(content)
+}
+
+func TestSummaryExpirationUsesServerTime(t *testing.T) {
+	for _, tc := range []struct {
+		kind    string
+		expire  int64
+		expired bool
+	}{
+		{"subscription", 0, false},
+		{"subscription", 99, true},
+		{"subscription", 100, true},
+		{"subscription", 101, false},
+		{"local", 99, false},
+	} {
+		meta := Metadata{Type: tc.kind, Usage: &fetch.Usage{Expire: &tc.expire}}
+		if got := summaryForMetadata(meta, "", 0, 100); got.Expired != tc.expired {
+			t.Errorf("%s expire=%d expired=%t", tc.kind, tc.expire, got.Expired)
+		}
+	}
 }
 
 func TestScanAndBuildRuntime(t *testing.T) {

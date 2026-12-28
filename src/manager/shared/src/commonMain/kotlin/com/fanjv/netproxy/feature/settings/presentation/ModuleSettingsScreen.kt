@@ -1,5 +1,7 @@
 package com.fanjv.netproxy.feature.settings.presentation
 
+import com.fanjv.netproxy.core.ui.UiText
+import com.fanjv.netproxy.core.ui.noticeMessage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,7 +22,6 @@ import com.fanjv.netproxy.core.config.OfficialRelease
 import com.fanjv.netproxy.core.config.UpdateChannel
 import com.fanjv.netproxy.core.config.ReleaseInstaller
 import com.fanjv.netproxy.core.ui.component.*
-import com.fanjv.netproxy.core.ui.userMessage
 import com.fanjv.netproxy.core.api.ApiConnection
 import com.fanjv.netproxy.feature.settings.model.HostApi
 import com.fanjv.netproxy.shared.resources.*
@@ -66,9 +67,6 @@ internal fun ModuleSettingsScreen(
     val autoStart = host?.available == true && host.capabilities?.autoStart == true
     var api by remember { mutableStateOf<HostApi?>(null) }
     LaunchedEffect(autoStart) { if (autoStart) viewModel.refresh(includeWifi = false) }
-    LaunchedEffect(settings.error) {
-        if (settings.error.isNotBlank()) snackbar.showSnackbar(settings.error, withDismissAction = true)
-    }
 
     if (checking && currentBuild != null) {
         val upToDate = stringResource(Res.string.module_current)
@@ -76,11 +74,11 @@ internal fun ModuleSettingsScreen(
             try {
                 val update = viewModel.latestRelease(channel)
                 if (update.build > currentBuild) offer = update
-                else scope.launch { snackbar.showSnackbar(upToDate) }
+                else scope.launch { snackbar.notifyUser(upToDate) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                scope.launch { snackbar.showSnackbar(e.userMessage(), withDismissAction = true) }
+                scope.launch { snackbar.notifyUser(e.noticeMessage()) { checking = true } }
             } finally {
                 checking = false
             }
@@ -96,7 +94,7 @@ internal fun ModuleSettingsScreen(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                launch { snackbar.showSnackbar(e.userMessage(), withDismissAction = true) }
+                launch { snackbar.notifyUser(e.noticeMessage(), isError = true) }
             } finally {
                 busy = false
             }
@@ -106,7 +104,10 @@ internal fun ModuleSettingsScreen(
     SettingsList(stringResource(Res.string.module_management), back, { AppSnackbarHost(snackbar) }) {
         if (autoStart) groupedCardSection("host", { stringResource(Res.string.settings_section_general) }, listOf(
             CardItem("autoStart") {
-                SwitchPreference(title = stringResource(Res.string.auto_start),
+                if (settings.error != UiText.Empty) {
+                    ArrowPreference(title = stringResource(Res.string.auto_start),
+                        summary = stringResource(Res.string.common_retry), onClick = { viewModel.refresh(includeWifi = false) })
+                } else SwitchPreference(title = stringResource(Res.string.auto_start),
                     summary = stringResource(Res.string.auto_start_summary), checked = settings.autoStartEnabled,
                     enabled = ready && settings.hasLoaded && !settings.isSaving && !settings.isLoading,
                     onCheckedChange = viewModel::setAutoStartEnabled)
@@ -179,7 +180,7 @@ internal fun ModuleSettingsScreen(
     if (!busy && api == null && request == null) offer?.let { update ->
         ReleaseDialog(update, localInstaller) { message ->
             offer = null
-            if (message != null) scope.launch { snackbar.showSnackbar(message, withDismissAction = true) }
+            if (message != null) scope.launch { snackbar.notifyUser(message, isError = true) }
         }
     }
     request?.let { pending ->
@@ -195,13 +196,13 @@ internal fun ModuleSettingsScreen(
                             request = null
                             run {
                                 if (pending.target != null) {
-                                    if (viewModel.reset(pending.target, pending.revision)) scope.launch { snackbar.showSnackbar(restored) }
+                                    if (viewModel.reset(pending.target, pending.revision)) scope.launch { snackbar.notifyUser(restored) }
                                 } else {
                                     val current = readConnection()
                                     viewModel.clearData(pending.revision)
                                     if (current.isLoopback && confirmConnection(ApiConnection.Default, reconnect)) {
                                         viewModel.refresh(includeWifi = false)
-                                        scope.launch { snackbar.showSnackbar(cleared) }
+                                        scope.launch { snackbar.notifyUser(cleared) }
                                     } else {
                                         disconnect()
                                         connect(if (current.isLoopback) ApiConnection.Default else current.copy(secret = ""))

@@ -1,5 +1,6 @@
 package com.fanjv.netproxy.feature.dashboard.presentation
 
+import com.fanjv.netproxy.core.module.TrafficSample
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing

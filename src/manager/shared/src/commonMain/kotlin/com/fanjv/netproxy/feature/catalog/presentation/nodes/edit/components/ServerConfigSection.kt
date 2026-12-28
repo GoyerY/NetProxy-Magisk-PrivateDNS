@@ -20,13 +20,13 @@ private val congestionControls = listOf("cubic", "bbr", "new_reno")
 private val relayModes = listOf("quic", "native")
 
 @Composable
-internal fun ServerConfigSection(draft: NodeEditFields, update: UpdateNode) = with(draft) {
+internal fun ServerConfigSection(draft: NodeEditFields, update: UpdateNode, validate: Boolean) = with(draft) {
     Column {
         EditorTitle(stringResource(Res.string.basic_settings), first = true)
-        EditorField(tag, Res.string.node_tag) { update { copy(tag = it) } }
+        EditorField(tag, Res.string.node_tag, error = if (validate && tag.isBlank()) Res.string.node_tag_empty else null) { update { copy(tag = it) } }
         ProtocolSelector(type, protocols, { update { copy(type = it) } })
-        EditorField(server, Res.string.server_address_label) { update { copy(server = it) } }
-        EditorField(serverPort, Res.string.server_port_label, numeric = true) { update { copy(serverPort = it) } }
+        EditorField(server, Res.string.server_address_label, error = if (validate && server.isBlank()) Res.string.server_address_empty else null) { update { copy(server = it) } }
+        EditorField(serverPort, Res.string.server_port_label, numeric = true, error = if (validate && !hasServerPort) Res.string.server_port_empty else null) { update { copy(serverPort = it) } }
         EditorTitle(stringResource(Res.string.protocol_specific_config, type.uppercase()))
         when (type) {
             "vless" -> {

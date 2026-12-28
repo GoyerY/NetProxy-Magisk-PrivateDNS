@@ -1,11 +1,13 @@
 package com.fanjv.netproxy.feature.catalog.presentation.subscriptions
 
+import com.fanjv.netproxy.core.ui.component.ContentStatus
+import com.fanjv.netproxy.core.ui.component.FieldError
+import androidx.compose.foundation.lazy.rememberLazyListState
 import com.fanjv.netproxy.core.ui.formatInterval
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,7 +22,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import org.jetbrains.compose.resources.stringResource
@@ -65,9 +66,27 @@ fun SubscriptionEditorScreen(
     LaunchedEffect(state.saved) {
         if (state.saved) onBack()
     }
+    val unavailable = id.isNotBlank() && state.original == null && !state.persisted
+    val field = (state.error as? UiText.SharedResource)?.id
+    // 与下方表单项顺序一致，保存失败时让首个无效字段进入视口。
+    val errorItem = when (field) {
+        Res.string.subscription_name_invalid, Res.string.subscription_name_empty -> 1
+        Res.string.subscription_url_empty -> 2
+        Res.string.subscription_interval_invalid -> 3
+        Res.string.subscription_header_invalid, Res.string.subscription_header_empty -> 11
+        Res.string.subscription_timeout_invalid -> 12
+        else -> null
+    }
+    val list = rememberLazyListState()
+    LaunchedEffect(state.noticeId) {
+        if (errorItem != null) {
+            scrollBehavior.state.heightOffset = scrollBehavior.state.heightOffsetLimit
+            list.requestScrollToItem(errorItem)
+        }
+    }
     SnackbarNoticeEffect(
         eventId = state.noticeId,
-        message = state.error.resolve(),
+        message = if (errorItem == null) state.error.resolve() else "",
         isError = state.error !is UiText.Empty,
         hostState = snackbarHostState,
         onConsumed = viewModel::clearError
@@ -83,10 +102,11 @@ fun SubscriptionEditorScreen(
                         else Res.string.subscription_editor_edit_title
                     ),
                     scrollBehavior = scrollBehavior,
+                    isContentScrolled = { list.canScrollBackward },
                     navigationIcon = { BackIconButton(onClick = onBack) },
                     actions = {
                         AppBarButton(
-                            enabled = !state.saving && !state.loading,
+                            enabled = !state.saving && !state.loading && !unavailable,
                             onClick = viewModel::save
                         ) {
                             if (state.saving) {
@@ -104,16 +124,12 @@ fun SubscriptionEditorScreen(
         },
         contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal)
     ) { innerPadding ->
-        if (state.loading) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding), contentAlignment = Alignment.Center
-            ) {
-                InfiniteProgressIndicator()
-            }
+        if (state.loading || unavailable) {
+            ContentStatus(innerPadding, stringResource(Res.string.subscriptions_read_failed),
+                loading = state.loading || state.id != id, onRetry = { viewModel.load(id) })
         } else {
             LazyColumn(
+                state = list,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
@@ -139,6 +155,7 @@ fun SubscriptionEditorScreen(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
+                    if (errorItem == 1) FieldError(state.error.resolve())
                 }
                 item {
                     TextField(
@@ -151,6 +168,7 @@ fun SubscriptionEditorScreen(
                         minLines = 2,
                         maxLines = 4
                     )
+                    if (errorItem == 2) FieldError(state.error.resolve())
                 }
                 item {
                     AppContentCard(modifier = Modifier.fillMaxWidth()) {
@@ -193,6 +211,7 @@ fun SubscriptionEditorScreen(
                             }
                         )
                     }
+                    if (errorItem == 3) FieldError(state.error.resolve())
                 }
                 item { SectionLabel(stringResource(Res.string.subscription_editor_filter_section)) }
                 item {
@@ -261,6 +280,7 @@ fun SubscriptionEditorScreen(
                         minLines = 3,
                         maxLines = 8
                     )
+                    if (errorItem == 11) FieldError(state.error.resolve())
                 }
                 item {
                     TextField(
@@ -274,6 +294,7 @@ fun SubscriptionEditorScreen(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
+                    if (errorItem == 12) FieldError(state.error.resolve())
                 }
             }
         }

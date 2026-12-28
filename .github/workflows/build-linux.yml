@@ -3,7 +3,7 @@ name: Linux x64 管理器
 on:
   workflow_call:
     inputs:
-      upload:
+      prepare:
         type: boolean
         default: false
 
@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   linux:
+    name: ${{ inputs.prepare && '构建 Linux 镜像' || '验证 Web 面板与 Linux 安装包' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -24,37 +25,34 @@ jobs:
         with:
           go-version-file: src/netproxyd/go.mod
           cache-dependency-path: src/netproxyd/go.sum
-      - uses: actions/download-artifact@v8
-        if: inputs.upload
-        with:
-          name: web-panel
-          path: web-panel
       # PR 验证不发布工作流产物，在本任务内准备面板。
       - uses: ./.github/actions/build-web
-        if: ${{ !inputs.upload }}
+        if: ${{ !inputs.prepare }}
       - uses: actions/setup-java@v6
         with:
           distribution: jetbrains
           java-version: 25
       - uses: gradle/actions/setup-gradle@v6
-        if: inputs.upload
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends rpm
-      - name: 构建并验证 Linux 安装包
+        if: inputs.prepare
+      - name: 准备 RPM 工具
+        if: ${{ !inputs.prepare }}
+        run: |
+          if ! command -v rpmbuild >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends rpm
+          fi
+      - name: 构建 Linux 镜像，PR 同时验证安装包
         env:
-          NETPROXY_TELEMETRY_REQUIRED: ${{ inputs.upload && '1' || '0' }}
-          POSTHOG_PROJECT_TOKEN: ${{ inputs.upload && vars.POSTHOG_PROJECT_TOKEN || '' }}
-          POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
-        run: bash src/packaging/linux/package.sh linux-package web-panel
+          NETPROXY_TELEMETRY_REQUIRED: ${{ inputs.prepare && '1' || '0' }}
+          POSTHOG_PROJECT_TOKEN: ${{ inputs.prepare && vars.POSTHOG_PROJECT_TOKEN || '' }}
+          POSTHOG_HOST: ${{ inputs.prepare && vars.POSTHOG_HOST || '' }}
+        run: bash src/packaging/linux/package.sh linux-package web-panel ${{ inputs.prepare && 'prepare' || 'all' }}
       - uses: actions/upload-artifact@v7
-        if: inputs.upload
+        if: inputs.prepare
         with:
-          name: linux-package
-          path: |
-            linux-package/*.deb
-            linux-package/*.rpm
+          name: linux-image
+          path: linux-package/linux-image.tar
           if-no-files-found: error
-          compression-level: 0
+          compression-level: 1
           retention-days: 3
           overwrite: true

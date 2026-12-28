@@ -19,7 +19,7 @@ import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -57,12 +57,12 @@ internal fun RequestsScreen(model: RequestsViewModel, back: () -> Unit) {
     var status by remember { mutableStateOf(RequestStatus.Active) }
     var sort by remember { mutableStateOf(RequestSort.Time) }
     var query by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf<Connection?>(null) }
+    val selected by model.detail.collectAsStateWithLifecycle()
     var confirm by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     LaunchedEffect(status, query, sort) { listState.scrollToItem(0) }
     LaunchedEffect(snapshot?.online) {
-        if (snapshot?.online != true) { selected = null; confirm = false }
+        if (snapshot?.online != true) confirm = false
     }
     val filtered by produceState<List<Connection>?>(null, snapshot, status, query, sort) {
         val term = query.trim()
@@ -90,23 +90,23 @@ internal fun RequestsScreen(model: RequestsViewModel, back: () -> Unit) {
                 tabs = { RequestSearch(query) { query = it } },
                 verticalArrangement = if (rows.isEmpty()) Arrangement.Center else Arrangement.spacedBy(8.dp)) {
                 if (rows.isEmpty()) item("empty") {
-                    ActivityNotice(when {
+                    StatusMessage(when {
                         result == null -> null
                         snapshot == null -> stringResource(Res.string.activity_failed)
                         !snapshot.online -> stringResource(Res.string.activity_offline)
                         filtered == null -> null
                         else -> stringResource(Res.string.activity_empty)
-                    })
+                    }, onRetry = if (result?.isFailure == true) model::reload else null)
                 }
-                items(rows, key = { it.id }) { connection ->
-                    RequestCard(connection) { selected = connection }
+                // 固定首位，避免新请求被挤到顶栏下；下滑后仍按连接 ID 保持阅读位置。
+                itemsIndexed(rows, key = { index, item -> if (index == 0) 0 else item.id }) { _, connection ->
+                    RequestCard(connection) { model.select(connection) }
                 }
             }
         }
-        selected?.let { original ->
-            val live = snapshot?.items?.find { it.id == original.id }
-            RequestDetails(live ?: original, live?.closed == 0L, { selected = null }) {
-                run { model.disconnect(original.id); selected = null }
+        selected?.let { detail ->
+            RequestDetails(detail.item, detail.canClose, { model.select(null) }) {
+                run { model.disconnect(detail.item.id) }
             }
         }
         if (confirm) ConfirmActivity(stringResource(Res.string.activity_close_all),

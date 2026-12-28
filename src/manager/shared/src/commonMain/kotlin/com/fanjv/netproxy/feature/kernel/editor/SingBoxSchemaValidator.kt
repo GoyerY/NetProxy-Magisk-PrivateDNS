@@ -475,13 +475,14 @@ private data class ValidationOutcome(
 )
 
 fun jsonSyntaxIssue(rawJson: String, error: Throwable, text: SchemaText): SingBoxSchemaIssue {
-    val offset = JSON_OFFSET_REGEX.find(error.message.orEmpty())
+    val reason = error.message?.substringBefore("\nJSON input:")?.trimEnd().orEmpty()
+    val offset = JSON_OFFSET_REGEX.find(reason)
         ?.groupValues
         ?.getOrNull(1)
         ?.toIntOrNull()
     val location = offset?.let { sourcePositionAt(rawJson, it) }
     return SingBoxSchemaIssue(
-        message = text("schema_syntax_error", error.message ?: text("schema_parse_failed")),
+        message = text("schema_syntax_error", reason.ifBlank { text("schema_parse_failed") }),
         instancePath = "",
         line = location?.line,
         column = location?.column,

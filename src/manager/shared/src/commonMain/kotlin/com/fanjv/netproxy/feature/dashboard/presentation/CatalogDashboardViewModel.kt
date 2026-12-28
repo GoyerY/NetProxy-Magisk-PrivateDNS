@@ -1,11 +1,14 @@
 package com.fanjv.netproxy.feature.dashboard.presentation
 
+import com.fanjv.netproxy.core.ui.UiText
+import com.fanjv.netproxy.core.ui.toUiText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fanjv.netproxy.core.api.FIRST_FRAME_GRACE_MS
 import com.fanjv.netproxy.core.module.HostAvailability
 import com.fanjv.netproxy.core.module.ServiceControl
 import com.fanjv.netproxy.core.module.ServiceStatusSnapshot
+import com.fanjv.netproxy.core.module.TrafficSample
 import com.fanjv.netproxy.core.ui.userMessage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
@@ -20,17 +23,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlin.time.Clock
 
 sealed interface DashboardNotice {
     data object Started : DashboardNotice
     data object Stopped : DashboardNotice
     data object ModeChanged : DashboardNotice
-    data class Error(val message: String) : DashboardNotice
+    data class Error(val message: UiText) : DashboardNotice
 }
 
 data class CatalogDashboardUiState(
@@ -39,12 +40,10 @@ data class CatalogDashboardUiState(
     val serviceStatusKnown: Boolean = false,
     val serviceState: String = "stopped",
     val serviceError: String = "",
-    val readyAt: Long = 0,
+    val coreStartedAtMillis: Long = 0,
     val uptimeSeconds: Long = 0,
     val outboundMode: String = "unknown",
     val availableOutboundModes: List<String> = emptyList(),
-    val downloadBytesPerSecond: Long = 0,
-    val uploadBytesPerSecond: Long = 0,
     val downloadTotal: Long = 0,
     val uploadTotal: Long = 0,
     val cpuUsage: Float? = null,
@@ -54,6 +53,8 @@ data class CatalogDashboardUiState(
     val notice: DashboardNotice? = null,
     val noticeId: Long = 0
 ) {
+    val downloadBytesPerSecond get() = trafficSamples.lastOrNull()?.downloadBytesPerSecond ?: 0L
+    val uploadBytesPerSecond get() = trafficSamples.lastOrNull()?.uploadBytesPerSecond ?: 0L
     val internalIp: String get() = connection?.takeIf { it.available }?.deviceIpv4.orEmpty()
     val connected: Boolean get() = connection?.available == true
     val canToggleService: Boolean get() = connected && serviceStatusKnown && !loading && !isServiceControlBusy &&
@@ -80,12 +81,9 @@ class CatalogDashboardViewModel(
     val state: StateFlow<CatalogDashboardUiState> = _state.asStateFlow()
     private var eventsJob: Job? = null
     private var snapshotJob: Job? = null
-    private var uptimeJob: Job? = null
     private var visible = false
     private var stateRevision = 0L
     private val controlMutex = Mutex()
-    private val snapshotReducer = DashboardSnapshotReducer()
-    private val trafficReducer = TrafficTimelineReducer()
 
     fun setAvailability(availability: HostAvailability?) {
         val previous = _state.value
@@ -93,17 +91,16 @@ class CatalogDashboardViewModel(
         _state.update {
             it.copy(connection = availability,
                 loading = available && (!previous.connected || previous.loading),
+                trafficSamples = if (available) it.trafficSamples else emptyList(),
                 serviceStatusKnown = available && previous.serviceStatusKnown)
         }
         if (available && visible) {
             if (!previous.connected) refreshSnapshot(awaitFrame = previous.connection == null)
-            startUptimeTicker()
             startEvents()
         } else if (!available) {
             eventsJob?.cancel()
             eventsJob = null
             snapshotJob?.cancel()
-            uptimeJob?.cancel()
             if (previous.operation.isEmpty()) stateRevision++
         }
     }
@@ -119,7 +116,6 @@ class CatalogDashboardViewModel(
         if (visible) {
             if (_state.value.connected) {
                 refreshSnapshot(awaitFrame = _state.value.loading)
-                startUptimeTicker()
                 startEvents()
             }
         } else {
@@ -128,8 +124,6 @@ class CatalogDashboardViewModel(
             eventsJob = null
             snapshotJob?.cancel()
             if (_state.value.operation.isEmpty()) stateRevision++
-            uptimeJob?.cancel()
-            uptimeJob = null
         }
     }
 
@@ -174,26 +168,11 @@ class CatalogDashboardViewModel(
                             readSnapshot(++stateRevision, it)
                         },
                         onFailure = { error -> _state.update {
-                            it.copy(loading = false, serviceStatusKnown = false, serviceError = error.userMessage())
+                            it.copy(loading = false, serviceStatusKnown = false, serviceError = error.userMessage(),
+                                trafficSamples = emptyList())
                         } }
                     )
                 }
-            }
-        }
-    }
-
-    private fun startUptimeTicker() {
-        uptimeJob?.cancel()
-        uptimeJob = viewModelScope.launch {
-            while (isActive) {
-                _state.update { current ->
-                    if (current.readyAt <= 0 || current.serviceState != "ready") current
-                    else current.copy(
-                        uptimeSeconds = (Clock.System.now().epochSeconds - current.readyAt)
-                            .coerceAtLeast(0)
-                    )
-                }
-                delay(1000)
             }
         }
     }
@@ -218,24 +197,7 @@ class CatalogDashboardViewModel(
                 )
             ) return@onSuccess
 
-            val nowMillis = Clock.System.now().toEpochMilliseconds()
-            val timeline = if (service.state == "ready") {
-                trafficReducer.reduce(service, nowMillis)
-            } else {
-                trafficReducer.reset()
-                TrafficTimelineState()
-            }
-            _state.update { current ->
-                snapshotReducer.reduce(
-                    current = current,
-                    service = service,
-                    nowMillis = nowMillis,
-                ).copy(
-                    downloadBytesPerSecond = timeline.downloadBytesPerSecond,
-                    uploadBytesPerSecond = timeline.uploadBytesPerSecond,
-                    trafficSamples = timeline.samples
-                )
-            }
+            _state.update { DashboardSnapshotReducer.reduce(it, service) }
         }.onFailure { error ->
             if (error is CancellationException) throw error
             currentCoroutineContext().ensureActive()
@@ -288,7 +250,7 @@ class CatalogDashboardViewModel(
                             error == null && name == "stop" -> "stopped"
                             else -> it.serviceState
                         },
-                        notice = result.fold({ message -> message }, { DashboardNotice.Error(it.userMessage()) }),
+                        notice = result.fold({ message -> message }, { DashboardNotice.Error(it.toUiText()) }),
                         noticeId = it.noticeId + 1
                     )
                 }

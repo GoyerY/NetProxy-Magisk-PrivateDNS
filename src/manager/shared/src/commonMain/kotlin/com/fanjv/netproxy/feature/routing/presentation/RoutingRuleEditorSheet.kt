@@ -1,5 +1,7 @@
 package com.fanjv.netproxy.feature.routing.presentation
 
+import com.fanjv.netproxy.core.ui.component.StatusCard
+import com.fanjv.netproxy.core.ui.component.FieldError
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -147,14 +149,12 @@ internal fun RoutingRuleEditorSheet(
                                 InfiniteProgressIndicator()
                             }
                         } else if (file.requiresReload) {
-                            RoutingError(file, state, reload, backToList = requested != null)
-                            if (file.invalidDocument && requested != null) ArrowPreference(
-                                title = stringResource(Res.string.routing_raw), onClick = { rawEdit() },
-                            )
+                            RoutingError(file, state, reload, backToList = requested != null,
+                                onEditJson = rawEdit.takeIf { requested != null })
                         } else {
-                            ArrowPreference(
-                                title = stringResource(if (requested != null) Res.string.routing_back_to_list else Res.string.inbound_reload),
-                                summary = stringResource(if (requested != null) Res.string.routing_rule_changed else Res.string.routing_read_failed),
+                            StatusCard(
+                                title = stringResource(if (requested != null) Res.string.routing_rule_changed else Res.string.routing_read_failed),
+                                summary = stringResource(if (requested != null) Res.string.routing_back_to_list else Res.string.inbound_reload),
                                 onClick = reload,
                             )
                         }
@@ -201,9 +201,10 @@ internal fun RoutingRuleEditorSheet(
                                     keyboardType = if (field == RuleField.DomainKeyword || field == RuleField.ProcessPath || field == RuleField.ProcessName) KeyboardType.Text else KeyboardType.Ascii),
                             )
                             val error = state.inputError
-                            Text(
-                                stringResource(error?.message() ?: field.hint()), Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                color = if (error != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            if (error != null) FieldError(stringResource(error.message()))
+                            else Text(
+                                stringResource(field.hint()), Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 style = MiuixTheme.textStyles.footnote2,
                             )
                         })
@@ -246,12 +247,7 @@ internal fun RoutingRuleEditorSheet(
                                 enabled = enabled,
                                 onSelectedIndexChange = { viewModel.selectDns(dnsOptions[it]) },
                             )
-                            if (state.dnsConflict(draft)) Text(
-                                stringResource(Res.string.routing_dns_conflict),
-                                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                                color = MiuixTheme.colorScheme.error,
-                                style = MiuixTheme.textStyles.footnote2,
-                            )
+                            if (state.dnsConflict(draft)) FieldError(stringResource(Res.string.routing_dns_conflict), Modifier.padding(bottom = 8.dp))
                         })
                         if (placementDocument != null) add(CardItem("position") {
                             val position = draft.insertion
@@ -294,7 +290,7 @@ internal fun RoutingRuleEditorSheet(
                         viewModel.save()
                     },
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                    enabled = editor.visible && state.deleting == null && state.canSave(draft),
+                    enabled = editor.visible && !pickingApps && !pickingPosition && state.deleting == null && state.canSave(draft),
                     role = DialogActionRole.Primary,
                 )
             }

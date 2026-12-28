@@ -1,6 +1,8 @@
 package com.fanjv.netproxy.feature.kernel.presentation
 
 
+import com.fanjv.netproxy.core.ui.component.StatusCard
+import com.fanjv.netproxy.core.ui.component.notifyUser
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Document
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -8,11 +10,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -21,7 +22,7 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fanjv.netproxy.shared.resources.*
-import com.fanjv.netproxy.core.ui.component.AdaptiveTopAppBar
+import com.fanjv.netproxy.core.ui.component.AppTopAppBar
 import com.fanjv.netproxy.core.ui.component.AppSnackbarHost
 import com.fanjv.netproxy.core.ui.component.BackIconButton
 import com.fanjv.netproxy.core.ui.component.BlurredBar
@@ -40,7 +41,6 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
@@ -58,6 +58,7 @@ fun SingBoxKernelSettingsScreen(
     val coroutineScope = rememberCoroutineScope()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
     val backdrop = rememberBlurBackdrop()
 
     LaunchedEffect(Unit) { viewModel.refreshDocuments() }
@@ -84,15 +85,7 @@ fun SingBoxKernelSettingsScreen(
                                     onClick = {
                                         viewModel.checkConfig { success ->
                                             coroutineScope.launch {
-                                                snackbarHostState.showSnackbar(
-                                                    message = if (success) checkSuccess else checkFailed,
-                                                    withDismissAction = !success,
-                                                    duration = if (success) {
-                                                        SnackbarDuration.Short
-                                                    } else {
-                                                        SnackbarDuration.Long
-                                                    }
-                                                )
+                                                snackbarHostState.notifyUser(if (success) checkSuccess else checkFailed, isError = !success)
                                             }
                                         }
                                     },
@@ -104,10 +97,11 @@ fun SingBoxKernelSettingsScreen(
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             BlurredBar(backdrop) {
-                AdaptiveTopAppBar(
+                    AppTopAppBar(
                     title = stringResource(Res.string.kernel_settings),
                     navigationIcon = { BackIconButton(onClick = onBack) },
-                    scrollBehavior = scrollBehavior,
+                        scrollBehavior = scrollBehavior,
+                        isContentScrolled = { listState.canScrollBackward },
                     actions = { moreButton() },
                 )
             }
@@ -121,9 +115,11 @@ fun SingBoxKernelSettingsScreen(
             if (state.documents.isEmpty()) {
                 ContentStatus(innerPadding, stringResource(
                     if (state.documentsError) Res.string.singbox_documents_load_failed else Res.string.singbox_documents_empty),
-                    loading = state.isLoadingDocuments)
+                    loading = state.isLoadingDocuments,
+                    onRetry = if (state.documentsError) viewModel::refreshDocuments else null)
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxHeight()
                         .scrollEndHaptic()
@@ -133,12 +129,17 @@ fun SingBoxKernelSettingsScreen(
                     contentPadding = innerPadding.pageListPadding(),
                     overscrollEffect = null,
                 ) {
-                    if (configDocuments.isNotEmpty()) {
+                    if (state.documentsError) item("error") {
+                    StatusCard(stringResource(Res.string.singbox_documents_load_failed),
+                        Modifier.padding(top = 12.dp), stringResource(Res.string.common_retry),
+                        onClick = viewModel::refreshDocuments)
+                }
+                if (configDocuments.isNotEmpty()) {
                         documentSection(
                             keyPrefix = "singbox_config",
                             title = { stringResource(Res.string.singbox_main_config) },
                             documents = configDocuments,
-                            first = true,
+                            first = !state.documentsError,
                             onOpen = { navigator.push(Route.JsonEdit(it.id)) },
                         )
                     }
@@ -147,7 +148,7 @@ fun SingBoxKernelSettingsScreen(
                             keyPrefix = "singbox_runtime",
                             title = { stringResource(Res.string.singbox_runtime_configs) },
                             documents = runtimeDocuments,
-                            first = configDocuments.isEmpty(),
+                            first = configDocuments.isEmpty() && !state.documentsError,
                             onOpen = { navigator.push(Route.JsonEdit(it.id)) },
                         )
                     }

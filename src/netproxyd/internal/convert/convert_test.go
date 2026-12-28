@@ -3,6 +3,7 @@ package convert_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
@@ -45,6 +46,30 @@ func TestRawSubscriptionKeepsDiagnosticLineNumbers(t *testing.T) {
 	if len(result.Document.Outbounds) != 1 || len(result.Diagnostics) != 2 ||
 		result.Diagnostics[0].Index != 4 || result.Diagnostics[1].Index != 5 {
 		t.Fatalf("unexpected nodes or line numbers: %+v", result)
+	}
+}
+
+func TestClashAnyTLSMetadataAndSessionDurations(t *testing.T) {
+	result, err := convert.Content(t.Context(), `proxies:
+  - {name: explicit, type: anytls, server: a.example.invalid, port: 443, password: test, client-metadata: mihomo, idle-session-check-interval: 30, idle-session-timeout: 90}
+  - {name: omitted, type: anytls, server: b.example.invalid, port: 443, password: test}`, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := result.Document.Outbounds
+	if len(nodes) != 2 {
+		t.Fatalf("expected two AnyTLS nodes, got %d", len(nodes))
+	}
+	opts := nodes[0].Options.(*option.AnyTLSOutboundOptions)
+	if opts.ClientMetadata == nil || *opts.ClientMetadata != "mihomo" {
+		t.Error("expected client_metadata=mihomo")
+	}
+	check, timeout := time.Duration(opts.IdleSessionCheckInterval), time.Duration(opts.IdleSessionTimeout)
+	if check != 30*time.Second || timeout != 90*time.Second {
+		t.Errorf("unexpected session check interval %s and timeout %s", check, timeout)
+	}
+	if nodes[1].Options.(*option.AnyTLSOutboundOptions).ClientMetadata != nil {
+		t.Error("unexpected client_metadata when omitted")
 	}
 }
 

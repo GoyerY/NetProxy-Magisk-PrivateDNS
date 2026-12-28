@@ -354,15 +354,16 @@ V9 不读取或迁移旧布局。Android 安装器仅使用独立的 Home，程�
 
 - 带预发布后缀的版本仍校验模块身份，以 GitHub Pre-release 发布，不生成稳定更新清单，不发送正式通知，也不进入 KernelSU 正式分发。
 
-- CI 与 Release 通过 `build-module.yml` 构建一次 Web 面板，供 Android、Windows 和 Linux 复用。Android 并行构建 Go/Shell 模块、签名 APK 和框架辅助 DEX，打包校验辅助程序固定的公开证书指纹。每个平台复用同一宿主、内核与默认配置，Lite 仅不附带原生管理器及其专用运行库。
-- `verify.yml` 面向 Pull Request 与手动源码验证，只读取公开源码并按变更范围执行 Native、Android、Windows、Linux、Web 生产构建或文档检查；Linux 本地打包验证后即丢弃。验证任务不得读取签名、发布、Telegram 或统计 Secrets，不得上传或发布产物。只有 `main` 上的 `ci.yml` 和 tag 发布工作流可以构建签名管理器与模块包。
+- CI 与 Release 通过 `build-module.yml` 并行构建模块、Android 管理器、Web 面板和两个桌面镜像。桌面镜像以 tar 保留权限和符号链接，`package-desktop.yml` 只等待对应平台镜像和同次构建的 Web 面板，分别封装并验证安装包。Windows 使用独立目录并行链接两版 MSI；Linux 对同一份暂存目录并行封装 DEB 和 RPM，两者校验通过后才能追加原生管理器。Android 并行构建 Go/Shell 模块、签名 APK 和框架辅助 DEX，打包校验辅助程序固定的公开证书指纹。每个平台复用同一宿主、内核与默认配置，Lite 仅不附带原生管理器及其专用运行库。
+- `verify.yml` 面向 Pull Request 与手动源码验证，只读取公开源码并按变更范围执行 Native、Android、Windows、Linux、Web 生产构建或文档检查；需要 Linux 验证时，由该任务完成 Web 生产构建和浏览器验证，打包验证后即丢弃。验证任务不得读取签名、发布、Telegram 或统计 Secrets，不得上传或发布产物。只有 `main` 上的 `ci.yml` 和 tag 发布工作流可以构建签名管理器与模块包。
 - CI 变更范围从同分支上次成功验证的提交计算，不能只比较本次 push：前一轮被取消或失败的改动仍须验证；基线不可用时执行全部检查。仅改测试、周更工具或文档不发布开发包；PR 按 Gradle 源码集验证：`commonMain` 覆盖全部客户端，`jvmCommonMain` 覆盖 Android 和桌面，`skikoMain` 覆盖桌面和 Web。平台专属代码单独验证，共用图标、许可等仍覆盖引用方。
 - 模块构建和 PR 核心验证在一次 Go 全量测试中采集 HTTP 与 SSE 样本，并按 OpenAPI 校验；独立文档部署只运行契约所需的 Go 测试。
 - 版本计数与更新日志所需的 checkout 保留完整提交历史；可使用 `blob:none` 或稀疏检出减少历史文件下载。
 - 两版 ZIP、MSI、DEB、RPM 使用相同版本和提交数，Lite 在扩展名前加 `_lite`。发布前核对同次构建的八个文件，缺一不可，不重新打包。正式版和 nightly 的 Android 更新清单分别按包类型使用 `update.json` 和 `update-lite.json`。完整版仅首次解压要求 APK，热切换校验不得依赖它。
 - 已有 nightly 预发布原地更新：先上传全部安装包，成功后发布同一构建号的 两份更新清单，再更新说明，最后清理旧模块包与桌面安装包。nightly 标签仅用作固定下载入口，不随构建移动；实际构建源码以发布说明中的提交链接为准，不使用 GitHub 自动生成的 Source code 压缩包。查询确认不存在才创建，不删除已有 Release；正式标签不受影响。
-- 模块使用 ZIP 容器和 XZ 9 压缩，根目录唯一的 `module.prop` 必须使用 Store，供 KernelSU 索引读取；汇合任务以 Store 追加 `bin/android-platform.dex`、以 Deflate 追加 `webroot/`，再派生 Lite 包，仅向完整版以 Store 追加 APK，不重新压缩核心。
-- Web 管理器统一构建自 `src/manager/web`。同次构建的三端安装包和 Pages 共用 `web-panel` 产物。主分支按源码与构建输入精确缓存，纯文档变更或手动部署在未命中时重新构建。PR 和正式发布不复用面板产物缓存。分发前校验 Wasm、资源和许可证，不分发调试 sourcemap；KernelSU 入口为 `webroot/index.html`，文档站使用独立静态入口 `/panel/`，不加载 VitePress 布局或广告脚本。各入口均由浏览器直连设备 API，不增加代理后端，也不改模块鉴权配置。
+- 模块及 `webroot/` 使用 ZIP 容器和 XZ 9 压缩，字典上限 64 MiB。根目录唯一的 `module.prop` 使用 Store，供 KernelSU 索引读取。汇合时原样追加 `bin/android-platform.dex`，派生 Lite 包后仅向完整版原样追加签名 APK，不重新压缩核心。
+- 桌面分发使用带 `jmods` 的 JBR SDK 25 和 Compose 的 `createReleaseDistributable`。ProGuard 只裁剪未使用代码，不混淆、不做字节码优化。两种版本的 MSI 使用 LZX，DEB 和 RPM 使用 XZ 9。
+- Web 管理器统一构建自 `src/manager/web`。同次构建的三端安装包和 Pages 共用 `web-panel` 产物。主分支按 Git 索引中的源码与构建输入精确缓存，排除已知的非 Web 源码集，纯文档变更或手动部署在未命中时重新构建。PR 和正式发布不复用面板产物缓存。分发前校验 Wasm、资源和许可证，不分发调试 sourcemap；KernelSU 入口为 `webroot/index.html`，文档站使用独立静态入口 `/panel/`，不加载 VitePress 布局或广告脚本。各入口均由浏览器直连设备 API，不增加代理后端，也不改模块鉴权配置。
 - 主仓库发布前只在本地校验模块身份，不依赖 KernelSU 服务或令牌。`publish-kernelsu.yml` 通过 `workflow_run` 监听“发布（Release）”，仅在正式发布成功后自动分发。自动分发核对 tag 与发布提交；手动重试默认只验证。两者都下载已发布的完整版 ZIP，不重新构建。分发失败独立通知，不改变主仓库发布结果。
 - KernelSU 仅从公开 `NetProxy-Project/NetProxy-KernelSU` 分发不可变正式版本。只同步 `module.yaml`、`.github/kernelsu/` 展示元数据和同一 ZIP（命名为 `netproxy-<构建号>-<版本>.zip`），不镜像源码、nightly 或历史版本。已发布版本只验证不可变状态和摘要，不覆盖、删除或移动 tag。`DIST_REPO_TOKEN` 仅授权分发仓库 Contents 读写，Administration 只读可选，不与主仓库的 `RESOURCE_UPDATE_TOKEN` 混用。
 - 正式发布或 Android 受影响时，CI 在管理器构建任务中使用同一次 Gradle 调用执行单元测试、Lint 与 Release 构建；正式发布另用 go.mod 锁定源码构建 Linux 宿主核心，运行 TargetCore 用例，不把宿主产物打入模块。普通 CI 仅需模块打包时仍构建当前管理器，不额外执行 Android 验证。资源维护复用纯验证模式，不构建 APK，也不需要签名密钥。固定签名由 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 四个 GitHub Secrets 注入；缺失时构建失败，不生成替代密钥。CI 版本名保留提交短哈希，仅用于区分构建。

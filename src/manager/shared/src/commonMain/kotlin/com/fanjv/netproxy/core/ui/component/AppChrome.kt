@@ -57,6 +57,12 @@ val LocalManagerBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 enum class DialogActionRole { Normal, Primary, Destructive }
 
 @Composable
+internal fun FieldError(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        style = textStyles.footnote1, color = colorScheme.error)
+}
+
+@Composable
 fun dialogTextFieldColors(isError: Boolean = false): TextFieldColors {
     return GlassTextFieldDefaults.textFieldColors(
         borderColor = if (isError) colorScheme.error else colorScheme.primary,
@@ -131,18 +137,16 @@ fun AppTopAppBar(
     subtitle: String = "", scrollBehavior: ScrollBehavior? = null,
     navigationIcon: @Composable () -> Unit = {}, actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
-    contentOffset: (() -> Float)? = null,
+    isContentScrolled: () -> Boolean = { false },
     titleAlpha: () -> Float = { 1f },
 ) {
     val backdrop = LocalBarBackdrop.current
     val primaryTitleAlpha = LocalPrimaryTitleAlpha.current
     val expandable = !compact && LocalManagerWindow.current == ManagerWindow.Compact
     val state = scrollBehavior?.state
-    val scrolled by remember(state, contentOffset) {
-        derivedStateOf {
-            contentOffset?.invoke()?.let { it < 0f }
-                ?: (state == null || minOf(state.contentOffset, state.heightOffset) < 0f)
-        }
+    // 列表变短或直接跳转不会抵消累计滚动量，按钮只跟随实际位置和标题折叠。
+    val scrolled by remember(state, expandable, isContentScrolled) {
+        derivedStateOf { isContentScrolled() || (expandable && (state?.heightOffset ?: 0f) < -1f) }
     }
     val chrome = LocalWindowChrome.current
     GlassTopAppBar(

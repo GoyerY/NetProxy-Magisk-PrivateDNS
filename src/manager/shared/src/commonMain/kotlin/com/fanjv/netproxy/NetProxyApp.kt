@@ -1,5 +1,7 @@
 package com.fanjv.netproxy
 
+import com.fanjv.netproxy.core.ui.component.notifyUser
+import com.fanjv.netproxy.core.ui.noticeMessage
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -32,7 +34,6 @@ import com.fanjv.netproxy.core.module.HostAccessViewModel
 import com.fanjv.netproxy.core.ui.component.AppSnackbarHost
 import com.fanjv.netproxy.core.ui.component.ContentStatus
 import com.fanjv.netproxy.core.ui.component.rememberAppSnackbarHostState
-import com.fanjv.netproxy.core.ui.userMessage
 import com.fanjv.netproxy.core.ui.component.LocalManagerBackdrop
 import com.fanjv.netproxy.core.ui.component.LocalManagerWindow
 import com.fanjv.netproxy.core.ui.component.LocalHostAvailability
@@ -161,11 +162,12 @@ fun NetProxyApp(
             val pages = mainDestinations(availability?.available == true)
             val pager = rememberManagerPager(pages)
             val back: () -> Unit = { navigator.pop() }
+            val openConnection: () -> Unit = { reconnect = true }
             CompositionLocalProvider(LocalNavigator provides navigator, LocalManagerBackdrop provides backdrop) {
                 val snackbar = rememberAppSnackbarHostState()
                 val failed = stringResource(Res.string.json_save_failed)
                 LaunchedEffect(models, failed) {
-                    models.saveFailures.collect { snackbar.showSnackbar("$failed: ${it.userMessage()}", withDismissAction = true) }
+                    models.saveFailures.collect { snackbar.notifyUser("$failed: ${it.noticeMessage()}", isError = true) }
                 }
                 Scaffold(snackbarHost = { AppSnackbarHost(snackbar) }) {
                     ManagerWindowLayout(pages, pager, navigator, availability != null, chrome = chrome) { titleAlpha ->
@@ -177,13 +179,13 @@ fun NetProxyApp(
                             entry<Route.Main> {
                                 CompositionLocalProvider(LocalPrimaryTitleAlpha provides titleAlpha) {
                                     ManagerPageFrame(primary = true) {
-                                        ManagerHome(models, nodes, pages, pager, preferences, filePicker, remote, keepActiveInBackground) { reconnect = true }
+                                        ManagerHome(models, nodes, pages, pager, preferences, filePicker, remote, keepActiveInBackground, openConnection)
                                     }
                                 }
                             }
                             entry<Route.PolicyGroupEdit> { route ->
                                 val title = if (route.tag == null) Res.string.policy_add_group else Res.string.policy_edit_group
-                                HostPage(title, Res.string.nodes_read_failed, back) {
+                                HostPage(title, openConnection, back) {
                                     val editor = viewModel { models.policyEditor() }
                                     EditRoute(navigator, route, busy = { editor.editor.value?.saving == true }) { close ->
                                         PolicyGroupEditorScreen(route.tag, onBack = close, viewModel = editor)
@@ -191,12 +193,12 @@ fun NetProxyApp(
                                 }
                             }
                             entry<Route.SubscriptionDetails> { route ->
-                                HostPage(Res.string.resource_details, Res.string.subscriptions_read_failed, back) {
+                                HostPage(Res.string.resource_details, openConnection, back) {
                                     SubscriptionDetailsScreen(route.id, onBack = back, viewModel = viewModel { models.details() })
                                 }
                             }
                             entry<Route.SubscriptionEdit> { route ->
-                                HostPage(Res.string.subscriptions, Res.string.subscriptions_read_failed, back) {
+                                HostPage(Res.string.subscriptions, openConnection, back) {
                                     val editor = viewModel { models.subscriptionEditor() }
                                     EditRoute(navigator, route, busy = { editor.state.value.saving }) { close ->
                                         SubscriptionEditorScreen(route.id, onBack = close, viewModel = editor)
@@ -204,24 +206,24 @@ fun NetProxyApp(
                                 }
                             }
                             entry<Route.NodeEdit> { route ->
-                                HostPage(Res.string.node_edit, Res.string.nodes_read_failed, back) {
+                                HostPage(Res.string.node_edit, openConnection, back) {
                                     EditRoute(navigator, route, busy = { nodes.state.value.operation.isNotEmpty() }) { close ->
                                         SingBoxNodeEditScreen(viewModel = nodes, nodeRef = route.nodeRef, onBack = close)
                                     }
                                 }
                             }
                             entry<Route.AdvancedSettings> {
-                                HostPage(Res.string.settings_advanced, Res.string.singbox_documents_load_failed, back) {
+                                HostPage(Res.string.settings_advanced, openConnection, back) {
                                     AdvancedSettingsScreen(viewModel { models.settings() }, back)
                                 }
                             }
                             entry<Route.KernelSettings> {
-                                HostPage(Res.string.kernel_settings, Res.string.singbox_documents_load_failed, back) {
+                                HostPage(Res.string.kernel_settings, openConnection, back) {
                                     SingBoxKernelSettingsScreen(viewModel = viewModel(key = "kernel-$capabilities") { models.kernel(capabilities) }, onBack = back)
                                 }
                             }
                             entry<Route.JsonEdit> { route ->
-                                HostPage(Res.string.kernel_settings, Res.string.singbox_documents_load_failed, back, Dp.Infinity) {
+                                HostPage(Res.string.kernel_settings, openConnection, back, Dp.Infinity) {
                                     SingBoxJsonEditScreen(viewModel = viewModel(key = "kernel-$capabilities") { models.kernel(capabilities) }, route = route,
                                         onBack = { navigator.popIfCurrent(route) })
                                 }
@@ -245,30 +247,30 @@ fun NetProxyApp(
                                 }
                             }
                             entry<Route.NetworkMatching> {
-                                HostPage(Res.string.network_matching, Res.string.network_read_failed, back) {
+                                HostPage(Res.string.network_matching, openConnection, back) {
                                     NetworkMatchingScreen(viewModel = viewModel { models.settings() }, onBack = back)
                                 }
                             }
                             entry<Route.Tailscale> {
-                                HostPage(Res.string.tailnet_title, Res.string.tailnet_unavailable, back) {
+                                HostPage(Res.string.tailnet_title, openConnection, back) {
                                     TailscaleScreen(viewModel { models.tailscale() }, back)
                                 }
                             }
                             entry<Route.InboundSettings> {
-                                HostPage(Res.string.inbound_settings, Res.string.inbound_read_failed, back) {
+                                HostPage(Res.string.inbound_settings, openConnection, back) {
                                     InboundSettingsScreen(onBack = back,
                                         viewModel = viewModel(key = "inbound-$capabilities") { models.inbound(capabilities) })
                                 }
                             }
                             entry<Route.Apps> {
-                                HostPage(Res.string.proxy_apps, Res.string.apps_read_failed, back) {
+                                HostPage(Res.string.proxy_apps, openConnection, back) {
                                     AppsScreen(onBack = back, viewModel = viewModel(key = "apps-$capabilities") {
                                         models.apps(capabilities?.processProxy == true)
                                     })
                                 }
                             }
                             entry<Route.RoutingRules> {
-                                HostPage(Res.string.routing_rules, Res.string.routing_read_failed, back) {
+                                HostPage(Res.string.routing_rules, openConnection, back) {
                                     RoutingRulesScreen(onBack = back, viewModel = viewModel { models.rules() })
                                 }
                             }
@@ -278,17 +280,17 @@ fun NetProxyApp(
                                 }
                             }
                             entry<Route.Requests> {
-                                HostPage(Res.string.activity_requests, Res.string.activity_failed, back, 1120.dp) {
+                                HostPage(Res.string.activity_requests, openConnection, back, 1120.dp) {
                                     RequestsScreen(viewModel { models.requests() }, back)
                                 }
                             }
                             entry<Route.Usage> {
-                                HostPage(Res.string.activity_usage, Res.string.activity_failed, back) {
+                                HostPage(Res.string.activity_usage, openConnection, back) {
                                     UsageScreen(viewModel { models.usage() }, back)
                                 }
                             }
                             entry<Route.Logs> {
-                                HostPage(Res.string.logs, Res.string.logs_read_failed, back, 1120.dp) {
+                                HostPage(Res.string.logs, openConnection, back, 1120.dp) {
                                     LogsScreen(viewModel = viewModel { models.logs() }, onBack = back, reportActions = reportActions)
                                 }
                             }

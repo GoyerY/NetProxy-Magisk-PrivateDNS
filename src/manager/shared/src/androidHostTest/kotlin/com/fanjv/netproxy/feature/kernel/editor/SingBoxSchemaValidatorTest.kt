@@ -18,6 +18,17 @@ class SingBoxSchemaValidatorTest {
     private val validator = validator(TEST_SCHEMA)
 
     @Test
+    fun syntaxIssueKeepsLocationWithoutEchoingTheDocument() {
+        val input = "{\n  \"name\": \"demo\""
+        val error = IllegalArgumentException("Unexpected token at offset 4\nJSON input: $input")
+        val issue = jsonSyntaxIssue(input, error, localizedSchemaText("zh"))
+        assertEquals(2, issue.line)
+        assertEquals(3, issue.column)
+        assertTrue(issue.message.contains("Unexpected token"))
+        assertTrue("demo" !in issue.message)
+    }
+
+    @Test
     fun validDocumentPassesDeclaredSchema() = runBlocking {
         val result = validator.validate(
             """{"${'$'}schema":"$SCHEMA_URI","name":"NetProxy"}""",

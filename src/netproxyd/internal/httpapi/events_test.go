@@ -18,6 +18,7 @@ import (
 
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/catalog"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/contract"
+	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/fetch"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/host"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/paths"
 	"github.com/NetProxy-Project/NetProxy/src/netproxyd/internal/service"
@@ -365,6 +366,85 @@ func TestConfiguredChangePublishesEvenWhenCoreMembersAreUnchanged(t *testing.T) 
 		}
 	default:
 		t.Fatal("未发布配置变更")
+	}
+}
+
+func TestTrafficFrameHasServerUptimeAndRates(t *testing.T) {
+	f, client := fixtureCoreFeed(t, topicStatus)
+	f.h.server.options.CPU = nil
+	status := serviceapi.Status{TrafficAvailable: true, Uplink: 25, Downlink: 81, UplinkTotal: 2048, DownlinkTotal: 4096}
+	first := trafficEvent(status, false)
+	if first.sampledAtMillis != 0 || first.status.Uplink != 0 || first.status.Downlink != 0 || first.status.UplinkTotal != 2048 {
+		t.Fatalf("首帧只应提供累计流量: %+v", first.status)
+	}
+	before := time.Now().Unix()
+	event := trafficEvent(status, true)
+	event.generation = f.generation
+	f.consume(event)
+	var frame struct {
+		Data struct {
+			Status struct {
+				Uptime           int64 `json:"uptime_seconds"`
+				Sampled          int64 `json:"sampled_at_millis"`
+				Uplink, Downlink int64
+			}
+		}
+	}
+	if err := json.Unmarshal((<-client.messages).content, &frame); err != nil {
+		t.Fatal(err)
+	}
+	got := frame.Data.Status
+	if got.Uptime < before-f.saved.ReadyAt || got.Uptime > time.Now().Unix()-f.saved.ReadyAt ||
+		got.Sampled == 0 || got.Sampled != event.sampledAtMillis || got.Uplink != 25 || got.Downlink != 81 {
+		t.Fatalf("错误的指标快照: %+v", got)
+	}
+	status.Uplink = -1
+	if reset := trafficEvent(status, true); reset.status.Uplink != 0 || reset.status.Downlink != 81 {
+		t.Fatal("流量计数回退时不应出现负速率")
+	}
+	status.TrafficAvailable = false
+	if missing := trafficEvent(status, true); missing.sampledAtMillis != 0 || missing.status.Downlink != 0 {
+		t.Fatal("无流量统计时不应生成速率采样")
+	}
+}
+
+func TestSubscriptionExpiryRefreshOnlyWhenDueAndWatched(t *testing.T) {
+	f, client := fixtureCoreFeed(t, topicSubscriptions)
+	s := f.h.server
+	resourceSubscriptionFixture(t, s, "expiry", "https://example.org/feed")
+	path := filepath.Join(s.options.CatalogRoot, "expiry", "meta.json")
+	meta, err := catalog.LoadMetadata(t.Context(), path, "expiry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expires := time.Now().Unix() + 3600
+	meta.Usage = &fetch.Usage{Expire: &expires}
+	if err := catalog.SaveMetadataAtomic(t.Context(), path, meta); err != nil {
+		t.Fatal(err)
+	}
+	f.refresh(topicSubscriptions)
+	if f.dueSubscriptions(expires-1) != 0 || f.dueSubscriptions(expires) != topicSubscriptions {
+		t.Fatalf("错误的刷新时间: %d", f.nextExpiry)
+	}
+	client.topics = topicStatus
+	if f.dueSubscriptions(expires) != 0 {
+		t.Fatal("无订阅消费者时不应重新读取资源")
+	}
+}
+
+func TestIdleTrafficKeepsSamplingCadence(t *testing.T) {
+	f, client := fixtureCoreFeed(t, topicStatus)
+	f.h.server.options.CPU = nil
+	for range 2 {
+		f.consume(coreEvent{generation: f.generation, status: &serviceapi.Status{}})
+		select {
+		case event := <-client.messages:
+			if event.name != "traffic" || !strings.Contains(string(event.content), `"cpu_percent":null`) {
+				t.Fatalf("unexpected traffic frame: %s", event.content)
+			}
+		default:
+			t.Fatal("空闲流量帧被去重")
+		}
 	}
 }
 

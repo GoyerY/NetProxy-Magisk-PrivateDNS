@@ -1,58 +1,43 @@
 package com.fanjv.netproxy.feature.dashboard.presentation
 
 import com.fanjv.netproxy.core.module.ServiceStatusSnapshot
+import com.fanjv.netproxy.core.module.TrafficSample
 
 /** 将服务快照归并为仪表盘状态。 */
-class DashboardSnapshotReducer {
-    private data class CpuSample(val identity: Long, val pid: Int?, val process: Long, val system: Long)
-    private var lastCpuSample: CpuSample? = null
+object DashboardSnapshotReducer {
+    private const val HISTORY_SIZE = 60
 
     fun reduce(
         current: CatalogDashboardUiState,
         service: ServiceStatusSnapshot,
-        nowMillis: Long,
     ): CatalogDashboardUiState {
-        val nowSeconds = nowMillis / 1000
-        val displayedReadyAt = service.readyAt
-        val displayedUptime = if (displayedReadyAt > 0 && service.state == "ready") {
-            (nowSeconds - displayedReadyAt).coerceAtLeast(0)
-        } else {
-            service.uptimeSeconds
-        }
         val ready = service.state == "ready"
-        val cpuSample = CpuSample(service.coreStartedAtMillis, service.pid, service.processCpuTicks, service.systemCpuTicks)
-        val previousCpu = lastCpuSample?.takeIf { it.identity == cpuSample.identity && it.pid == cpuSample.pid }
-        val fresh = ready && cpuSample.system > 0 && previousCpu != null &&
-            cpuSample.system > previousCpu.system && cpuSample.process >= previousCpu.process
-        val unchanged = ready && previousCpu != null && cpuSample.system <= previousCpu.system
-        val cpuUsage = when {
-            fresh -> ((cpuSample.process - previousCpu.process).toDouble() /
-                (cpuSample.system - previousCpu.system) * service.cpuCount.coerceAtLeast(1) * 100).toFloat()
-            unchanged -> current.cpuUsage
-            else -> null
-        }
-        val traffic = service.downloadTotal to service.uploadTotal
-
-        lastCpuSample = when {
-            !ready -> null
-            unchanged -> previousCpu
-            cpuSample.system > 0 -> cpuSample
-            else -> null
-        }
 
         return current.copy(
             loading = false,
             serviceStatusKnown = true,
             serviceState = service.state,
             serviceError = service.error,
-            readyAt = displayedReadyAt,
-            uptimeSeconds = displayedUptime,
+            coreStartedAtMillis = service.coreStartedAtMillis,
+            uptimeSeconds = service.uptimeSeconds,
+            trafficSamples = if (ready) timeline(current, service) else emptyList(),
             outboundMode = service.outboundMode,
             availableOutboundModes = service.availableOutboundModes.toList(),
-            downloadTotal = traffic.first,
-            uploadTotal = traffic.second,
-            cpuUsage = cpuUsage,
+            downloadTotal = service.downloadTotal,
+            uploadTotal = service.uploadTotal,
+            cpuUsage = service.cpuPercent.takeIf { ready },
             memoryUsage = service.memoryPercent.takeIf { ready },
         )
+    }
+
+    private fun timeline(current: CatalogDashboardUiState, service: ServiceStatusSnapshot): List<TrafficSample> {
+        val samples = if (current.coreStartedAtMillis == service.coreStartedAtMillis) current.trafficSamples else emptyList()
+        // REST 回读、模式变更和 SSE 重放都不是新采样。
+        val sample = service.trafficSample ?: return samples
+        val last = samples.lastOrNull() ?: return listOf(sample)
+        if (sample.timestampMillis == last.timestampMillis) return samples
+        if (sample.timestampMillis - last.timestampMillis !in 1..30_000L) return listOf(sample)
+        val start = (samples.size + 1 - HISTORY_SIZE).coerceAtLeast(0)
+        return samples.subList(start, samples.size) + sample
     }
 }

@@ -18,12 +18,13 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class SubscriptionDetailsUiState(
     val details: CatalogNodeGroup? = null,
-    val loading: Boolean = false,
+    val loading: Boolean = true,
     val operation: String = "",
     val error: UiText = UiText.Empty,
     val notice: UiText = UiText.Empty,
@@ -64,15 +65,23 @@ class SubscriptionDetailsViewModel(
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (request == generation) _state.update {
-                    it.copy(
-                        loading = false,
-                        error = if (it.error == UiText.Empty) error.toUiText() else it.error,
-                        noticeId = it.noticeId + 1
-                    )
+                    if (it.details == null || it.error != UiText.Empty) it
+                    else it.copy(loading = false, error = error.toUiText(), noticeId = it.noticeId + 1)
                 }
             } finally {
                 if (request == generation) _state.update { it.copy(loading = false) }
             }
+        }
+    }
+
+    fun watchExpiry(id: String, expiry: Long) = viewModelScope.launch {
+        repository.observe().first { result ->
+            result.getOrNull()?.any { it.id == id && it.usage?.expire == expiry && it.expired } == true
+        }
+        _state.update { current ->
+            val details = current.details ?: return@update current
+            if (details.group.id != id || details.group.usage?.expire != expiry) current
+            else current.copy(details = details.copy(group = details.group.copy(expired = true)))
         }
     }
 

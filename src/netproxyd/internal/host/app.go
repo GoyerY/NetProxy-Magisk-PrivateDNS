@@ -42,6 +42,7 @@ type Options struct {
 	ProgressDir        string
 	LogDir             string
 	ServiceAPI         *serviceapi.Runtime
+	CPU                *service.CPUSampler
 	WorkerPIDFile      string
 	WorkerLogFile      string
 	WiFiStateFile      string
@@ -73,6 +74,7 @@ func FromLayout(layout paths.Layout, target platform.OS, version, build string) 
 		ProgressDir:    layout.ProgressDir(),
 		LogDir:         layout.Logs(),
 		ServiceAPI:     &serviceapi.Runtime{Config: paths.RuntimeConfig(layout.Runtime())},
+		CPU:            new(service.CPUSampler),
 		WorkerPIDFile:  layout.WorkerPID(),
 		WorkerLogFile:  layout.ServiceLog(),
 		WiFiStateFile:  layout.WiFiState(),
@@ -102,6 +104,7 @@ func (options Options) ServiceOptions() service.Options {
 		WorkerPIDFile:  options.WorkerPIDFile,
 		SingBoxPath:    options.SingBoxPath,
 		ServiceAPI:     options.ServiceAPI,
+		CPU:            options.CPU,
 		RequestTimeout: options.RequestTimeout,
 	}
 }

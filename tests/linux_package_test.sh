@@ -10,6 +10,8 @@ dpkg-deb -R "$1" "$tmp"
 cd "$tmp"
 for script in DEBIAN/{postinst,prerm,postrm}; do sh -n "$script"; test -x "$script"; done
 test ! -e DEBIAN/config
+test ! -e rpmbuild_lite
+test ! -e rpm-files
 test ! -e DEBIAN/templates
 grep -q 'mode=install-preserve' DEBIAN/postinst
 grep -q 'mode=install-upgrade' DEBIAN/postinst

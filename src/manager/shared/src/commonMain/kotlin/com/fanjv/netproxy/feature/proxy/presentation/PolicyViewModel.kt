@@ -147,15 +147,13 @@ class PolicyViewModel(
         val cold = mutable.value.data.configured == null
         if (!cold) {
             // 恢复前台时不能单靠同一会话重放的旧帧确认选中状态。
-            refreshConfig()
-            refreshRuntime()
+            retry()
         }
         val events = repository.changes(fresh = !cold)
         changes = viewModelScope.launch {
             val fallback = if (cold) launch {
                 kotlinx.coroutines.delay(FIRST_FRAME_GRACE_MS)
-                refreshConfig()
-                refreshRuntime()
+                retry()
             } else null
             events.collect { result ->
                 fallback?.cancel()
@@ -187,6 +185,11 @@ class PolicyViewModel(
                 }
             }
         }
+    }
+
+    fun retry() {
+        refreshConfig()
+        refreshRuntime()
     }
 
     private fun refreshConfig() {

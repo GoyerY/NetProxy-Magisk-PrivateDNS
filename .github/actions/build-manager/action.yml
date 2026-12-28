@@ -45,7 +45,7 @@ runs:
         : "${SIGNING_KEY_PASSWORD:?缺少私钥密码}"
         sh .github/scripts/build-metadata.sh >> "$GITHUB_OUTPUT"
 
-    - name: 配置 Android JDK
+    - name: 配置 JDK
       uses: actions/setup-java@v6
       with:
         distribution: temurin
@@ -55,6 +55,7 @@ runs:
       uses: gradle/actions/setup-gradle@v6
 
     - name: 确认 Android SDK 组件
+      if: inputs.build-manager == 'true' || inputs.verify == 'true' || inputs.assemble-debug == 'true'
       shell: bash
       run: |
         if [ ! -f "$ANDROID_HOME/platforms/android-37.2/android.jar" ] ||

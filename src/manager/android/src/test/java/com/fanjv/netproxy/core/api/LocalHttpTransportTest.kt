@@ -501,6 +501,32 @@ class LocalHttpTransportTest {
         assertEquals(before.connectionIndex, after.connectionIndex)
     }
 
+    @Test fun cancellingBackpressuredSseAllowsImmediateResubscription() = runBlocking {
+        server.enqueue(MockResponse.Builder().addHeader("Content-Type", "text/event-stream")
+            .body("event: status\ndata: {}\n\n".repeat(16)).build())
+        server.enqueue(MockResponse.Builder().addHeader("Content-Type", "text/event-stream")
+            .body("event: connections\ndata: []\n\n").build())
+        val consumed = CountDownLatch(1)
+        val watching = launch(Dispatchers.IO) {
+            transport.watch(setOf("status")) {
+                consumed.countDown()
+                awaitCancellation()
+            }
+        }
+        try {
+            assertTrue(consumed.await(3, TimeUnit.SECONDS))
+            delay(100) // 让突发帧填满缓冲，模拟消费期间切换页面。
+        } finally {
+            watching.cancelAndJoin()
+        }
+        val frames = mutableListOf<ModuleEvent>()
+        val error = withTimeout(3_000) {
+            runCatching { transport.watch(setOf("connections")) { frames += it } }.exceptionOrNull()
+        }
+        assertEquals("api.disconnected", (error as ModuleApiException).resultCode)
+        assertEquals(listOf(ModuleEvent("connections", "[]")), frames)
+    }
+
     @Test fun sseJoinsMultilineUtf8AndResetsAtFrameBoundaries() = runBlocking {
         server.enqueue(MockResponse.Builder().addHeader("Content-Type", "text/event-stream")
             .body("event: status\r\ndata: 中文\r\ndata: 第二行\r\n\r\nevent: status\ndata:X\n\n")

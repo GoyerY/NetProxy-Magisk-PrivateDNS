@@ -80,8 +80,25 @@ for script in "$VERIFY_SCRIPT" "$ROOT/src/packaging/linux/package.sh" "$ROOT/src
   assert_contains "$script" 'main.build='
   assert_contains "$script" ' $telemetry"'
 done
+DESKTOP_WORKFLOW="$ROOT/.github/workflows/package-desktop.yml"
+assert_contains "$DESKTOP_WORKFLOW" 'name: web-panel'
+assert_contains "$DESKTOP_WORKFLOW" 'name: ${{ inputs.target }}-image'
+assert_contains "$DESKTOP_WORKFLOW" 'name: ${{ inputs.target }}-package'
+for ext in msi deb rpm; do
+  assert_contains "$DESKTOP_WORKFLOW" '${{ inputs.target }}-package/*.'"$ext"
+done
+assert_not_contains "$DESKTOP_WORKFLOW" '\.tar$|/\*+$'
+assert_contains "$DESKTOP_WORKFLOW" '-Phase package'
+assert_contains "$DESKTOP_WORKFLOW" 'linux-package web-panel package'
+assert_not_contains "$DESKTOP_WORKFLOW" 'setup-go|setup-java|setup-gradle'
+assert_not_contains "$SHARED_WORKFLOW" 'needs: web$'
+assert_contains "$PR_VERIFY_WORKFLOW" "steps.detect.outputs.web == 'true' && steps.detect.outputs.linux != 'true'"
+assert_contains "$ROOT/.github/workflows/build-linux.yml" 'uses: ./.github/actions/build-web'
 for target in linux windows; do
-  assert_contains "$ROOT/.github/workflows/build-$target.yml" 'name: web-panel'
+  assert_contains "$SHARED_WORKFLOW" "needs: [$target, web]"
+  assert_contains "$ROOT/.github/workflows/build-$target.yml" "name: $target-image"
+  assert_contains "$ROOT/.github/workflows/build-$target.yml" "path: $target-package/$target-image.tar"
+  assert_not_contains "$ROOT/.github/workflows/build-$target.yml" 'download-artifact'
   assert_contains "$ROOT/.github/workflows/build-$target.yml" 'vars.POSTHOG_PROJECT_TOKEN'
   assert_contains "$ROOT/.github/workflows/build-$target.yml" 'vars.POSTHOG_HOST'
 done
@@ -244,7 +261,7 @@ web_js=netproxy.0123456789abcdefabcd.js
 printf '<script defer src="./%s"></script>\n' "$web_js" > "$web/index.html"
 printf '%s\n' 'anonymous JS fixture' > "$web/${web_js}"
 printf '%s\n' 'anonymous source map fixture' > "$web/${web_js}.map"
-printf '%s\n' 'anonymous Wasm fixture' > "$web/panel.wasm"
+cp "$TEMP/module/bin/netproxyd" "$web/panel.wasm"
 printf '%s\n' 'anonymous Compose resource fixture' > "$web/composeResources/catalog/strings.cvr"
 cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$web/licenses/"
 if sh "$ROOT/.github/scripts/stage-web-panel.sh" "$web" "$TEMP/unlicensed"; then
@@ -298,6 +315,8 @@ lite="$TEMP/output/module_lite.zip"
 assert_not_contains "$TEMP/lite.list" '^Path = NetProxy\.apk$'
 assert_contains "$TEMP/lite.list" 'Path = bin/android-platform.dex'
 assert_contains "$TEMP/lite.list" 'Path = webroot/index.html'
+7z l -slt "$lite" webroot/panel.wasm > "$TEMP/wasm.list"
+grep -Eiq '^Method = xz$' "$TEMP/wasm.list"
 test "$(grep -c '^Path = module.prop$' "$TEMP/lite.list")" -eq 1
 7z x -so "$lite" module.prop > "$TEMP/lite.prop"
 grep -qx 'lite=true' "$TEMP/lite.prop"

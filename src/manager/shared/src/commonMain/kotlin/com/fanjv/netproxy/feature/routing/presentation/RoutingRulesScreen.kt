@@ -1,18 +1,12 @@
 package com.fanjv.netproxy.feature.routing.presentation
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,12 +27,10 @@ import com.fanjv.netproxy.navigation.LocalNavigator
 import com.fanjv.netproxy.navigation.Route
 import kotlinx.coroutines.CancellationException
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 enum class RuleSection(val title: org.jetbrains.compose.resources.StringResource) {
     Apps(Res.string.routing_section_apps),
@@ -92,35 +84,23 @@ fun RoutingRulesScreen(onBack: () -> Unit, viewModel: RoutingRulesViewModel) {
             }
         },
     ) {
-        if (!state.hasDocuments && (state.isLoading || !state.file.requiresReload)) {
-            item("loading") {
-                ContentStatus(PaddingValues(0.dp), "", loading = true, modifier = Modifier.fillParentMaxHeight())
+        val showError = state.showPageError && state.editor == null
+        if (!state.hasDocuments && !state.file.invalidDocument) {
+            item("status") {
+                ContentStatus(PaddingValues(0.dp), stringResource(Res.string.routing_read_failed),
+                    loading = state.isLoading || !state.file.requiresReload, modifier = Modifier.fillParentMaxHeight(),
+                    onRetry = { viewModel.refresh() })
             }
-        }
-        if (state.isEmpty && !customOrder) item("empty") {
-            Column(
-                Modifier.fillParentMaxHeight().fillMaxWidth().padding(horizontal = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-            ) {
-                Text(stringResource(Res.string.routing_empty), style = MiuixTheme.textStyles.body1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary, textAlign = TextAlign.Center)
-                Text(stringResource(Res.string.routing_empty_hint), style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary, textAlign = TextAlign.Center)
-            }
-        }
-        if (state.showPageError) {
+        } else if (state.isEmpty && !customOrder) item("empty") {
+            ContentStatus(PaddingValues(0.dp), stringResource(Res.string.routing_empty),
+                modifier = Modifier.fillParentMaxHeight(), hint = stringResource(Res.string.routing_empty_hint))
+        } else if (showError) {
             item("error") {
-                val file = state.file
-                RoutingError(file, state, onReload = { viewModel.refresh() })
-                if (file.invalidDocument) ArrowPreference(
-                    title = stringResource(Res.string.routing_raw),
-                    onClick = { navigator.push(Route.JsonEdit(MAIN_CONFIG)) },
-                    enabled = !state.isLoading,
-                )
+                RoutingError(state.file, state, onReload = { viewModel.refresh() },
+                    onEditJson = { navigator.push(Route.JsonEdit(MAIN_CONFIG)) })
             }
         }
-        var firstSection = true
+        var firstSection = !showError
         for (section in RuleSection.entries) {
             val rows = groups[section].orEmpty().map { entry ->
                 val (target, index) = entry.identity

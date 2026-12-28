@@ -1,5 +1,9 @@
 package com.fanjv.netproxy.feature.proxy.presentation
 
+import com.fanjv.netproxy.core.ui.component.PickerStatus
+import com.fanjv.netproxy.core.ui.component.StatusMessage
+import com.fanjv.netproxy.core.ui.component.StatusCard
+import com.fanjv.netproxy.core.ui.component.FieldError
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,7 +46,7 @@ import org.jetbrains.compose.resources.StringResource
 import com.fanjv.netproxy.core.ui.component.PlatformBackHandler
 import com.fanjv.netproxy.core.ui.component.AppDialogButton
 import com.fanjv.netproxy.core.ui.component.DialogActionRole
-import com.fanjv.netproxy.core.ui.component.AdaptiveTopAppBar
+import com.fanjv.netproxy.core.ui.component.AppTopAppBar
 import com.fanjv.netproxy.core.ui.component.BackIconButton
 import com.fanjv.netproxy.core.ui.component.BlurredBar
 import com.fanjv.netproxy.core.ui.component.CardItem
@@ -68,7 +73,6 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import com.fanjv.netproxy.core.ui.component.AppDropdown as OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -97,6 +101,7 @@ fun PolicyGroupEditorScreen(
     val error = state?.error?.resolve().orEmpty()
     val change = viewModel::changeGroupDraft
     val scroll = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
     val backdrop = rememberBlurBackdrop()
     val focus = LocalFocusManager.current
     var picker by rememberSaveable { mutableStateOf<PolicyPicker?>(null) }
@@ -106,9 +111,10 @@ fun PolicyGroupEditorScreen(
     Scaffold(
         topBar = {
             BlurredBar(backdrop) {
-                AdaptiveTopAppBar(
+                AppTopAppBar(
                     title = stringResource(if (editing) Res.string.policy_edit_group else Res.string.policy_add_group),
                     scrollBehavior = scroll,
+                    isContentScrolled = { listState.canScrollBackward },
                     navigationIcon = { BackIconButton { if (!saving) onBack() } },
                     actions = {
                         IconButton(
@@ -130,24 +136,24 @@ fun PolicyGroupEditorScreen(
     ) { padding ->
         Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize().imePadding().scrollEndHaptic().overScrollVertical()
                     .nestedScroll(scroll.nestedScrollConnection).padding(horizontal = 12.dp),
                 contentPadding = padding.pageListPadding(),
                 overscrollEffect = null,
             ) {
-                if (state?.loading != false) {
-                    item("progress") {
-                        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                            InfiniteProgressIndicator()
+                if (draft == null || document == null) {
+                    item("status") {
+                        Box(Modifier.fillParentMaxHeight(), contentAlignment = Alignment.Center) {
+                            StatusMessage(if (state?.loading != false) null else error.ifBlank { stringResource(Res.string.nodes_read_failed) },
+                                onRetry = { viewModel.openEditor(tag) })
                         }
                     }
+                    return@LazyColumn
                 }
-                if (error.isNotBlank()) {
-                    item("error") {
-                        Text(error, Modifier.padding(horizontal = 14.dp, vertical = 12.dp), color = colorScheme.error)
-                    }
+                if (error.isNotBlank()) item("error") {
+                    StatusCard(error, modifier = Modifier.padding(top = 12.dp))
                 }
-                if (draft == null || document == null) return@LazyColumn
 
                 groupedCardSection("basics", { stringResource(Res.string.basic_settings) }, buildList {
                     if (editing) {
@@ -160,12 +166,7 @@ fun PolicyGroupEditorScreen(
                                 change { it.copy(tag = value) }
                             }
                             if (draft.tag.trim() in document.memberTags) {
-                                Text(
-                                    stringResource(Res.string.policy_group_duplicate),
-                                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                                    color = colorScheme.error,
-                                    style = MiuixTheme.textStyles.footnote1,
-                                )
+                                FieldError(stringResource(Res.string.policy_group_duplicate))
                             }
                         })
                     }
@@ -182,7 +183,7 @@ fun PolicyGroupEditorScreen(
                             },
                         )
                     })
-                }, titleTopPadding = 12.dp)
+                }, titleTopPadding = if (error.isBlank()) 12.dp else 20.dp)
 
                 groupedCardSection("sources", { stringResource(Res.string.policy_group_sources) }, buildList {
                     if (draft.type == "selector" && document.canAddAuto) add(CardItem("add_auto") {
@@ -285,9 +286,7 @@ fun PolicyGroupEditorScreen(
             if (groups == null) {
                 OverlayDialog(show = true, title = stringResource(Res.string.policy_group_default),
                     onDismissRequest = { picker = null }) {
-                    val failure = state?.groupsError
-                    if (failure == null) InfiniteProgressIndicator()
-                    else Text(failure.resolve(), color = colorScheme.error)
+                    PickerStatus(state?.groupsError?.resolve(), onCancel = { picker = null }, onRetry = viewModel::retryGroups)
                 }
                 return@let
             }

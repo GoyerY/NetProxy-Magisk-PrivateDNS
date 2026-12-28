@@ -6,9 +6,38 @@ import com.fanjv.netproxy.feature.activity.data.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
+internal data class RequestDetail(val item: Connection, val canClose: Boolean = item.closed == 0L) {
+    fun refresh(snapshot: Connections?): RequestDetail {
+        // 等待首帧或订阅失败不代表连接已关闭，只依据完整快照更新详情。
+        if (snapshot == null || item.closed != 0L) return this
+        val current = if (snapshot.online) snapshot.items.find { it.id == item.id } else null
+        return when {
+            current != null -> RequestDetail(current)
+            canClose -> copy(canClose = false)
+            else -> this
+        }
+    }
+}
+
 internal class RequestsViewModel(private val repository: ActivityRepository) : ViewModel() {
-    val connections = repository.connections.stateIn(viewModelScope, SharingStarted.WhileSubscribed(0, 0), null)
-    suspend fun disconnect(id: String?) = repository.disconnect(id)
+    private val refresh = MutableStateFlow(0)
+    private val _detail = MutableStateFlow<RequestDetail?>(null)
+    val detail = _detail.asStateFlow()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val connections = refresh.flatMapLatest { repository.connections }
+        .onEach { result -> _detail.update { it?.refresh(result.getOrNull()) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0, 0), null)
+
+    fun reload() { refresh.update { it + 1 } }
+    fun select(item: Connection?) {
+        _detail.value = item?.let { RequestDetail(it).refresh(connections.value?.getOrNull()) }
+    }
+
+    suspend fun disconnect(id: String?) {
+        repository.disconnect(id)
+        if (id != null) _detail.update { if (it?.item?.id == id) it.copy(canClose = false) else it }
+    }
 }
 
 internal data class UsageState(val query: UsageQuery = UsageQuery(), val report: Usage? = null, val failed: Boolean = false)

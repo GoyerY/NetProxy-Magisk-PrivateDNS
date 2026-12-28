@@ -70,7 +70,7 @@ internal fun UsageScreen(model: UsageViewModel, back: () -> Unit) {
                 }
             }) {
                 if (report == null) {
-                    if (state.failed) item { ActivityNotice(stringResource(Res.string.activity_failed)) }
+                    if (state.failed) item { StatusMessage(stringResource(Res.string.activity_usage_failed), onRetry = model::reload) }
                     return@SettingsList
                 }
                 item("overview") {
@@ -87,7 +87,7 @@ internal fun UsageScreen(model: UsageViewModel, back: () -> Unit) {
                     }
                 }
                 if (entries.isEmpty()) {
-                    item("empty") { ActivityNotice(stringResource(Res.string.activity_no_usage)) }
+                    item("empty") { StatusMessage(stringResource(Res.string.activity_no_usage)) }
                     return@SettingsList
                 }
                 groupedCardItems("ranking", rankingItems(rank, entries) { entry ->
@@ -118,37 +118,40 @@ private fun UsageDetails(model: UsageViewModel, requested: UsageQuery, names: Li
         val state = detail?.takeIf { it.query == requested }
         val report = state?.report
         var expanded by remember(requested) { mutableStateOf(emptySet<Dimension>()) }
+        val identity = @Composable {
+            SelectionContainer {
+                Text(name.ifBlank { stringResource(Res.string.dashboard_mode_unknown) },
+                    style = textStyles.body1, textAlign = TextAlign.Center)
+            }
+        }
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 900.dp).fillMaxHeight(0.92f),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 900.dp)
+                .then(if (report == null) Modifier else Modifier.fillMaxHeight(0.92f)),
             contentPadding = PaddingValues(bottom = 16.dp),
+            verticalArrangement = if (report?.total?.sum == 0L) CenterListNotice else Arrangement.Top,
         ) {
+            if (report == null) {
+                item("status") {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        identity()
+                        StatusMessage(if (state?.failed == true) stringResource(Res.string.activity_detail_failed) else null,
+                            modifier = Modifier.padding(top = 12.dp), onRetry = model::reload)
+                    }
+                }
+                return@LazyColumn
+            }
             item("summary") {
                 AppContentCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        SelectionContainer {
-                            Text(name.ifBlank { stringResource(Res.string.dashboard_mode_unknown) },
-                                style = textStyles.body1, textAlign = TextAlign.Center)
-                        }
-                        if (report != null) {
-                            Text(report.range, style = textStyles.footnote1, color = colorScheme.onSurfaceVariantSummary)
-                            Spacer(Modifier.height(12.dp))
-                            TrafficChart(report, state.query)
-                        }
+                        identity()
+                        Text(report.range, style = textStyles.footnote1, color = colorScheme.onSurfaceVariantSummary)
+                        Spacer(Modifier.height(12.dp))
+                        TrafficChart(report, state.query)
                     }
                 }
             }
-            if (report == null || report.total.sum == 0L) {
-                item("notice") {
-                    Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ActivityNotice(when {
-                            state == null -> null
-                            state.failed -> stringResource(Res.string.activity_failed)
-                            else -> stringResource(Res.string.activity_no_usage)
-                        })
-                        if (state?.failed == true) AppDialogButton(stringResource(Res.string.activity_refresh), model::reload)
-                    }
-                }
+            if (report.total.sum == 0L) {
+                item("notice") { StatusMessage(stringResource(Res.string.activity_no_usage)) }
                 return@LazyColumn
             }
             for (other in Dimension.entries) {

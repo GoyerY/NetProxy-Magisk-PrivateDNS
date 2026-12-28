@@ -1,5 +1,7 @@
 package com.fanjv.netproxy.feature.logs.presentation
 
+import org.jetbrains.compose.resources.getString
+import com.fanjv.netproxy.core.ui.component.notifyUser
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.snap
@@ -63,7 +65,6 @@ import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.glass.GlassTabRow
 import top.yukonga.miuix.kmp.glass.GlassTabRowDefaults
 import top.yukonga.miuix.kmp.basic.Text
@@ -90,13 +91,7 @@ fun LogsScreen(
     val clearFailedMessage = stringResource(Res.string.clear_logs_failed)
 
     fun showMessage(message: String, isError: Boolean = false) {
-        scope.launch {
-            snackbarHostState.showSnackbar(
-                message = message,
-                withDismissAction = isError,
-                duration = if (isError) SnackbarDuration.Long else SnackbarDuration.Short
-            )
-        }
+        scope.launch { snackbarHostState.notifyUser(message, isError) }
     }
 
     var selectedTabIndex by remember { mutableIntStateOf(0) }
@@ -118,7 +113,9 @@ fun LogsScreen(
     val content = logsState[currentType]
     val logs = remember(content.entries, level) { content.filtered(level) }
     LaunchedEffect(currentType, content.error) {
-        if (content.error.isNotEmpty() && content.entries.isNotEmpty()) showMessage(content.error, isError = true)
+        if (content.error.isNotEmpty() && content.entries.isNotEmpty()) {
+            snackbarHostState.notifyUser(getString(Res.string.logs_read_failed)) { viewModel.refresh(currentType) }
+        }
     }
 
     val export = reportActions(::showMessage)
@@ -255,9 +252,7 @@ fun LogsScreen(
                         },
                         actions = { moreButton() },
                         scrollBehavior = scrollBehavior,
-                        contentOffset = {
-                            if (listState.canScrollBackward) -1f else scrollBehavior.state.heightOffset
-                        },
+                        isContentScrolled = { listState.canScrollBackward },
                         bottomContent = {
                             Column(
                                 modifier = Modifier
@@ -303,6 +298,8 @@ fun LogsScreen(
                                 else -> Res.string.no_logs
                             }),
                             loading = content.loading,
+                                onRetry = if (content.error.isNotEmpty() && content.entries.isEmpty())
+                                    ({ viewModel.refresh(currentType) }) else null,
                             modifier = Modifier.fillParentMaxSize(),
                         )
                     }

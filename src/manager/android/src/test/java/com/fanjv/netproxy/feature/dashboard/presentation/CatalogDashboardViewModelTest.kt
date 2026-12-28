@@ -7,6 +7,7 @@ import com.fanjv.netproxy.core.module.ApiConnectionState
 import com.fanjv.netproxy.core.module.ServiceControl
 import com.fanjv.netproxy.core.module.ServiceRepository
 import com.fanjv.netproxy.core.module.ServiceStatusSnapshot
+import com.fanjv.netproxy.core.module.TrafficSample
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
@@ -136,6 +137,35 @@ class CatalogDashboardViewModelTest {
         override fun observe() = events
         override suspend fun action(action: String) = error(action)
         override suspend fun setMode(mode: String) = error(mode)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun firstFrameIncludesCpuWithoutAnExtraStatusRead() = runTest {
+        val source = DashboardSource()
+        val vm = CatalogDashboardViewModel(source, backgroundScope)
+        vm.setAvailability(HostAvailability(ApiConnectionState.READY))
+        vm.setVisible(true)
+        runCurrent()
+        val first = ServiceStatusSnapshot("ready", pid = 42, coreStartedAtMillis = 100,
+            cpuPercent = 20f, memoryPercent = 1f, downloadTotal = 500, uptimeSeconds = 10,
+            trafficSample = TrafficSample(10_100, 50, 0))
+        source.events.emit(Result.success(first))
+        runCurrent()
+        assertEquals(20f, vm.state.value.cpuUsage)
+        assertEquals(1f, vm.state.value.memoryUsage)
+        assertEquals(1, vm.state.value.trafficSamples.size)
+        testScheduler.advanceTimeBy(3_000)
+        assertEquals(10L, vm.state.value.uptimeSeconds)
+        source.events.emit(Result.success(first.copy(cpuPercent = null, downloadTotal = 700, uptimeSeconds = 11,
+            trafficSample = TrafficSample(11_100, 200, 0))))
+        runCurrent()
+        assertNull(vm.state.value.cpuUsage)
+        assertTrue(vm.state.value.canToggleService)
+        assertEquals(2, vm.state.value.trafficSamples.size)
+        assertEquals(200L, vm.state.value.downloadBytesPerSecond)
+        assertEquals(11L, vm.state.value.uptimeSeconds)
+        testScheduler.advanceTimeBy(1_000)
+        assertEquals(0, source.reads)
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

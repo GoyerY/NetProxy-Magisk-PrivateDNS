@@ -50,7 +50,6 @@ func TestUpdateAndNotModified(t *testing.T) {
 		AutoUpdate:     true,
 		UpdateInterval: int64((24 * time.Hour) / time.Second),
 		Timeout:        5,
-		Usage:          jsontext.Value("null"),
 	}
 	if err := catalog.SaveMetadataAtomic(context.Background(), filepath.Join(groupDir, "meta.json"), metadata); err != nil {
 		t.Fatal(err)
@@ -99,6 +98,10 @@ func TestUpdateAndNotModified(t *testing.T) {
 	}
 	if !result.NotModified || result.Revision != 1 || result.NodeCount != 1 {
 		t.Fatalf("304 更新结果异常: %+v", result)
+	}
+	summary, err := catalog.ReadGroupSummary(t.Context(), root, groupID, "")
+	if err != nil || summary.ExpiresAt() != 1900000000 {
+		t.Fatalf("304 未保留订阅到期时间: %d, %v", summary.ExpiresAt(), err)
 	}
 }
 

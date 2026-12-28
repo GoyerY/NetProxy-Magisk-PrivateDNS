@@ -3,7 +3,7 @@ name: Windows x64 管理器
 on:
   workflow_call:
     inputs:
-      installer:
+      prepare:
         type: boolean
         default: false
 
@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   windows:
+    name: ${{ inputs.prepare && '构建 Windows 镜像' || '验证 Windows 宿主与客户端' }}
     runs-on: windows-2025
     timeout-minutes: 35
     env:
@@ -32,38 +33,38 @@ jobs:
           java-version: 25
       - uses: gradle/actions/setup-gradle@v6
 
-      - name: 验证 Windows 宿主
-        working-directory: src/netproxyd
-        run: |
-          go vet ./...
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          go test -count=1 ./...
-
-      - name: 验证桌面客户端
-        if: ${{ !inputs.installer }}
-        working-directory: src/manager
-        run: .\gradlew.bat :shared:desktopTest :desktop:createDistributable --build-cache --console=plain
-
-      - uses: actions/download-artifact@v8
-        if: inputs.installer
-        with:
-          name: web-panel
-          path: web-panel
-
-      - name: 构建并检查 Windows 安装包
-        if: inputs.installer
+      - name: 并行验证 Windows 宿主与桌面客户端
         env:
-          NETPROXY_TELEMETRY_REQUIRED: '1'
-          POSTHOG_PROJECT_TOKEN: ${{ vars.POSTHOG_PROJECT_TOKEN }}
-          POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
-        run: .\src\packaging\windows\package.ps1 -OutputDirectory windows-package -PanelDirectory web-panel
+          PREPARE: ${{ inputs.prepare }}
+          NETPROXY_TELEMETRY_REQUIRED: ${{ inputs.prepare && '1' || '0' }}
+          POSTHOG_PROJECT_TOKEN: ${{ inputs.prepare && vars.POSTHOG_PROJECT_TOKEN || '' }}
+          POSTHOG_HOST: ${{ inputs.prepare && vars.POSTHOG_HOST || '' }}
+        run: |
+          $checks = Start-Job -WorkingDirectory "$PWD/src/netproxyd" -ScriptBlock {
+            $ErrorActionPreference = 'Stop'
+            go vet ./... 2>&1
+            if ($LASTEXITCODE) { throw 'go vet 失败' }
+            go test -count=1 ./... 2>&1
+            if ($LASTEXITCODE) { throw 'go test 失败' }
+          }
+          try {
+            if ($env:PREPARE -eq 'true') {
+              ./src/packaging/windows/package.ps1 -OutputDirectory windows-package -Phase prepare
+            } else {
+              ./src/manager/gradlew.bat -p src/manager :shared:desktopTest :desktop:createReleaseDistributable --build-cache --console=plain
+              if ($LASTEXITCODE) { throw '桌面客户端验证失败' }
+            }
+            Receive-Job $checks -Wait -ErrorAction Stop
+          } finally {
+            Remove-Job $checks -Force
+          }
 
       - uses: actions/upload-artifact@v7
-        if: inputs.installer
+        if: inputs.prepare
         with:
-          name: windows-package
-          path: windows-package/*.msi
+          name: windows-image
+          path: windows-package/windows-image.tar
           if-no-files-found: error
-          compression-level: 0
+          compression-level: 1
           retention-days: 3
           overwrite: true

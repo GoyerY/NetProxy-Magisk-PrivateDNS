@@ -1,13 +1,12 @@
 package com.fanjv.netproxy.feature.inbound.presentation
 
+import com.fanjv.netproxy.core.ui.errorResource
 import com.fanjv.netproxy.core.ui.component.PlatformBackHandler
-import com.fanjv.netproxy.core.ui.component.platformUiActions
 import com.fanjv.netproxy.core.ui.component.platformSystemLabel
 import org.jetbrains.compose.resources.StringResource
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -72,9 +71,8 @@ fun InboundSettingsScreen(
     val tunOnly = capabilities?.tunOnly == true
     val state by viewModel.state.collectAsStateWithLifecycle()
     val navigator = LocalNavigator.current
-    val platform = platformUiActions()
-    val scope = rememberCoroutineScope()
     val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
     val backdrop = rememberBlurBackdrop()
     var editing by remember { mutableStateOf<FieldEdit?>(null) }
     var showField by remember { mutableStateOf(false) }
@@ -116,9 +114,10 @@ fun InboundSettingsScreen(
     Scaffold(
         topBar = {
             BlurredBar(backdrop) {
-                AdaptiveTopAppBar(
+                AppTopAppBar(
                     title = stringResource(Res.string.inbound_settings),
                     scrollBehavior = scrollBehavior,
+                    isContentScrolled = { listState.canScrollBackward },
                     navigationIcon = { BackIconButton(onClick = leave) },
                     actions = {
                         if (applyingField == "restart") {
@@ -132,30 +131,30 @@ fun InboundSettingsScreen(
     ) { padding ->
         Box(Modifier.then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
             if (state.snapshot == null && !state.hasPendingChanges) {
-                ContentStatus(padding, stringResource(Res.string.inbound_read_failed), loading = state.isInitialLoading)
+                ContentStatus(padding, stringResource(Res.string.inbound_read_failed), loading = state.isInitialLoading,
+                    onRetry = viewModel::refresh)
             } else LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxHeight().scrollEndHaptic().overScrollVertical()
                     .nestedScroll(scrollBehavior.nestedScrollConnection).padding(horizontal = 12.dp),
                 contentPadding = padding.pageListPadding(),
                 overscrollEffect = null
             ) {
-                if (state.error.isNotBlank() || state.errorCode.isNotBlank()) item("error") {
-                    val error = when (state.errorCode) {
-                        "config.conflict" -> stringResource(Res.string.inbound_conflict)
-                        "inbound.not_confirmed" -> stringResource(Res.string.inbound_apply_unconfirmed)
-                        "inbound.restart_required" -> stringResource(Res.string.inbound_restart_required)
-                        else -> state.error
-                    }
-                    Text(
-                        error,
-                        modifier = Modifier.padding(14.dp),
-                        color = colorScheme.error
+                val showIssue = state.requiresReload || state.error.isNotBlank() || state.errorCode.isNotBlank()
+                if (showIssue) item("error") {
+                    val pendingSwitch = state.errorCode == "inbound.restart_required"
+                    val error = state.errorCode.errorResource()?.let { stringResource(it) } ?: state.error
+                    val reload = if (state.requiresReload) stringResource(
+                        if (state.hasPendingChanges) Res.string.routing_reload_draft else Res.string.inbound_reload
+                    ) else null
+                    StatusCard(
+                        title = if (pendingSwitch) stringResource(Res.string.inbound_switch_pending)
+                            else error.ifBlank { stringResource(Res.string.inbound_read_failed) },
+                        modifier = Modifier.padding(top = 12.dp),
+                        summary = if (pendingSwitch) listOfNotNull(error, reload).joinToString("\n") else reload,
+                        onClick = if (state.requiresReload) viewModel::discardAndReload else null,
+                        informational = pendingSwitch,
                     )
-                }
-                if (state.requiresReload) {
-                    item("reload") { TextButton(stringResource(
-                        if (state.hasPendingChanges) Res.string.routing_reload_draft else Res.string.inbound_reload),
-                        onClick = viewModel::discardAndReload) }
                 }
                 if (state.canReviewDraft) groupedCardItems("draft", listOf(
                     CardItem("review") {
@@ -165,7 +164,7 @@ fun InboundSettingsScreen(
                                 showDraft = true
                             })
                     }
-                ))
+                ), outerTopPadding = if (showIssue) 10.dp else 12.dp)
                 if (state.snapshot != null) {
                     groupedCardSection("general", { stringResource(Res.string.inbound_general) }, (listOfNotNull(
                         CardItem("backend") {
@@ -205,14 +204,16 @@ fun InboundSettingsScreen(
                                 onClick = { viewModel.requestBackend(state.backend) }
                             )
                         }
-                    ) else emptyList()).withProgress(applyingField), titleTopPadding = firstSectionTitleTopPadding)
+                    ) else emptyList()).withProgress(applyingField), titleTopPadding =
+                        if (showIssue) 20.dp else firstSectionTitleTopPadding)
                     if (!tunOnly && state.backend == "ebpf") {
                         ebpfForm(state.native, enabled, applyingField, viewModel, ::openField)
                     } else {
                         tunForm(state.native, enabled, applyingField, capabilities?.tunFields, viewModel, ::openField)
                     }
                     if (state.choicesError) item("choices_error") {
-                        Text(stringResource(Res.string.inbound_choices_failed), Modifier.padding(14.dp))
+                        StatusCard(stringResource(Res.string.inbound_choices_failed), Modifier.padding(top = 12.dp),
+                            summary = stringResource(Res.string.inbound_choices_hint))
                     }
                 }
             }
@@ -247,9 +248,7 @@ fun InboundSettingsScreen(
                 SelectionContainer {
                     Text(draft.snapshot.content, Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()))
                 }
-                AppDialogButton(platformSystemLabel("copy"), onClick = {
-                    scope.launch { platform.copy(title, draft.snapshot.content) }
-                })
+                CopyTextButton(draft.snapshot.content)
                 AppDialogButton(stringResource(Res.string.json_discard_changes), role = DialogActionRole.Destructive, onClick = {
                     viewModel.discardDraft()
                     showDraft = false
@@ -518,7 +517,7 @@ private fun FieldDialog(field: FieldEdit, state: InboundUiState, show: Boolean, 
                         )
                     }
                 }
-                if (invalid) Text(stringResource(Res.string.inbound_invalid_value), Modifier.padding(horizontal = 24.dp), color = colorScheme.error)
+                if (invalid) FieldError(stringResource(Res.string.inbound_invalid_value), Modifier.padding(horizontal = 24.dp))
                 DialogButtons(onDismiss, enabled = canSave, modifier = Modifier.padding(horizontal = 24.dp),
                     confirmLabel = stringResource(Res.string.save_text)) {
                     val entries = listInput.entries().let { values ->
