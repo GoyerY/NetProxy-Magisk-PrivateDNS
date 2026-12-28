@@ -1,11 +1,11 @@
 package com.fanjv.netproxy.core.api
 
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.buffer
-import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,8 +43,14 @@ class LocalHttpTransport(
 ) : ModuleApiTransport {
     private val reconnectLock = Mutex()
     private val requestDispatcher = okhttp3.Dispatcher().apply { maxRequestsPerHost = 8 }
-    private val eventDispatcher = okhttp3.Dispatcher().apply { maxRequests = 1; maxRequestsPerHost = 1 }
     private val httpClient = client()
+    private val eventClient by lazy {
+        httpClient.newBuilder()
+            .dispatcher(okhttp3.Dispatcher())
+            .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .readTimeout(30, TimeUnit.SECONDS).build()
+    }
 
     private fun connection(): ApiConnection = connections.read() ?: defaultConnection
 
@@ -115,58 +121,53 @@ class LocalHttpTransport(
         val credentials = connection()
         val request = requestBuilder(credentials, "/events", eventQuery(topics))
             .header("Connection", "close").build()
-        val client = httpClient.newBuilder()
-            .dispatcher(eventDispatcher)
-            .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
-            .protocols(listOf(Protocol.HTTP_1_1)).readTimeout(30, TimeUnit.SECONDS).build()
-        callbackFlow<ModuleEvent> {
-            val call = client.newCall(request)
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    close(transportError(e))
+        channelFlow<ModuleEvent> {
+            val call = eventClient.newCall(request)
+            // 读取和发送都属于本次订阅；取消时由 awaitClose 中断阻塞的网络读取。
+            launch(Dispatchers.IO) {
+                try {
+                    call.readEvents(topics) { send(it) }
+                } catch (error: Exception) {
+                    close(transportError(error))
                 }
-
-                override fun onResponse(call: Call, response: Response) {
-                    try {
-                        response.use {
-                            if (response.code != 200) fail(response, "api.events_failed", "无法订阅模块事件")
-                            require(response.body.contentType()?.let { it.type == "text" && it.subtype == "event-stream" } == true)
-                            val source = response.body.source()
-                            var name = ""
-                            val data = mutableListOf<String>()
-                            var size = 0L
-                            while (!call.isCanceled() && !source.exhausted()) {
-                                // 直接按原始字节限长，避免把大帧重新编码为 UTF-8。
-                                val end = source.indexOf('\n'.code.toByte(), 0, RESPONSE_LIMIT - size)
-                                if (end < 0) throw IOException("事件行未结束或超出长度限制")
-                                val line = source.readUtf8LineStrict(end)
-                                size += end + 1
-                                when {
-                                    line.isEmpty() -> {
-                                        if (data.isNotEmpty()) {
-                                            require(name in topics)
-                                            if (trySendBlocking(ModuleEvent(name, data.singleOrNull() ?: data.joinToString("\n"))).isFailure) return
-                                        }
-                                        name = ""
-                                        data.clear()
-                                        size = 0
-                                    }
-                                    line.startsWith("event:") -> name = line.substringAfter(':').trim()
-                                    line.startsWith("data:") -> {
-                                        val part = line.substring(if (line.getOrNull(5) == ' ') 6 else 5)
-                                        if (part.isNotEmpty() || data.isNotEmpty()) data += part
-                                    }
-                                }
-                            }
-                            throw ModuleApiException("api.disconnected", "模块事件连接已断开")
-                        }
-                    } catch (error: Exception) {
-                        close(transportError(error))
-                    }
-                }
-            })
+            }
             awaitClose { call.cancel() }
         }.buffer(1).collect { consume(it) }
+    }
+
+    private suspend fun Call.readEvents(topics: Set<String>, emit: suspend (ModuleEvent) -> Unit) {
+        execute().use { response ->
+            if (response.code != 200) fail(response, "api.events_failed", "无法订阅模块事件")
+            require(response.body.contentType()?.let { it.type == "text" && it.subtype == "event-stream" } == true)
+            val source = response.body.source()
+            var name = ""
+            val data = mutableListOf<String>()
+            var size = 0L
+            while (!isCanceled() && !source.exhausted()) {
+                // 直接按原始字节限长，避免把大帧重新编码为 UTF-8。
+                val end = source.indexOf('\n'.code.toByte(), 0, RESPONSE_LIMIT - size)
+                if (end < 0) throw IOException("事件行未结束或超出长度限制")
+                val line = source.readUtf8LineStrict(end)
+                size += end + 1
+                when {
+                    line.isEmpty() -> {
+                        if (data.isNotEmpty()) {
+                            require(name in topics)
+                            emit(ModuleEvent(name, data.singleOrNull() ?: data.joinToString("\n")))
+                        }
+                        name = ""
+                        data.clear()
+                        size = 0
+                    }
+                    line.startsWith("event:") -> name = line.substringAfter(':').trim()
+                    line.startsWith("data:") -> {
+                        val part = line.substring(if (line.getOrNull(5) == ' ') 6 else 5)
+                        if (part.isNotEmpty() || data.isNotEmpty()) data += part
+                    }
+                }
+            }
+            throw ModuleApiException("api.disconnected", "模块事件连接已断开")
+        }
     }
 
     private fun requestBuilder(credentials: ApiConnection, path: String, query: Map<String, String>): Request.Builder {
